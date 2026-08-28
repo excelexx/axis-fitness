@@ -141,6 +141,13 @@ export default tseslint.config(
     rules: { 'no-restricted-properties': 'off' },
   },
 
+  // Pixel loops. Indexed iteration over typed arrays is the idiom in the image
+  // code and avoids an iterator allocation per pixel in the hottest paths.
+  {
+    files: ['src/analysis/**/*.ts'],
+    rules: { '@typescript-eslint/prefer-for-of': 'off' },
+  },
+
   // Tests get a little more latitude.
   {
     files: ['**/*.test.{ts,tsx}', 'src/test/**/*.{ts,tsx}'],
