@@ -27,7 +27,7 @@ nothing to look at otherwise). Nothing is ever seeded behind your back.
 
 ```bash
 npm run verify   # format, lint, types, tests, build, egress check
-npm run test     # 183 tests
+npm run test     # 184 tests
 npm run build    # production bundle + host header config
 ```
 

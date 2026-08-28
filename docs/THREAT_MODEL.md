@@ -82,6 +82,12 @@ for as long as the component showing them is mounted. They are revoked on
 unmount and are same-origin only, but they are plaintext in the page for that
 period, by necessity.
 
+**Trusted Types.** The CSP requires Trusted Types for script sinks and allows
+exactly one policy name, `axis-sw`, which accepts exactly one URL (the service
+worker). Installing a permissive `default` policy would have been easier and
+would have quietly re-opened every sink in the page; anything else that reaches
+for a script sink now throws.
+
 ## Design decisions that follow from this model
 
 - **No sync, no account, no telemetry.** Not features that were dropped — their

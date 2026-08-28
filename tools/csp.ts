@@ -40,7 +40,9 @@ export function cspDirectives({ dev }: CspOptions): Record<string, string[]> {
     directives['connect-src'] = ["'self'", 'ws:', 'wss:'];
   } else {
     directives['require-trusted-types-for'] = ["'script'"];
-    directives['trusted-types'] = ['default'];
+    // One named policy, used for exactly one URL (the service worker). Any
+    // other script-URL sink in the app throws instead of silently working.
+    directives['trusted-types'] = ['axis-sw'];
     directives['upgrade-insecure-requests'] = [];
   }
 
