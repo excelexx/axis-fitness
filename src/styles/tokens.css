@@ -1,0 +1,82 @@
+/*
+ * Axis design tokens — the authoritative values from the design handoff.
+ * Mirrored in src/styles/tokens.ts for the few places JavaScript needs them;
+ * tokens.test.ts fails the build if the two ever drift apart.
+ */
+
+:root {
+  /* --- surface ------------------------------------------------------- */
+  --bg: #ffffff;
+  --ink: #1c1c1e;
+  --surface: #f2f2f7;
+  --hairline: #ececf1;
+
+  /* --- text ---------------------------------------------------------- */
+  --text-muted: #8e8e96;
+  --text-muted-2: #6e6e76;
+  --text-faint: #a6a6ae;
+  --tab-inactive: #c4c4cc;
+  --on-ink: #e8e8ea;
+
+  /* --- body module (orange) ------------------------------------------ */
+  --body: #ff5a3d;
+  --body-tint: #ffe7e1;
+  --body-deep: #c4402a;
+  --body-light: #ff8c74;
+  --body-track: rgb(255 90 61 / 22%);
+
+  /* --- face module (blue) -------------------------------------------- */
+  --face: #2d5bff;
+  --face-tint: #e4eaff;
+  --face-mid: #6b7cb8;
+  --face-pale: #c8d5ff;
+  --face-mid-bar: #7e9bff;
+  --face-track: rgb(45 91 255 / 20%);
+
+  /* --- status -------------------------------------------------------- */
+  --warn: #ffd84c;
+  --camera-bg: #1c1c1e;
+  --camera-chip: #2a2a2e;
+  --camera-stripe: #313136;
+
+  /* --- type ---------------------------------------------------------- */
+  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-text: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* --- shape ---------------------------------------------------------- */
+  --r-hero: 28px;
+  --r-card: 26px;
+  --r-card-sm: 22px;
+  --r-tile: 24px;
+  --r-row: 18px;
+  --r-pill: 99px;
+  --r-thumb: 8px;
+
+  /* --- layout --------------------------------------------------------- */
+  --screen-pad: 18px;
+  --device-w: 390px;
+  --device-h: 844px;
+}
+
+/*
+ * Module theming: every accent in a screen reads from --accent* so the Body and
+ * Face screens can share one set of components. Orange is Body, blue is Face —
+ * the two are never mixed inside a screen.
+ */
+.moduleBody {
+  --accent: var(--body);
+  --accent-tint: var(--body-tint);
+  --accent-deep: var(--body-deep);
+  --accent-light: var(--body-light);
+  --accent-track: var(--body-track);
+  --accent-on-tint: var(--body-deep);
+}
+
+.moduleFace {
+  --accent: var(--face);
+  --accent-tint: var(--face-tint);
+  --accent-deep: var(--face);
+  --accent-light: var(--face-pale);
+  --accent-track: var(--face-track);
+  --accent-on-tint: var(--face);
+}
