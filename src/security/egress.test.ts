@@ -45,3 +45,11 @@ describe('egress guard', () => {
     expect(blockedRequestCount()).toBe(1);
   });
 });
+
+describe('failing closed', () => {
+  it('refuses everything when there is no location to compare against', () => {
+    const scope = { fetch: vi.fn() } as unknown as typeof globalThis;
+    installEgressGuard(scope);
+    expect(() => scope.fetch('/manifest.webmanifest')).toThrow(EgressBlockedError);
+  });
+});

@@ -40,9 +40,12 @@ export function resetBlockedCount(): void {
   blockedCount = 0;
 }
 
-function isSameOrigin(target: string | URL): boolean {
+function isSameOrigin(target: string | URL, scope: typeof globalThis): boolean {
   try {
-    const base = globalThis.location?.href ?? 'http://localhost/';
+    const base = scope.location?.href;
+    // No origin to compare against means no way to prove a destination is
+    // local, so the guard fails closed rather than guessing.
+    if (base === undefined) return false;
     const url = new URL(String(target), base);
     if (url.protocol === 'blob:' || url.protocol === 'data:') return true;
     return url.origin === new URL(base).origin;
@@ -79,7 +82,7 @@ export function installEgressGuard(scope: typeof globalThis = globalThis): void 
   if (realFetch) {
     scope.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const target = urlOf(input);
-      if (!isSameOrigin(target)) refuse(target);
+      if (!isSameOrigin(target, scope)) refuse(target);
       return realFetch(input, init);
     }) as typeof fetch;
   }
@@ -97,7 +100,7 @@ export function installEgressGuard(scope: typeof globalThis = globalThis): void 
       password?: string | null,
     ): void {
       const target = urlOf(url);
-      if (!isSameOrigin(target)) refuse(target);
+      if (!isSameOrigin(target, scope)) refuse(target);
       open.call(this, method, url, isAsync, username, password);
     }
     RealXhr.prototype.open = patchedOpen as XMLHttpRequest['open'];
@@ -107,7 +110,7 @@ export function installEgressGuard(scope: typeof globalThis = globalThis): void 
   if (RealWebSocket) {
     scope.WebSocket = new Proxy(RealWebSocket, {
       construct(target, args: [string | URL, (string | string[])?]) {
-        if (!isSameOrigin(args[0])) refuse(args[0]);
+        if (!isSameOrigin(args[0], scope)) refuse(args[0]);
         return Reflect.construct(target, args);
       },
     });
@@ -117,7 +120,7 @@ export function installEgressGuard(scope: typeof globalThis = globalThis): void 
   if (RealEventSource) {
     scope.EventSource = new Proxy(RealEventSource, {
       construct(target, args: [string | URL, EventSourceInit?]) {
-        if (!isSameOrigin(args[0])) refuse(args[0]);
+        if (!isSameOrigin(args[0], scope)) refuse(args[0]);
         return Reflect.construct(target, args);
       },
     });

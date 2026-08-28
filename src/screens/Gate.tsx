@@ -57,6 +57,7 @@ export function SetupScreen() {
             autoComplete="off"
             spellCheck={false}
             maxLength={60}
+            aria-label="Your name"
           />
         </label>
 
@@ -72,6 +73,7 @@ export function SetupScreen() {
             placeholder={`At least ${MIN_PASSPHRASE_LENGTH} characters`}
             autoComplete="new-password"
             spellCheck={false}
+            aria-label="Passphrase"
           />
           <div className={styles.meter} aria-hidden="true">
             {[0, 1, 2, 3].map((index) => (
@@ -107,6 +109,7 @@ export function SetupScreen() {
             placeholder="Repeat it"
             autoComplete="new-password"
             spellCheck={false}
+            aria-label="Repeat the passphrase"
           />
         </label>
 
@@ -195,6 +198,7 @@ export function LockScreen() {
             placeholder="••••••••••"
             autoComplete="current-password"
             spellCheck={false}
+            aria-label="Passphrase"
             autoFocus
           />
         </label>

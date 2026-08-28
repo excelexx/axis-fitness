@@ -172,13 +172,15 @@ export default tseslint.config(
 
   // Build tooling runs in Node.
   {
-    files: ['vite.config.ts', 'vitest.config.ts', 'tools/**/*.ts', 'eslint.config.js'],
+    files: ['vite.config.ts', 'vitest.config.ts', 'tools/**/*.{ts,mjs}', 'eslint.config.js'],
     languageOptions: { globals: globals.node },
     rules: {
       'no-restricted-globals': 'off',
       'no-restricted-properties': 'off',
       'no-console': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
+      // Build tooling walks its own output directory by design.
+      'security/detect-non-literal-fs-filename': 'off',
     },
   },
 );

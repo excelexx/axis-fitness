@@ -9,6 +9,10 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: true,
     restoreMocks: true,
+    // The image-analysis suites walk real pixel buffers, and v8 coverage
+    // instrumentation slows those loops by an order of magnitude.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
