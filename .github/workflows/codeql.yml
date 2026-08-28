@@ -1,3 +1,8 @@
+# CodeQL analysis runs anywhere, but uploading results needs code scanning
+# enabled on the repository: that is free for public repositories and part of
+# GitHub Advanced Security for private ones. On a private repo without it the
+# analysis succeeds and the upload step fails — which is the honest outcome,
+# rather than marking a security job green when nothing was recorded.
 name: CodeQL
 
 on:

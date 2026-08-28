@@ -52,6 +52,15 @@ Out of scope:
 | Lint bans eval, innerHTML, dangerouslySetInnerHTML, network primitives, Math.random | `eslint.config.js`                                |
 | SHA-pinned actions, least-privilege workflows, CodeQL, npm audit                    | `.github/workflows/`                              |
 
+### A note on CodeQL
+
+The CodeQL workflow analyses every push and pull request, and weekly on a
+schedule. Uploading its results needs code scanning enabled on the repository —
+free on public repositories, part of GitHub Advanced Security on private ones.
+While this repository is private without GHAS, the analysis runs and the upload
+step fails. That is deliberate: a security job that reports success while
+recording nothing is worse than one that says it could not finish.
+
 ## Cryptographic details
 
 - **KDF**: PBKDF2-HMAC-SHA-256, 600 000 iterations, 16-byte CSPRNG salt.
