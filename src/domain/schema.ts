@@ -28,6 +28,14 @@ export type Validator<T> = (value: unknown, path?: string) => T;
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/u;
 
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL_CHARS_GLOBAL = /[\u0000-\u001F\u007F]/gu;
+
+/** Replaces control characters with spaces — used when sanitising typed input. */
+export function stripControlCharacters(value: string): string {
+  return value.replace(CONTROL_CHARS_GLOBAL, ' ');
+}
+
 export function string(
   options: { min?: number; max?: number; pattern?: RegExp } = {},
 ): Validator<string> {
