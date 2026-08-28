@@ -141,6 +141,14 @@ export default tseslint.config(
     rules: { 'no-restricted-properties': 'off' },
   },
 
+  // Context providers necessarily export their hooks and constants alongside the
+  // component. Fast refresh degrades to a full reload for these files; that is a
+  // fair trade for not splitting every provider across two modules.
+  {
+    files: ['src/state/**/*.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
+
   // Pixel loops. Indexed iteration over typed arrays is the idiom in the image
   // code and avoids an iterator allocation per pixel in the hottest paths.
   {

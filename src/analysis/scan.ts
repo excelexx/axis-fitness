@@ -19,6 +19,9 @@ import { assessFrame, lightDelta } from './quality';
 export interface CapturedFrame {
   readonly pose: string;
   readonly raster: Raster;
+  /** Encoded bytes to persist — already re-encoded, so EXIF and GPS are gone. */
+  readonly encoded?: Uint8Array;
+  readonly mimeType?: string;
 }
 
 export interface ScanAnalysis {
