@@ -8,8 +8,13 @@ import { color, cssVarName } from './tokens';
 const css = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 
 function readCssVar(name: string): string | undefined {
-  const match = new RegExp(`${name}:\\s*([^;]+);`).exec(css);
-  return match?.[1]?.trim();
+  // Plain string scanning rather than a built regex: no dynamic RegExp, and the
+  // declaration form in tokens.css is fixed.
+  const start = css.indexOf(`${name}:`);
+  if (start === -1) return undefined;
+  const end = css.indexOf(';', start);
+  if (end === -1) return undefined;
+  return css.slice(start + name.length + 1, end).trim();
 }
 
 describe('design tokens', () => {

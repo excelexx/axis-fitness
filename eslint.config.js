@@ -20,10 +20,19 @@ export default tseslint.config(
   { ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'public/**'] },
 
   js.configs.recommended,
-  ...tseslint.configs.strictTypeChecked,
-  ...tseslint.configs.stylisticTypeChecked,
   security.configs.recommended,
   noUnsanitized.configs.recommended,
+
+  // Type-aware linting applies to the TypeScript sources only; the config files
+  // themselves are plain ESM and are not in a tsconfig project.
+  ...tseslint.configs.strictTypeChecked.map((config) => ({
+    ...config,
+    files: ['**/*.{ts,tsx}'],
+  })),
+  ...tseslint.configs.stylisticTypeChecked.map((config) => ({
+    ...config,
+    files: ['**/*.{ts,tsx}'],
+  })),
 
   {
     files: ['**/*.{ts,tsx}'],
@@ -148,7 +157,7 @@ export default tseslint.config(
 
   // Build tooling runs in Node.
   {
-    files: ['vite.config.ts', 'tools/**/*.ts', 'eslint.config.js'],
+    files: ['vite.config.ts', 'vitest.config.ts', 'tools/**/*.ts', 'eslint.config.js'],
     languageOptions: { globals: globals.node },
     rules: {
       'no-restricted-globals': 'off',

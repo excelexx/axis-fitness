@@ -1,0 +1,136 @@
+/**
+ * Egress guard.
+ *
+ * Axis promises that photos never leave the device and that measurements are
+ * not phoned home. A promise in a README is not a control, so this module makes
+ * it structural: at startup it replaces every network primitive on the global
+ * object with a wrapper that refuses any cross-origin destination.
+ *
+ * Same-origin requests are allowed because the app itself is served from the
+ * origin (module loading, the service worker, the dev server's HMR socket).
+ * Anything else throws an EgressBlockedError, which is loud, testable and
+ * impossible to silently ignore.
+ *
+ * This is the one module where the network globals may be named at all; ESLint
+ * bans them everywhere else.
+ */
+
+export class EgressBlockedError extends Error {
+  public readonly destination: string;
+
+  constructor(destination: string) {
+    super(
+      `Axis blocked a request to ${destination}. This app is local-only: nothing may leave the device.`,
+    );
+    this.name = 'EgressBlockedError';
+    this.destination = destination;
+  }
+}
+
+let blockedCount = 0;
+const installedScopes = new WeakSet();
+
+/** How many cross-origin attempts have been refused. Surfaced in Settings. */
+export function blockedRequestCount(): number {
+  return blockedCount;
+}
+
+/** Exported for tests. */
+export function resetBlockedCount(): void {
+  blockedCount = 0;
+}
+
+function isSameOrigin(target: string | URL): boolean {
+  try {
+    const base = globalThis.location?.href ?? 'http://localhost/';
+    const url = new URL(String(target), base);
+    if (url.protocol === 'blob:' || url.protocol === 'data:') return true;
+    return url.origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
+
+function refuse(target: string | URL): never {
+  blockedCount += 1;
+  const message = String(target).slice(0, 200);
+  console.error('[axis] egress blocked:', message);
+  throw new EgressBlockedError(message);
+}
+
+function urlOf(input: unknown): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  if (typeof input === 'object' && input !== null && 'url' in input) {
+    return String((input as { url: unknown }).url);
+  }
+  return String(input);
+}
+
+/**
+ * Installs the guard. Idempotent, and safe to call before React mounts —
+ * main.tsx calls it as its very first statement.
+ */
+export function installEgressGuard(scope: typeof globalThis = globalThis): void {
+  if (installedScopes.has(scope)) return;
+  installedScopes.add(scope);
+
+  const realFetch = scope.fetch?.bind(scope);
+  if (realFetch) {
+    scope.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const target = urlOf(input);
+      if (!isSameOrigin(target)) refuse(target);
+      return realFetch(input, init);
+    }) as typeof fetch;
+  }
+
+  const RealXhr = scope.XMLHttpRequest;
+  if (RealXhr) {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- re-applied with the original `this` below
+    const open = RealXhr.prototype.open;
+    function patchedOpen(
+      this: XMLHttpRequest,
+      method: string,
+      url: string | URL,
+      isAsync = true,
+      username?: string | null,
+      password?: string | null,
+    ): void {
+      const target = urlOf(url);
+      if (!isSameOrigin(target)) refuse(target);
+      open.call(this, method, url, isAsync, username, password);
+    }
+    RealXhr.prototype.open = patchedOpen as XMLHttpRequest['open'];
+  }
+
+  const RealWebSocket = scope.WebSocket;
+  if (RealWebSocket) {
+    scope.WebSocket = new Proxy(RealWebSocket, {
+      construct(target, args: [string | URL, (string | string[])?]) {
+        if (!isSameOrigin(args[0])) refuse(args[0]);
+        return Reflect.construct(target, args);
+      },
+    });
+  }
+
+  const RealEventSource = scope.EventSource;
+  if (RealEventSource) {
+    scope.EventSource = new Proxy(RealEventSource, {
+      construct(target, args: [string | URL, EventSourceInit?]) {
+        if (!isSameOrigin(args[0])) refuse(args[0]);
+        return Reflect.construct(target, args);
+      },
+    });
+  }
+
+  if (scope.navigator && 'sendBeacon' in scope.navigator) {
+    Object.defineProperty(scope.navigator, 'sendBeacon', {
+      configurable: true,
+      value: (url: string | URL) => {
+        blockedCount += 1;
+        console.error('[axis] egress blocked (sendBeacon):', String(url).slice(0, 200));
+        return false;
+      },
+    });
+  }
+}
