@@ -131,9 +131,11 @@ export function deriveValues(
   }
 
   if (lesionCount !== undefined || rednessIndex !== undefined || pihCoverage !== undefined) {
-    const lesionPart = clamp01((lesionCount ?? 0) / 40) * 55;
-    const rednessPart = clamp01((rednessIndex ?? 0) / 100) * 30;
-    const pihPart = clamp01((pihCoverage ?? 0) / 20) * 15;
+    // Denominators are the "thoroughly inflamed" anchor for each input: 32
+    // active lesions, a redness index of 64, 16% of the face covered in marks.
+    const lesionPart = clamp01((lesionCount ?? 0) / 32) * 55;
+    const rednessPart = clamp01((rednessIndex ?? 0) / 64) * 30;
+    const pihPart = clamp01((pihCoverage ?? 0) / 16) * 15;
     out.inflammationIndex = Math.round(lesionPart + rednessPart + pihPart);
   }
 

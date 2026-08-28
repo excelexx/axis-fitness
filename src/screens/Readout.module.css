@@ -1,0 +1,123 @@
+.readout {
+  padding-bottom: 16px;
+}
+
+.overline {
+  font: 700 12px var(--font-text);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.title {
+  font: 800 30px / 1.05 var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.confidence {
+  text-align: right;
+}
+
+.confidenceValue {
+  font: 800 26px var(--font-display);
+}
+
+.confidenceLabel {
+  font: 600 11px var(--font-text);
+  color: var(--text-muted);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: var(--surface);
+  border-radius: var(--r-card-sm);
+}
+
+.rowTint {
+  background: var(--accent-tint);
+}
+
+.rowInk {
+  color: #fff;
+  background: var(--ink);
+}
+
+.rowLabel {
+  font: 700 14px var(--font-text);
+}
+
+.rowRight {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.rowValue {
+  font: 800 22px var(--font-display);
+}
+
+.rowValueAccent {
+  color: var(--accent-light);
+}
+
+.rowDelta {
+  width: 44px;
+  font: 700 13px var(--font-text);
+  text-align: right;
+}
+
+.interpretation {
+  margin-top: 14px;
+  font: 500 13.5px / 1.55 var(--font-text);
+  color: var(--text-muted-2);
+  text-wrap: pretty;
+}
+
+.warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.warning {
+  padding: 11px 14px;
+  font: 600 12.5px / 1.45 var(--font-text);
+  color: var(--ink);
+  background: var(--warn);
+  border-radius: var(--r-row);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  padding-bottom: 16px;
+  margin-top: auto;
+}
+
+.actionsGrow {
+  flex: 1;
+}
+
+.empty {
+  margin-top: 24px;
+  font: 500 14px / 1.55 var(--font-text);
+  color: var(--text-muted-2);
+}

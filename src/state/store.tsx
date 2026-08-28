@@ -130,17 +130,20 @@ const initialState: AppState = {
 };
 
 export interface AppActions {
-  create(passphrase: string, options: { name: string; withSampleHistory: boolean }): Promise<void>;
-  unlock(passphrase: string): Promise<void>;
-  lock(): void;
-  addGoal(text: string): Promise<Goal[]>;
-  startModule(module: ModuleId): Promise<void>;
-  recordScan(module: ModuleId, frames: readonly CapturedFrame[]): Promise<Scan | null>;
-  setCalibration(module: ModuleId, calibration: Calibration): void;
-  updateSettings(patch: Partial<Settings>): Promise<void>;
-  updateProfile(patch: Partial<Profile>): Promise<void>;
-  wipe(): Promise<void>;
-  vault(): Vault | null;
+  readonly create: (
+    passphrase: string,
+    options: { name: string; withSampleHistory: boolean },
+  ) => Promise<void>;
+  readonly unlock: (passphrase: string) => Promise<void>;
+  readonly lock: () => void;
+  readonly addGoal: (text: string) => Promise<Goal[]>;
+  readonly startModule: (module: ModuleId) => Promise<void>;
+  readonly recordScan: (module: ModuleId, frames: readonly CapturedFrame[]) => Promise<Scan | null>;
+  readonly setCalibration: (module: ModuleId, calibration: Calibration) => void;
+  readonly updateSettings: (patch: Partial<Settings>) => Promise<void>;
+  readonly updateProfile: (patch: Partial<Profile>) => Promise<void>;
+  readonly wipe: () => Promise<void>;
+  readonly vault: () => Vault | null;
 }
 
 const StateContext = createContext<AppState | null>(null);
@@ -285,6 +288,7 @@ export function AppProvider({
             values: analysis.values,
             confidence: analysis.confidence,
             lightDelta: analysis.lightDelta,
+            ...(analysis.zones ? { zones: analysis.zones } : {}),
           };
 
           if (!analysis.measured) {

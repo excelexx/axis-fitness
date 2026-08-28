@@ -1,0 +1,132 @@
+.dash {
+  gap: 12px;
+  padding-bottom: 16px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  font: 800 30px var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.hero {
+  padding: 18px 18px 14px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: var(--r-hero);
+}
+
+.heroTop {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.heroValue {
+  margin-top: 6px;
+  font: 800 56px / 1 var(--font-display);
+  letter-spacing: -0.04em;
+}
+
+.heroUnit {
+  font-size: 20px;
+  opacity: 0.7;
+}
+
+.heroChange {
+  padding-bottom: 8px;
+  text-align: right;
+}
+
+.heroChangeValue {
+  font: 800 20px var(--font-display);
+}
+
+.heroChangeLabel {
+  font: 600 11px var(--font-text);
+  opacity: 0.8;
+}
+
+.timelineLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 16px 18px;
+  color: #fff;
+  text-align: left;
+  background: var(--ink);
+  border-radius: var(--r-card-sm);
+}
+
+.timelineTitle {
+  display: block;
+  font: 800 16px var(--font-display);
+}
+
+.timelineSub {
+  display: block;
+  margin-top: 3px;
+  font: 500 12px var(--font-text);
+  color: var(--text-faint);
+}
+
+.timelineArrow {
+  color: var(--accent);
+}
+
+.zones {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  height: 66px;
+}
+
+.zone {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.zoneBar {
+  width: 100%;
+  background: var(--face-pale);
+  border-radius: 8px;
+}
+
+.zoneBarHigh {
+  background: var(--face);
+}
+
+.zoneBarMid {
+  background: var(--face-mid-bar);
+}
+
+.zoneLabel {
+  font: 700 11px var(--font-text);
+  color: var(--text-muted);
+}
+
+.blank {
+  padding: 20px 18px;
+  font: 500 13.5px / 1.5 var(--font-text);
+  color: var(--text-muted-2);
+  background: var(--surface);
+  border-radius: var(--r-card);
+  text-wrap: pretty;
+}
+
+.section {
+  margin-top: 2px;
+}
+
+.sectionSpacer {
+  margin-bottom: 9px;
+}

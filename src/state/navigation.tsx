@@ -46,9 +46,9 @@ export interface CaptureRequest {
 interface Navigation {
   readonly screen: ScreenId;
   readonly captureModule: ModuleId;
-  go(screen: ScreenId): void;
-  goCapture(module: ModuleId): void;
-  goModule(module: ModuleId, started: boolean): void;
+  readonly go: (screen: ScreenId) => void;
+  readonly goCapture: (module: ModuleId) => void;
+  readonly goModule: (module: ModuleId, started: boolean) => void;
 }
 
 const NavigationContext = createContext<Navigation | null>(null);

@@ -50,6 +50,14 @@ export interface FrameRef {
   readonly height: number;
 }
 
+/** Where the lesions sat, from the analysis's geometric split of the face. */
+export interface FaceZones {
+  readonly forehead: number;
+  readonly cheeks: number;
+  readonly nose: number;
+  readonly jaw: number;
+}
+
 export interface Scan {
   readonly id: string;
   readonly module: ModuleId;
@@ -63,6 +71,8 @@ export interface Scan {
   readonly confidence: number;
   /** Exposure change against the previous scan, as a percentage. */
   readonly lightDelta: number;
+  /** Face module only, and only when the frames supported a zone split. */
+  readonly zones?: FaceZones;
 }
 
 export interface GoalTarget {

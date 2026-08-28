@@ -43,6 +43,14 @@ export const scanValidator = v.object({
   values: v.partialRecord(METRIC_IDS, measurement),
   confidence: v.number({ min: 0, max: 1 }),
   lightDelta: v.number({ min: -100, max: 100 }),
+  zones: v.optional(
+    v.object({
+      forehead: v.number({ min: 0, max: 500, int: true }),
+      cheeks: v.number({ min: 0, max: 500, int: true }),
+      nose: v.number({ min: 0, max: 500, int: true }),
+      jaw: v.number({ min: 0, max: 500, int: true }),
+    }),
+  ),
 }) as v.Validator<Scan>;
 
 export const goalValidator = v.object({

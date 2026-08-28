@@ -1,0 +1,131 @@
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.header {
+  flex: none;
+  padding: 8px var(--screen-pad) 12px;
+}
+
+.title {
+  font: 800 26px / 1.1 var(--font-display);
+}
+
+.subtitle {
+  margin-top: 5px;
+  font: 500 13px var(--font-text);
+  color: var(--text-muted);
+}
+
+.thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px var(--screen-pad) 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.thread::-webkit-scrollbar {
+  display: none;
+}
+
+.user {
+  align-self: flex-end;
+  max-width: 84%;
+  padding: 14px 16px;
+  font: 600 14px / 1.4 var(--font-text);
+  color: #fff;
+  background: var(--body);
+  border-radius: 22px 22px 6px;
+}
+
+.assistant {
+  align-self: flex-start;
+  max-width: 88%;
+  padding: 14px 16px;
+  font: 500 14px / 1.5 var(--font-text);
+  background: var(--surface);
+  border-radius: 22px 22px 22px 6px;
+  text-wrap: pretty;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--surface);
+  border-radius: var(--r-tile);
+}
+
+.planHeading {
+  margin-bottom: 9px;
+  font: 800 13px var(--font-display);
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+.planFooter {
+  font: 600 12.5px var(--font-text);
+  color: var(--text-muted);
+}
+
+.composer {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  padding: 8px var(--screen-pad) 14px;
+}
+
+.input {
+  flex: 1;
+  padding: 14px 18px;
+  font: 500 13.5px var(--font-text);
+  color: var(--ink);
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--r-pill);
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-faint);
+}
+
+.send {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  color: #fff;
+  background: var(--body);
+  border-radius: var(--r-pill);
+}
+
+.send:disabled {
+  opacity: 0.4;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.example {
+  padding: 8px 12px;
+  font: 600 12px var(--font-text);
+  color: var(--text-muted-2);
+  text-align: left;
+  background: var(--surface);
+  border-radius: var(--r-pill);
+}

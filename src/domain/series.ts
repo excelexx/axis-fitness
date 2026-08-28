@@ -173,15 +173,26 @@ export interface Adherence {
   readonly streak: number;
 }
 
-export function adherence(scans: readonly Scan[], now = Date.now()): Adherence {
-  if (scans.length === 0) return { dayNumber: 1, logged: 0, streak: 0 };
+/**
+ * `startedAt` is when tracking began, which is not the same as the first scan:
+ * someone who starts a module and misses the first three days is on day four,
+ * not day one. The Today header counts from the start; adherence counts scans.
+ */
+export function adherence(
+  scans: readonly Scan[],
+  now = Date.now(),
+  startedAt?: number | null,
+): Adherence {
+  if (scans.length === 0) {
+    return { dayNumber: startedAt ? daysBetween(startedAt, now) + 1 : 1, logged: 0, streak: 0 };
+  }
 
   const days = new Set(scans.map((scan) => scan.day));
-  const first = scans.reduce(
+  const firstScan = scans.reduce(
     (min, scan) => Math.min(min, scan.capturedAt),
     Number.POSITIVE_INFINITY,
   );
-  const dayNumber = daysBetween(first, now) + 1;
+  const dayNumber = daysBetween(startedAt ?? firstScan, now) + 1;
 
   let streak = 0;
   for (let offset = 0; offset < 3650; offset += 1) {
