@@ -21,7 +21,9 @@ export function Shell({
   tabs?: boolean | undefined;
 }) {
   return (
-    <div className={styles.frame}>
+    // A dark screen needs a dark canvas behind it, or the white status-bar text
+    // is drawn on white.
+    <div className={cx(styles.frame, dark && styles.frameDark)}>
       <StatusBar dark={dark} />
       <div className={styles.content}>{children}</div>
       {tabs ? <TabBar /> : null}

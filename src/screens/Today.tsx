@@ -102,7 +102,8 @@ export function TodayScreen() {
                 {scan.module === 'body' ? 'Lower body' : 'Face'}
               </span>
               <span className={styles.doneSub}>
-                Captured {formatClock(scan.capturedAt)} · {scan.frames.length || '—'} frames ·{' '}
+                Captured {formatClock(scan.capturedAt)}
+                {scan.frames.length > 0 ? ` · ${scan.frames.length} frames` : ''} ·{' '}
                 {Math.round(scan.confidence * 100)}% confidence
               </span>
             </span>

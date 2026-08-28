@@ -99,12 +99,16 @@
 }
 
 .rowValue {
+  display: flex;
+  gap: 2px;
+  align-items: baseline;
   font: 600 13px var(--font-text);
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .rowInput {
-  width: 88px;
+  width: 42px;
   font: 600 13px var(--font-text);
   color: var(--text-muted);
   text-align: right;

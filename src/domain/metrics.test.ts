@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  METRICS,
   deriveValues,
   formatDelta,
   formatMetric,
@@ -72,5 +73,21 @@ describe('catalogue', () => {
   it('splits metrics by module', () => {
     expect(metricsForModule('body').every((m) => m.module === 'body')).toBe(true);
     expect(metricsForModule('face').map((m) => m.id)).toContain('inflammationIndex');
+  });
+});
+
+describe('improvement direction', () => {
+  it('knows that texture uniformity improves upwards and the rest of the skin metrics downwards', () => {
+    expect(METRICS.textureUniformity.better).toBe('higher');
+    expect(METRICS.lesionCount.better).toBe('lower');
+    expect(METRICS.rednessIndex.better).toBe('lower');
+    expect(METRICS.pihCoverage.better).toBe('lower');
+    expect(METRICS.inflammationIndex.better).toBe('lower');
+  });
+
+  it('knows that a waist improves downwards while the limbs improve upwards', () => {
+    expect(METRICS.waist.better).toBe('lower');
+    expect(METRICS.calfLeft.better).toBe('higher');
+    expect(METRICS.calfWaistIndex.better).toBe('higher');
   });
 });

@@ -52,8 +52,11 @@ export function deltaColour(
   if (wanted === 'increase') return delta > 0 ? ACCENT : NEUTRAL;
   if (wanted === 'decrease') return delta < 0 ? ACCENT : NEUTRAL;
   if (wanted === 'hold') return NEUTRAL;
-  // No goal on this metric: fall back to "less severity is better" for skin.
-  return METRICS[metric].module === 'face' ? (delta < 0 ? ACCENT : NEUTRAL) : NEUTRAL;
+  // No goal names this metric: fall back to the catalogue's own sense of which
+  // way is better. Guessing by module would paint rising texture uniformity as
+  // neutral, when it is exactly the improvement the user is after.
+  const better = METRICS[metric].better;
+  return (better === 'higher' && delta > 0) || (better === 'lower' && delta < 0) ? ACCENT : NEUTRAL;
 }
 
 export interface MetricView {

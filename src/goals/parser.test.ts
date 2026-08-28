@@ -92,6 +92,27 @@ describe('ratios', () => {
   });
 });
 
+describe('comparatives', () => {
+  it('reads "under" as a ceiling and promotes the ratio', () => {
+    const plan = parseGoal('wider shoulders, waist under 32 inches');
+    const goal = plan.goals[0];
+    expect(goal?.headline).toBe('shoulderWaistIndex');
+    expect(goal?.targets.find((t) => t.metric === 'waist')?.direction).toBe('decrease');
+    expect(goal?.targets.find((t) => t.metric === 'waist')?.value).toBeCloseTo(81.28, 2);
+    expect(plan.reply).toContain("It's a ratio.");
+  });
+
+  it('reads "over" as a floor', () => {
+    const goal = parseGoal('calves over 40 cm').goals[0];
+    expect(goal?.targets[0]?.direction).toBe('increase');
+    expect(goal?.targets[0]?.value).toBe(40);
+  });
+
+  it('calls a plain measurement a measurement, not a severity score', () => {
+    expect(parseGoal('smaller waist').reply).toContain("It's a measurement.");
+  });
+});
+
 describe('numeric targets', () => {
   it('reads centimetres', () => {
     const [goal] = parseGoal('get my calves to 40 cm').goals;

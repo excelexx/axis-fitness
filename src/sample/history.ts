@@ -133,7 +133,7 @@ export function sampleGoals(now: number): Goal[] {
     module: goal.module,
     metrics: [...goal.metrics],
     targets: goal.targets.map((target) => ({ ...target })),
-    createdAt: now - DAYS * 86_400_000,
+    createdAt: now - (DAYS - 1) * 86_400_000,
     archived: false,
   }));
 }
@@ -146,7 +146,7 @@ export async function seedSampleHistory(vault: Vault, now: number): Promise<void
     await saveModule(vault, {
       ...defaultModuleState(module),
       started: true,
-      startedAt: now - DAYS * 86_400_000,
+      startedAt: now - (DAYS - 1) * 86_400_000,
     });
   }
 }

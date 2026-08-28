@@ -135,6 +135,10 @@ export const INCREASE_WORDS = [
   'bulk',
   'up',
   'add',
+  // Comparatives that state a floor: "calves over 40 cm".
+  'over',
+  'above',
+  'beyond',
 ] as const;
 
 export const DECREASE_WORDS = [
@@ -163,6 +167,10 @@ export const DECREASE_WORDS = [
   'flatter',
   'drop',
   'cut',
+  // Comparatives that state a ceiling: "waist under 32 inches".
+  'under',
+  'below',
+  'beneath',
 ] as const;
 
 export const HOLD_WORDS = [

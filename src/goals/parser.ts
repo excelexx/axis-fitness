@@ -207,7 +207,10 @@ function headlineFor(module: ModuleId, hits: readonly Hit[]): MetricId {
 }
 
 function describeKind(goal: ParsedGoal): string {
-  return METRICS[goal.headline].unit === 'ratio' ? 'a ratio' : 'a severity score';
+  const unit = METRICS[goal.headline].unit;
+  if (unit === 'ratio') return 'a ratio';
+  if (unit === 'index') return 'a severity score';
+  return 'a measurement';
 }
 
 function replyFor(goals: readonly ParsedGoal[]): string {

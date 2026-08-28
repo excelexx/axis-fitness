@@ -14,6 +14,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Calf L',
     unit: 'cm',
     decimals: 1,
+    better: 'higher',
   },
   calfRight: {
     id: 'calfRight',
@@ -22,8 +23,17 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Calf R',
     unit: 'cm',
     decimals: 1,
+    better: 'higher',
   },
-  waist: { id: 'waist', module: 'body', label: 'Waist', short: 'Waist', unit: 'cm', decimals: 1 },
+  waist: {
+    id: 'waist',
+    module: 'body',
+    label: 'Waist',
+    short: 'Waist',
+    unit: 'cm',
+    decimals: 1,
+    better: 'lower',
+  },
   shoulder: {
     id: 'shoulder',
     module: 'body',
@@ -31,8 +41,17 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Shoulder',
     unit: 'cm',
     decimals: 1,
+    better: 'higher',
   },
-  thigh: { id: 'thigh', module: 'body', label: 'Thigh', short: 'Thigh', unit: 'cm', decimals: 1 },
+  thigh: {
+    id: 'thigh',
+    module: 'body',
+    label: 'Thigh',
+    short: 'Thigh',
+    unit: 'cm',
+    decimals: 1,
+    better: 'higher',
+  },
   calfWaistIndex: {
     id: 'calfWaistIndex',
     module: 'body',
@@ -40,6 +59,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Calf:waist',
     unit: 'ratio',
     decimals: 3,
+    better: 'higher',
     dropLeadingZero: true,
     derivedFrom: ['calfLeft', 'calfRight', 'waist'],
   },
@@ -50,6 +70,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Shoulder:waist',
     unit: 'ratio',
     decimals: 2,
+    better: 'higher',
     derivedFrom: ['shoulder', 'waist'],
   },
   lesionCount: {
@@ -59,6 +80,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Active lesions',
     unit: 'count',
     decimals: 0,
+    better: 'lower',
   },
   rednessIndex: {
     id: 'rednessIndex',
@@ -67,6 +89,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Redness index',
     unit: 'index',
     decimals: 0,
+    better: 'lower',
   },
   pihCoverage: {
     id: 'pihCoverage',
@@ -75,6 +98,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'PIH coverage',
     unit: 'percent',
     decimals: 1,
+    better: 'lower',
   },
   textureUniformity: {
     id: 'textureUniformity',
@@ -83,6 +107,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Texture uniformity',
     unit: 'percent',
     decimals: 0,
+    better: 'higher',
   },
   inflammationIndex: {
     id: 'inflammationIndex',
@@ -91,6 +116,7 @@ export const METRICS: Record<MetricId, MetricDef> = {
     short: 'Inflammation',
     unit: 'index',
     decimals: 0,
+    better: 'lower',
     derivedFrom: ['lesionCount', 'rednessIndex', 'pihCoverage'],
   },
 };

@@ -36,6 +36,12 @@ export interface MetricDef {
   readonly decimals: number;
   /** Ratios read as ".486", not "0.486" — the design drops the leading zero. */
   readonly dropLeadingZero?: boolean;
+  /**
+   * Which way is an improvement when no goal says otherwise. Most skin metrics
+   * improve by going down, but texture uniformity improves by going up, so a
+   * module-wide guess gets that one wrong.
+   */
+  readonly better: 'higher' | 'lower';
   /** Derived metrics are computed, never measured directly. */
   readonly derivedFrom?: readonly MetricId[];
 }

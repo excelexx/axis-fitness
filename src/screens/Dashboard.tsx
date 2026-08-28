@@ -21,6 +21,13 @@ import styles from './Dashboard.module.css';
 import { useState } from 'react';
 import { cx, moduleClass } from '../ui/cx';
 
+/** The subtitle under the timeline link, honest about scans without photographs. */
+function frameSummary(scans: readonly Scan[]): string {
+  const frames = scans.reduce((total, scan) => total + scan.frames.length, 0);
+  if (frames === 0) return `${scans.length} scans · no frames stored`;
+  return `${frames} frames · day 1 → today`;
+}
+
 const RANGES = ['30D', '90D', 'ALL'] as const;
 type Range = (typeof RANGES)[number];
 
@@ -119,10 +126,7 @@ export function DashboardScreen({ module }: { module: ModuleId }) {
             >
               <span>
                 <span className={styles.timelineTitle}>Photo timeline</span>
-                <span className={styles.timelineSub}>
-                  {scans.reduce((total, scan) => total + scan.frames.length, 0)} frames · day 1 →
-                  today
-                </span>
+                <span className={styles.timelineSub}>{frameSummary(scans)}</span>
               </span>
               <span className={styles.timelineArrow}>
                 <ArrowRight size={20} />

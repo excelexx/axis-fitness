@@ -68,8 +68,9 @@ export function securityHeaders(options: CspOptions): Record<string, string> {
     'Cross-Origin-Embedder-Policy': 'require-corp',
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Permissions-Policy': [
+      // Only features browsers actually recognise: an unknown one logs a warning
+      // on every page load, which trains people to ignore the console.
       'accelerometer=()',
-      'ambient-light-sensor=()',
       'autoplay=()',
       'browsing-topics=()',
       'camera=(self)',

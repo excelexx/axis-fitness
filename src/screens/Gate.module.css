@@ -105,16 +105,19 @@
 }
 
 .toggleTitle {
+  display: block;
   font: 700 14px var(--font-text);
 }
 
 .toggleText {
+  display: block;
   margin-top: 2px;
   font: 500 12.5px / 1.4 var(--font-text);
   color: var(--text-muted);
 }
 
 .switch {
+  display: block;
   flex: none;
   width: 46px;
   height: 28px;
@@ -128,6 +131,7 @@
 }
 
 .knob {
+  display: block;
   width: 22px;
   height: 22px;
   background: #fff;

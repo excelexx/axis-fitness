@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { formatMetric } from '../domain/metrics';
+import { formatDelta, formatMetric } from '../domain/metrics';
 import { changeOverWindow, seriesFor } from '../domain/series';
 import { daysBetween, formatShortDate } from '../domain/time';
 import type { FrameRef, Scan } from '../domain/types';
@@ -100,9 +100,8 @@ export function TimelineScreen() {
       >
         <span>
           <span className={styles.summaryTitle}>
-            {formatMetric('calfLeft', Math.abs(calfChange))} cm calf ·{' '}
-            {waistChange <= 0 ? '−' : '+'}
-            {formatMetric('waist', Math.abs(waistChange))} waist
+            {formatDelta('calfLeft', calfChange)} cm calf · {formatDelta('waist', waistChange)}{' '}
+            waist
           </span>
           <span className={styles.summarySub}>
             across {days} days

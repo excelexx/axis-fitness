@@ -33,6 +33,10 @@
   font: 700 14px var(--font-text);
 }
 
+.frameDark {
+  background: var(--camera-bg);
+}
+
 .statusBar.dark {
   color: #fff;
 }

@@ -119,8 +119,8 @@ function isImproving(metric: MetricId, slope: number, goal: Goal | undefined): b
     if (target.direction === 'decrease') return slope < 0;
     return Math.abs(slope) < 1e-3;
   }
-  // Without a stated goal, a severity score improving means going down.
-  return METRICS[metric].module === 'face' ? slope < 0 : slope > 0;
+  // Without a stated goal, the catalogue says which way is an improvement.
+  return METRICS[metric].better === 'higher' ? slope > 0 : slope < 0;
 }
 
 function capitalise(value: string): string {

@@ -52,6 +52,17 @@
   --r-pill: 99px;
   --r-thumb: 8px;
 
+  /* Default accent: the Body palette. Screens that belong to a module set
+     .moduleBody or .moduleFace and override these; screens outside a module
+     (setup, unlock) inherit the primary accent rather than rendering with an
+     undefined colour. */
+  --accent: #ff5a3d;
+  --accent-tint: #ffe7e1;
+  --accent-deep: #c4402a;
+  --accent-light: #ff8c74;
+  --accent-track: rgb(255 90 61 / 22%);
+  --accent-on-tint: #c4402a;
+
   /* --- layout --------------------------------------------------------- */
   --screen-pad: 18px;
   --device-w: 390px;
