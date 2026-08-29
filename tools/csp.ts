@@ -21,7 +21,11 @@ export function cspDirectives({ dev }: CspOptions): Record<string, string[]> {
     'style-src': ["'self'"],
     'img-src': ["'self'", 'blob:', 'data:'],
     'font-src': ["'self'"],
-    'connect-src': ["'self'"],
+    // 'self' plus the single model provider. The runtime guard in
+    // src/security/egress.ts allows the same one origin and nothing else, so
+    // the policy and the guard agree; adding a host here without adding it
+    // there (or the reverse) is a bug.
+    'connect-src': ["'self'", 'https://generativelanguage.googleapis.com'],
     'media-src': ["'self'", 'blob:'],
     'worker-src': ["'self'"],
     'manifest-src': ["'self'"],
@@ -37,7 +41,10 @@ export function cspDirectives({ dev }: CspOptions): Record<string, string[]> {
     // Vite injects the react-refresh preamble inline and opens a websocket for HMR.
     directives['script-src'] = ["'self'", "'unsafe-inline'"];
     directives['style-src'] = ["'self'", "'unsafe-inline'"];
-    directives['connect-src'] = ["'self'", 'ws:', 'wss:'];
+    // Append, never replace: overwriting this dropped the model provider in
+    // development, so the judge could not be reached however the app was
+    // configured — while production, built from the same file, worked.
+    directives['connect-src'] = [...(directives['connect-src'] ?? []), 'ws:', 'wss:'];
   } else {
     directives['require-trusted-types-for'] = ["'script'"];
     // One named policy, used for exactly one URL (the service worker). Any

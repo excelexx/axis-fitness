@@ -102,6 +102,10 @@
   border-radius: var(--r-card-sm);
 }
 
+.quietButton:disabled {
+  opacity: 0.45;
+}
+
 .textButton {
   width: 100%;
   padding: 8px;

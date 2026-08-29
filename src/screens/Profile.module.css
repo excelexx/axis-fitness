@@ -139,3 +139,37 @@
   background: var(--surface);
   border-radius: var(--r-card);
 }
+
+.storage {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-tertiary, #8a8a93);
+}
+
+/* Driven by the row above it; kept reachable for assistive tech rather than
+   display:none. */
+.hiddenInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.keyInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 13px;
+  margin: 4px 0 8px;
+  font: inherit;
+  font-size: 16px; /* iOS zooms the page on focus below 16px. */
+  color: inherit;
+  background: var(--surface-input, #f4f4f6);
+  border: 1px solid var(--border-subtle, #e2e2e6);
+  border-radius: var(--radius-control, 10px);
+}

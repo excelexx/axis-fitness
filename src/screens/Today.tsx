@@ -10,10 +10,11 @@ import { dayKey, formatClock, formatHeaderDate } from '../domain/time';
 import type { ModuleId } from '../domain/types';
 import { useNavigation } from '../state/navigation';
 import { useAppState } from '../state/store';
-import { DarkButton, StatTile } from '../ui/components';
+import { StatTile } from '../ui/components';
 import { ArrowRight, Check } from '../ui/icons';
 import { Screen } from '../ui/Shell';
 import { MODULE_LABEL, captureBlurb, dueModules, loggedToday, metricView } from './derive';
+import { TodayTrackers } from './TodayTrackers';
 import styles from './Today.module.css';
 import { cx, moduleClass } from '../ui/cx';
 
@@ -46,24 +47,12 @@ export function TodayScreen() {
         </div>
       </header>
 
-      {started.length === 0 ? (
-        <div className={styles.emptyBlock}>
-          <div className={styles.emptyTitle}>Nothing is being tracked yet</div>
-          <p className={styles.emptyText}>
-            Say what you are after in plain language and Axis will work out what to measure and how
-            often to photograph it.
-          </p>
-          <div className={styles.emptyAction}>
-            <DarkButton
-              onClick={() => {
-                go('chat');
-              }}
-            >
-              State a goal
-            </DarkButton>
-          </div>
-        </div>
-      ) : null}
+      <TodayTrackers />
+
+      {/* The measured-metrics flow keeps its own empty state on the Body tab.
+          Showing it here too put two different calls to action side by side on
+          a first run — "Start tracking something" above "State a goal" — which
+          is a worse first impression than either alone. */}
 
       <div className={styles.cards}>
         {due.map((module) => (

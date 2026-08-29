@@ -6,7 +6,7 @@
  * frame is scored for sharpness, exposure and alignment against yesterday's
  * frame, and the ALIGNED pill only lights when the alignment score actually
  * clears the bar. Nothing about the preview is recorded until the shutter is
- * pressed, and nothing leaves the device at any point.
+ * pressed. This older flow measures locally and uploads nothing.
  *
  * If there is no camera, or permission is refused, the same screen accepts a
  * picked file instead — which is also how "import existing photos" works.

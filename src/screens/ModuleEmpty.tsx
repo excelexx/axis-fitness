@@ -50,7 +50,7 @@ const COPY: Record<ModuleId, Copy> = {
 export function ModuleEmptyScreen({ module }: { module: ModuleId }) {
   const copy = COPY[module];
   const actions = useAppActions();
-  const { goCapture } = useNavigation();
+  const { go, goCapture } = useNavigation();
 
   const start = () => {
     void actions.startModule(module).then(() => {
@@ -77,9 +77,24 @@ export function ModuleEmptyScreen({ module }: { module: ModuleId }) {
       </div>
 
       <div className={styles.footer}>
-        <p className={styles.privacy}>Photos stay on device. Only measurements sync.</p>
+        {/* True of THIS flow specifically: it measures on the device and
+            uploads nothing. Face check-ins do send a photo to the model, so
+            the claim has to name which flow it is about. */}
+        <p className={styles.privacy}>
+          These photos stay on your device — this flow measures them here and uploads nothing.
+        </p>
         <PrimaryButton onClick={start}>{copy.cta}</PrimaryButton>
         <TextButton onClick={start}>Import existing photos</TextButton>
+        {/* The goal parser used to hang off the tab bar's + button, which now
+            creates a tracker. Kept reachable here, beside the flow it drives,
+            rather than deleted along with its entry point. */}
+        <TextButton
+          onClick={() => {
+            go('chat');
+          }}
+        >
+          State a goal in words
+        </TextButton>
       </div>
     </Screen>
   );

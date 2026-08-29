@@ -34,12 +34,14 @@ intimate, and they cannot be rotated like a password.
      │      │                                │     │
      │      └── analysis (pixels, in memory) ┘     │
      │                                             │
+     │  egress guard ──fetch, one host only──────── │──▶ Gemini API
      │  egress guard ✕──────────────────────────── │──▶ any other origin
      └─────────────────────────────────────────────┘
 ```
 
-Everything inside the tab is trusted while unlocked. The boundaries that matter
-are the disk (crossed only as ciphertext) and the network (not crossed at all).
+Everything inside the tab is trusted while unlocked. Two boundaries matter: the
+disk, crossed only as ciphertext, and the network, crossed by exactly one kind
+of request to exactly one host.
 
 ## Residual risks, stated plainly
 
@@ -56,7 +58,35 @@ buffers before dropping them, which narrows the window without closing it.
 **Passphrase strength.** 600 000 PBKDF2 iterations make offline guessing
 expensive per candidate, not impossible. A six-character passphrase still falls.
 The setup screen refuses weak entries and explains why, which is the only lever
-a local-only app has.
+an app with no server-side rate limit has.
+
+**Photographs reach a third party.** This is the largest change to this document
+and it is a real reduction in what Axis promises. Judging visible change needs a
+model that cannot run on the device, so each check-in sends the baseline and the
+new photo to Google's Gemini API over TLS. Consequences, stated rather than
+softened:
+
+- Those images leave the encrypted vault to be sent. Encryption at rest protects
+  the disk, not this.
+- What Google does with them is governed by their terms, not by this codebase.
+  Axis does not store them anywhere itself: the request is made and the response
+  is kept, and there is no backend of ours holding either.
+- The exposure is per check-in, not the whole history. Only the baseline and the
+  photo being judged are sent.
+- The guard is narrow on purpose. Only `fetch`, only
+  `generativelanguage.googleapis.com`; XHR, WebSocket, EventSource and
+  sendBeacon are refused even to that host, so a compromised dependency cannot
+  reuse the exception as a general channel. A lookalike host does not match, and
+  a test covers it.
+- The API key is inlined into the client bundle by Vite and is therefore readable
+  by anyone who loads the app. Acceptable for local development; **not**
+  acceptable for a public deployment, which needs a proxy holding the key. This
+  is the single largest gap between this build and something shippable.
+
+**Backups are plaintext.** Export writes photographs and verdicts to unencrypted
+JSON so the file stays readable without this app. That is a deliberate trade for
+portability, and it means a backup on disk has none of the vault's protection.
+The UI says so at the point of export.
 
 **No recovery.** There is deliberately no escrow, no reset and no backup key. A
 forgotten passphrase means the record is unrecoverable. That is the correct

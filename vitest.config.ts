@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // tools/ ships real behaviour (the CSP the server sends), so its tests
+    // belong in the same run as src.
+    include: ['src/**/*.test.{ts,tsx}', 'tools/**/*.test.ts'],
     setupFiles: ['./src/test/setup.ts'],
     css: true,
     restoreMocks: true,

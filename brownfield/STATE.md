@@ -1,0 +1,170 @@
+# State
+
+**Last updated:** 2026-08-28, after the consumer reframe.
+**Phase:** research and ecosystem mapping — **complete**. Prioritisation — **reset for B2C**.
+**Product status: NOT BLOCKED. Build the MVP.**
+
+Read [`reports/CONSUMER_REFRAME.md`](reports/CONSUMER_REFRAME.md) first, then
+[`BROWNFIELD_MASTER_INDEX.md`](BROWNFIELD_MASTER_INDEX.md). This file is the handoff.
+
+> **Superseded below:** the "Blocked on one small study" section and the ordering in
+> "Next actions" were written under a scientific-rigour standard that has since been
+> vetoed. The product is not blocked. The repeatability study is harvested from production,
+> not run as a gate; the `pixelsPerCm` contradiction affects 2.3% of demand and is deferred
+> with unitless outputs. Both sections are kept for the reasoning, not the ordering.
+>
+> **Current next actions, in order:**
+> 1. Durability fix — `navigator.storage.persist()`, export, recovery. Not rigour; data loss.
+> 2. Capture quality gate (OpenCV.js blur/exposure/framing) — hours, protects believability.
+> 3. Ship the contralateral-pair question end to end. Zero nuisance, answerable today.
+> 4. Widen to the 84 MVP-filter questions with bucket + direction + percentile outputs.
+> 5. Refusal list for the ~15% undetectable set, phrased as redirect not rejection.
+> 6. Instrument occasional duplicate captures to harvest per-user noise for free.
+
+---
+
+## What was done
+
+Three workflow waves, 55 agents, ~9.5M subagent tokens, zero agent failures.
+
+| Wave | Shape | Output |
+| --- | --- | --- |
+| 1 — discovery | 14 capability surfaces + 6 adversarial verifiers | `capabilities/`, `competitors/`, `licenses/`, `datasets/` |
+| 2 — expansion | 11 orthogonal decompositions + 6 expert personas + synthesis | `expansion/` |
+| 3 — close | 8 targeted gap-fills + 8 canonical documents + red team | `expansion/gapfill/`, `patents/`, `reports/` |
+
+Wave 2 existed because the wave-1 taxonomy is only one basis for the search space.
+Agreement between two independent decompositions is the only honest saturation evidence
+here, and where they converged is recorded in
+[`expansion/MISSING_CATEGORIES_AND_SATURATION.md`](expansion/MISSING_CATEGORIES_AND_SATURATION.md) §2.
+
+**Not done, deliberately:** no repository was cloned, no model downloaded, installed or
+executed, no benchmark run. The mandate sequenced acquisition after mapping so that
+acquisition is driven by the ranking rather than by enthusiasm. The single exception is
+[`probes/verify-licenses.sh`](probes/verify-licenses.sh), which is executable and was run.
+
+---
+
+## Saturation by capability
+
+Honest, and low where it is low. From the saturation audit, updated by wave 3.
+
+| Capability | Saturation | Note |
+| --- | --- | --- |
+| statistics & uncertainty | **High** on framework, **Low** on parameters | Four axes converged on one stack. We have the formulas and none of the numbers. |
+| segmentation & correspondence | High | The generalisation result is settled and negative. |
+| licences | Medium-High | Systematic pattern found; first-hand verification exists for 24 artefacts. |
+| body / anthropometry | Medium on candidates, **Low on what matters** | Saturated on the wrong axis — no repeatability data for any candidate. |
+| capture — geometry & scale | Medium-High | |
+| face, feet/posture, depth, datasets, compiler | Medium | |
+| skin | Medium-High on method, **Low on optics primaries** | Two smartphone-colour studies flatly disagree. |
+| registration / longitudinal | **Low-Medium** | *This is where the accuracy budget lives.* |
+| **capture — radiometric / ISP** | **Low** | Highest-uncertainty area in the product. Wave 3 improved it materially but the browser ceiling is normative. |
+| hair, hands | Low | Hair is the least-covered surface relative to plausible demand. |
+| patents / FTO | Low → Medium | Wave 3 ran the first survey. Not an FTO opinion. |
+| data durability, human factors, adherence, safety | Low | Opened by wave 2/3. Little prior art reachable. |
+
+**Where more searching would still pay:** ISP/radiometric behaviour, hair, refusal-UX
+design literature, and forward citation chains that were rate-limited
+(Reuter 2012, Freeborough & Fox 1997). **Where it would not:** the absence of published
+test-retest data. That is saturated across eight independent directions. Stop searching it
+and run the study.
+
+---
+
+## Decisions taken
+
+1. **No mesh/SMPL stack in v1.** Four independent grounds: licence exposure, browser
+   infeasibility, unowned geometry-validity preconditions, low 3D demand. *Not* on the
+   accuracy grounds originally given — see below.
+2. **Nothing to buy.** Every mature commercial option is cloud-only and conflicts with the
+   no-egress commitment, which strengthens rather than weakens under legal scrutiny.
+3. **Adopt the four composition primitives**: in-frame reference, per-subject template,
+   direct change estimation, pre-capture quality gating. Unbroken by the red team.
+4. **Reword three differentiators, drop two.** Universality and question-conditioned
+   compilation do not survive. Personalisation buys comparability, not accuracy.
+5. **Change the flagship example** to the contralateral pair (*"is my left calf bigger than
+   my right?"*). Every nuisance cancels within one frame; answerable by the stack today.
+
+## Decisions explicitly NOT taken
+
+- **The stack is a shortlist.** The red team's verdict — right parts, wrong time — stands.
+- **`pixelsPerCm`: persist vs re-derive per session is UNRESOLVED.** Two normative documents
+  give opposite answers and both call it the most consequential decision in the product.
+  Persisting converts scale error to a stable bias (which Principle 1 accepts); re-deriving
+  injects fresh independent noise per capture (~0.57–1.1 cm on a waist for 1–2 px of card
+  edge error, against a 1 cm/month design target). **Do not implement either until the study
+  reports.** A year of history cannot be migrated between them.
+
+---
+
+## Blocked on one small study
+
+Almost every remaining decision funnels into a test-retest study that has never been run by
+anyone, for any method, at any friction level. Design is in
+[`reports/BENCHMARKS.md`](reports/BENCHMARKS.md).
+
+Shape: ≥30 subjects × ≥5 within-session repeats **with full repositioning between repeats**
+× ≥2 same-day sessions. It needs no ground truth — rescan noise on an unchanged subject is
+computable without knowing the true value, which is precisely the number we care about and
+precisely the one nobody publishes. It requires ethics review and informed consent for body
+and face photography.
+
+It settles: the scale contradiction, the mesh-vs-regression question on the correct axis,
+the per-user detection limit, the N-per-session protocol, and whether the product's core
+promise is deliverable at all.
+
+---
+
+## Next actions, in order
+
+**Uncontested — start now, does not depend on the stack decision:**
+
+1. **Schema.** Add target identity (DICOM Tracking UID pattern), stationarity class
+   (PER/REC/MIG/DIS), and capture provenance (device, OS, app version, weights hash, lens,
+   lock states) to `src/domain/types.ts`. Replace the `'index'|'ratio'` non-units with UCUM.
+   Carry uncertainty with every value. Days of work; gates four capability areas; and the
+   flagship feature is unrepresentable without it. Do it *before* there is history to migrate.
+2. **Durability.** The app stores multi-year encrypted history in IndexedDB and never calls
+   `navigator.storage.persist()`. Verify the current iOS Safari eviction policy against
+   WebKit's own documentation — it has changed more than once — then fix, and add an export
+   and recovery path. A longitudinal product currently keeps its only asset in an evictable
+   bucket with no recovery from passphrase loss.
+3. **Quality gate.** Reject a bad capture *before* it becomes a data point. Four unrelated
+   fields converged on this and OpenCV.js gives it away nearly free. Acceptance criterion is
+   OFIQ's: quality must predict measurement repeatability, not image prettiness.
+4. **Reference-patch drift detector.** The in-frame patch is physically constant, so any
+   unexplained step in its measured value is an OS update, a lens hand-off, or a new learned
+   prior. Changepoint-detect on it and segment the trend at the step rather than reporting
+   through it. No published work does this, and it is the only defence found against silent
+   photometric drift.
+
+**Then:**
+
+5. Run the repeatability study. Everything above is uncontested; everything below waits on it.
+6. Re-open the stack decision with the study's numbers, on the repeatability axis.
+7. Commission a real freedom-to-operate opinion. [`patents/FREEDOM_TO_OPERATE_SURVEY.md`](patents/FREEDOM_TO_OPERATE_SURVEY.md)
+   is a map for one, explicitly not one.
+
+---
+
+## Known weaknesses of this corpus
+
+Stated so they get the same scrutiny as the findings.
+
+- **Almost nothing here is first-hand.** One probe, 24 artefacts. Everything else is read.
+  Treat `[our-verification]` as the only strong tag.
+- **Agents self-reported their own saturation**, which is exactly the wrong incentive. The
+  cross-wave convergence analysis partly compensates; it does not fully.
+- **Several searches were blocked** by CAPTCHA, HTTP 403 and rate limiting, and a few
+  reports fell back on training knowledge where a fetch failed — those are marked
+  UNVERIFIED in place. `expansion/ANATOMY_SWEEP.md` has the highest density of them.
+- **The demand estimates are weak.** The question corpus is 164/172 invented rather than
+  sampled from real users, and the red team flagged the derived fractions accordingly. Any
+  roadmap weighted by them inherits that.
+- **Licences and API surfaces drift.** Re-run the probe before betting on any licence row.
+
+The adversarial pass caught a fabricated vendor accuracy statistic, a wrong-paper citation
+and a stale licence claim; the red team then caught a circular benchmark, an arithmetic
+error, and a contradiction between two normative documents. The corpus is self-correcting
+under scrutiny, which is the argument for applying more of it rather than less.

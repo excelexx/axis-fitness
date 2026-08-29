@@ -18,6 +18,11 @@ const ALLOWED_HOSTS = [
   'react.dev', // React's own dev-mode warning links
   'reactjs.org',
   'developer.mozilla.org',
+  // The one destination photographs actually go to. Judging visible change is
+  // the product and no on-device model can do it, so this is a deliberate
+  // change to what the app promises — see src/security/egress.ts. It stays a
+  // single named host so this check keeps its teeth for everything else.
+  'generativelanguage.googleapis.com',
 ];
 
 const files = [];

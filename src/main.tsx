@@ -17,7 +17,10 @@ createRoot(container).render(
   </StrictMode>,
 );
 
-// Offline is the normal case for this app: there is no API to be offline from.
+// The shell must work offline even though judging does not. Everything except
+// the comparison itself — unlocking, browsing history, taking and storing a
+// photo — runs with no network, so a check-in taken on a train is kept and
+// simply carries no verdict yet.
 //
 // Registering a worker is a script-URL sink, and the CSP requires Trusted Types
 // for those. Rather than install a permissive default policy — which would

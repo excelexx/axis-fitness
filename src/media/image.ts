@@ -88,6 +88,29 @@ export async function rasterFromFile(
   }
 }
 
+/**
+ * Decodes already-stored bytes back to pixels.
+ *
+ * Needed to compare a new capture against the stored baseline before deciding
+ * whether the pair is worth judging — the baseline only exists as encrypted
+ * bytes by then, not as a File.
+ */
+export async function rasterFromBytes(
+  bytes: Uint8Array,
+  mimeType: string,
+  maxEdge = ANALYSIS_MAX_EDGE,
+): Promise<Raster> {
+  const blob = new Blob([bytes as unknown as BlobPart], { type: mimeType });
+  const bitmap = await createImageBitmap(blob).catch(() => {
+    throw new ImageDecodeError('A stored image could not be decoded.');
+  });
+  try {
+    return toRaster(drawToCanvas(bitmap, bitmap.width, bitmap.height, maxEdge));
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function encodeCanvas(
   canvas: HTMLCanvasElement,
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {

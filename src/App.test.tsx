@@ -74,16 +74,22 @@ describe('first run', () => {
     expect(screen.getByText(/calf : waist/iu)).toBeInTheDocument();
   }, 30_000);
 
-  it('starts genuinely empty when the sample history is declined', async () => {
+  it('starts genuinely empty, and invites the first tracker', async () => {
     await createVaultThroughTheUi(false);
 
+    // Today leads with the tracker invitation. It used to show the legacy
+    // goal-parser empty state too, which put two different calls to action
+    // side by side on a first run.
     await waitFor(
       () => {
-        expect(screen.getByText(/nothing is being tracked yet/iu)).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: /start tracking something/iu }),
+        ).toBeInTheDocument();
       },
       { timeout: 20_000 },
     );
     expect(screen.queryByText(/scan due now/iu)).not.toBeInTheDocument();
+    expect(screen.queryByText(/nothing is being tracked yet/iu)).not.toBeInTheDocument();
   }, 30_000);
 });
 
@@ -112,12 +118,17 @@ describe('once unlocked', () => {
     const user = await createVaultThroughTheUi(false);
     await waitFor(
       () => {
-        expect(screen.getByText(/nothing is being tracked yet/iu)).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: /start tracking something/iu }),
+        ).toBeInTheDocument();
       },
       { timeout: 20_000 },
     );
 
-    await user.click(screen.getByRole('button', { name: /new goal/iu }));
+    // Reached the way a user now does: the tab bar's + creates a tracker, and
+    // the goal parser lives on the Body tab beside the flow it drives.
+    await user.click(screen.getByRole('button', { name: /^body$/iu }));
+    await user.click(await screen.findByRole('button', { name: /state a goal in words/iu }));
     await user.type(
       screen.getByLabelText(/your goal/iu),
       'I want bigger calves without increasing my waist',

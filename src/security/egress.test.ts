@@ -35,6 +35,42 @@ describe('egress guard', () => {
     expect(blockedRequestCount()).toBe(0);
   });
 
+  it('allows fetch to the one model provider, and nothing else cross-origin', async () => {
+    const realFetch = vi.fn().mockResolvedValue(new Response('ok'));
+    const scope = {
+      location: { href: 'https://axis.local/app' },
+      fetch: realFetch,
+    } as unknown as typeof globalThis;
+    installEgressGuard(scope);
+
+    await scope.fetch('https://generativelanguage.googleapis.com/v1beta/models/x:generateContent');
+    expect(realFetch).toHaveBeenCalledOnce();
+    expect(blockedRequestCount()).toBe(0);
+
+    // A lookalike host must not inherit the exception.
+    expect(() => scope.fetch('https://generativelanguage.googleapis.com.evil.test/x')).toThrow(
+      EgressBlockedError,
+    );
+    expect(() => scope.fetch('https://storage.googleapis.com/x')).toThrow(EgressBlockedError);
+    expect(blockedRequestCount()).toBe(2);
+  });
+
+  it('does not extend the provider exception to XHR or WebSocket', () => {
+    const scope = {
+      location: { href: 'https://axis.local/app' },
+      XMLHttpRequest: class {
+        open(): void {
+          /* replaced by the guard */
+        }
+      },
+    } as unknown as typeof globalThis;
+    installEgressGuard(scope);
+    const request = new scope.XMLHttpRequest();
+    expect(() => {
+      request.open('POST', 'https://generativelanguage.googleapis.com/v1beta/models/x');
+    }).toThrow(EgressBlockedError);
+  });
+
   it('neutralises sendBeacon', () => {
     const scope = {
       location: { href: 'https://axis.local/app' },

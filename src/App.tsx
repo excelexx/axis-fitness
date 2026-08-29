@@ -1,6 +1,8 @@
 import { useAppActions, useAppState, AppProvider } from './state/store';
 import { NavigationProvider, useNavigation } from './state/navigation';
+import { useEffect } from 'react';
 import { useAutoLock } from './state/useAutoLock';
+import { requestPersistence } from './storage/durability';
 import { seedSampleHistory } from './sample/history';
 import { Shell } from './ui/Shell';
 import { LockScreen, SetupScreen } from './screens/Gate';
@@ -12,6 +14,7 @@ import { ReadoutScreen } from './screens/Readout';
 import { DashboardScreen } from './screens/Dashboard';
 import { TimelineScreen } from './screens/Timeline';
 import { ProfileScreen } from './screens/Profile';
+import { FaceCheckScreen } from './screens/FaceCheck';
 
 export function App() {
   return (
@@ -27,6 +30,15 @@ function Root() {
   const { phase, data } = useAppState();
   const actions = useAppActions();
   const { screen } = useNavigation();
+
+  // Ask the browser to keep this origin's storage. The whole record lives in
+  // IndexedDB with no server copy, so eviction is not a cache miss — it is the
+  // loss of the only baseline the app has. Safe to re-run: an existing grant
+  // short-circuits before any prompt.
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    void requestPersistence();
+  }, [phase]);
 
   useAutoLock({
     enabled: phase === 'ready',
@@ -74,6 +86,8 @@ function renderScreen(screen: ReturnType<typeof useNavigation>['screen']) {
       return <DashboardScreen module="body" />;
     case 'faceDash':
       return <DashboardScreen module="face" />;
+    case 'faceCheck':
+      return <FaceCheckScreen />;
     case 'timeline':
       return <TimelineScreen />;
     case 'profile':

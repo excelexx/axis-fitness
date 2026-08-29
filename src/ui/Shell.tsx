@@ -87,9 +87,12 @@ function TabBar() {
           type="button"
           className={styles.centreButton}
           onClick={() => {
-            go('chat');
+            // The most prominent control in the app does the app's main
+            // thing. It used to open the measured-metrics goal parser, which
+            // is a different product reached from the Body tab.
+            go('faceCheck');
           }}
-          aria-label="New goal"
+          aria-label="Track something new"
         >
           <Plus size={24} />
         </button>

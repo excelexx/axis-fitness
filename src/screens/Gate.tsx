@@ -144,7 +144,8 @@ export function SetupScreen() {
           {busy ? 'Encrypting…' : 'Create my vault'}
         </PrimaryButton>
         <p className={styles.footnote}>
-          Photos stay on device. Nothing syncs, because there is nowhere to sync to.
+          Photos are stored encrypted on this device. To judge whether something has changed, a
+          check-in photo is sent to Google’s Gemini model and not kept there.
         </p>
       </div>
     </form>

@@ -94,9 +94,17 @@ export function DarkButton({ children, onClick }: { children: ReactNode; onClick
   );
 }
 
-export function QuietButton({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
+export function QuietButton({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean | undefined;
+}) {
   return (
-    <button type="button" className={styles.quietButton} onClick={onClick}>
+    <button type="button" className={styles.quietButton} onClick={onClick} disabled={disabled}>
       {children}
     </button>
   );

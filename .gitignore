@@ -37,3 +37,6 @@ pnpm-debug.log*
 *.p12
 *.keystore
 secrets.json
+
+# Local secrets
+.env.local

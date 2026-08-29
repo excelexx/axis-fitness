@@ -1,13 +1,20 @@
 # Axis
 
-A goal-driven body and face scan tracker. You state a goal in plain language,
-Axis works out what to measure, and you photograph the relevant areas each day.
-It charts the trend per module and tells you what it means.
+Name something you want to keep an eye on — "my acne", "under-eye puffiness" —
+take a selfie, and every later selfie is compared against that first one. Axis
+tells you which way it is going, and refuses to guess when it cannot tell.
 
-Everything runs on the device. There is no account, no server, no analytics and
-no model API. Measurements and photographs are encrypted at rest with a
-passphrase only you know, and the app refuses to make a network request to any
-other origin — a control enforced in three places, not a promise in a README.
+There is no account and no backend of ours. Photographs and verdicts are
+encrypted at rest with a passphrase only you know, and the app can reach exactly
+one external origin: the model that does the comparing. That exception is a
+single named host in `src/security/egress.ts`, matched by the CSP and by a
+build-time check on the bundle — everything else is still refused.
+
+**This is a change from what Axis used to be.** It previously did all its
+measurement on-device with classical image processing and reached nothing at
+all. Judging open-ended visual change is the product, no on-device model can do
+it, and pretending otherwise would have been the dishonest option. Your
+check-in photographs are sent to Google's Gemini API and not stored there.
 
 Built from the `design_handoff_axis_app` design package: ten screens, exact
 tokens, high fidelity.
@@ -36,11 +43,35 @@ on `localhost` or over HTTPS — not over plain HTTP on a LAN address.
 
 ## What is real, and what is not
 
-The brief describes an AI that parses goals and extracts measurements from
-photographs. This build does both of those things **without a model and without
-an API call**, which changes what they can honestly claim.
+The comparison is a real call to a real model, and the interesting engineering
+is in refusing to believe it too readily.
 
-**Goal parsing** (`src/goals/`) is a lexicon and a rule set. It is worse than a
+**The judge** (`src/judge/`) sends the baseline and the new photo to Gemini and
+gets back a direction, a magnitude, a confidence and — the part that matters —
+the confounds it noticed. Measured behaviour, not assumption: on two real
+photographs of the same unchanged skin taken from different distances, it
+reported "improved, noticeable, 0.85" one way round and "worse, noticeable,
+0.85" the other, listing the distance difference in its own confounds both
+times. Hardening the prompt to forbid that changed nothing. It gives a _real_
+four-week treatment response the same confidence it gives that artefact, so
+confidence cannot be used to tell them apart.
+
+Everything below exists because of that:
+
+- **A framing gate** (`src/face/comparability.ts`) blocks a pair shot from very
+  different distances before a call is made, and warns on a mild one. It gates
+  on how much of the frame is skin, not on brightness — brightness cannot
+  separate the two classes, and the file records the measurements proving it.
+- **Live framing guidance** nudges you closer or further while the viewfinder is
+  open, because preventing the mismatched capture beats rejecting it afterwards.
+- **One comparison is never called a trend.** A lone verdict is shown with a
+  caveat; a direction is only named once a run of readings agrees.
+- **Refusals are first class.** Too soon after the baseline, too different a
+  photo, or a model that declines — each says so plainly instead of producing a
+  number.
+
+**Goal parsing** (`src/goals/`) is a lexicon and a rule set, and still drives
+the older measured-metrics flow on the Body tab. It is worse than a
 language model at unusual phrasings and better at everything that matters here:
 deterministic, offline, sub-millisecond, and incapable of inventing a metric the
 app cannot measure. The rules that carry the product idea:
@@ -105,16 +136,23 @@ The short version:
   individually with a fresh 96-bit IV, and the additional authenticated data
   binds each ciphertext to its collection and id, so an attacker with write
   access to IndexedDB cannot move a valid ciphertext onto a different record.
-- **No egress.** `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and
-  `sendBeacon` are wrapped at startup and refuse any cross-origin destination;
-  lint bans naming them elsewhere; a build-time check fails the bundle if it
-  references another origin.
+- **One permitted destination.** `fetch`, `XMLHttpRequest`, `WebSocket`,
+  `EventSource` and `sendBeacon` are wrapped at startup. `fetch` may reach
+  `generativelanguage.googleapis.com` and nothing else; the other four are
+  refused outright, including to that host. Lint bans naming the globals
+  elsewhere, the CSP `connect-src` lists the same single origin, and a
+  build-time check fails the bundle on any other. A lookalike host such as
+  `…googleapis.com.evil.test` is still blocked, and there is a test for it.
 - **Strict CSP.** `default-src 'none'`, Trusted Types required, no inline script
   or style in production. Fonts are self-hosted so the policy can stay that
   tight. The same definition emits the dev-server headers and the `_headers` /
   `vercel.json` for deployment.
 - **Locking.** Idle auto-lock and lock-on-hide drop the key and clear the
   working set. Wrong unlock guesses are throttled on an escalating schedule.
+- **Backups.** Export writes every tracker, check-in and photograph to one JSON
+  file, and restore merges it back — additively, so restoring an old file can
+  never destroy history that is already there. The file is _not_ encrypted, and
+  the app says so where you press the button.
 - **Photographs.** Every image is re-encoded through a canvas, which strips
   EXIF — including the GPS coordinates a camera-roll photo usually carries.
 - **Exports.** CSV fields that begin `=`, `+`, `-`, `@` or a tab are neutralised,

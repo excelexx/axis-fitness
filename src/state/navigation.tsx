@@ -18,6 +18,7 @@ export const SCREENS = [
   'timeline',
   'faceEmpty',
   'faceDash',
+  'faceCheck',
   'profile',
 ] as const;
 
@@ -36,6 +37,7 @@ export const SCREEN_TAB: Record<ScreenId, TabId | null> = {
   timeline: 'body',
   faceEmpty: 'face',
   faceDash: 'face',
+  faceCheck: 'face',
   profile: 'profile',
 };
 
@@ -46,9 +48,17 @@ export interface CaptureRequest {
 interface Navigation {
   readonly screen: ScreenId;
   readonly captureModule: ModuleId;
+  /**
+   * Which face tracker the check-in screen should open, when the user came
+   * from a specific row rather than from the tab. Null means "whichever was
+   * last open", which is the right default for the tab itself.
+   */
+  readonly faceTargetId: string | null;
   readonly go: (screen: ScreenId) => void;
   readonly goCapture: (module: ModuleId) => void;
   readonly goModule: (module: ModuleId, started: boolean) => void;
+  /** Open the check-in screen on one named tracker. */
+  readonly goFaceTarget: (targetId: string) => void;
 }
 
 const NavigationContext = createContext<Navigation | null>(null);
@@ -62,9 +72,18 @@ export function NavigationProvider({
 }) {
   const [screen, setScreen] = useState<ScreenId>(initial);
   const [captureModule, setCaptureModule] = useState<ModuleId>('body');
+  const [faceTargetId, setFaceTargetId] = useState<string | null>(null);
 
   const go = useCallback((next: ScreenId) => {
+    // Leaving a stale target id set would silently hijack the next visit to
+    // the check-in screen from the tab.
+    if (next !== 'faceCheck') setFaceTargetId(null);
     setScreen(next);
+  }, []);
+
+  const goFaceTarget = useCallback((targetId: string) => {
+    setFaceTargetId(targetId);
+    setScreen('faceCheck');
   }, []);
 
   const goCapture = useCallback((module: ModuleId) => {
@@ -74,12 +93,18 @@ export function NavigationProvider({
 
   const goModule = useCallback((module: ModuleId, started: boolean) => {
     if (module === 'body') setScreen(started ? 'bodyDash' : 'bodyEmpty');
-    else setScreen(started ? 'faceDash' : 'faceEmpty');
+    // Face is the MVP surface now: the tab goes straight to the check-in loop
+    // rather than the old measured-metrics dashboard.
+    else {
+      // The tab means "my trackers", not any particular one.
+      setFaceTargetId(null);
+      setScreen('faceCheck');
+    }
   }, []);
 
   const value = useMemo<Navigation>(
-    () => ({ screen, captureModule, go, goCapture, goModule }),
-    [screen, captureModule, go, goCapture, goModule],
+    () => ({ screen, captureModule, faceTargetId, go, goCapture, goModule, goFaceTarget }),
+    [screen, captureModule, faceTargetId, go, goCapture, goModule, goFaceTarget],
   );
 
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;

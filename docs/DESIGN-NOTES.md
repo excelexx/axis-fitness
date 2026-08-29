@@ -22,10 +22,16 @@ colour. Orange and blue are never mixed inside a screen.
 
 ## Deviations, and why
 
-**"Only measurements sync" → "Nothing syncs, because there is nowhere to sync
-to."** The original copy describes a product with a server. This build has none.
-Shipping the line unchanged would be a false privacy claim in the product's own
-voice, which is worse than editing final copy.
+**"Only measurements sync" → a claim scoped to the flow it describes.** The
+original copy describes a product with a server, and this build has none, so it
+first became "Nothing syncs, because there is nowhere to sync to."
+
+That then became false in the other direction. Face check-ins now send a
+photograph to a model API, so a blanket "nothing leaves" line would be the same
+error with the opposite sign. The copy now names which flow it is about: the
+measured-metrics flow on the Body tab uploads nothing and says so, while the
+setup screen states plainly that check-in photos are sent to Gemini. A privacy
+claim in the product's own voice has to survive the product changing under it.
 
 **Hard-coded numbers became computed ones.** The design shows `.486` for the
 calf:waist index alongside calves of 38.4 and 38.1 and a waist of 79.1 — which
