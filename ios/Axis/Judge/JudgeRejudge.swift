@@ -174,7 +174,9 @@ enum JudgeRejudge {
     struct Plan: Equatable {
         let target: JudgeInstrument
         let candidates: [Candidate]
-        /// Already answered by the target instrument, so no call is needed.
+        /// Pairs the target instrument has already answered — either because it
+        /// produced the original verdict, or because it has been asked since.
+        /// Either way, asking again would pay for an answer already held.
         let alreadyAnswered: Int
 
         var pairedCount: Int { candidates.filter(\.isPaired).count }

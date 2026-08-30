@@ -78,7 +78,11 @@ struct JudgeRejudgeView: View {
                         figure("\(plan.pairedCount)", "already read")
                     }
                     if plan.alreadyAnswered > 0 {
-                        figure("\(plan.alreadyAnswered)", "already done")
+                        // "already done" would imply these were re-judged. They
+                        // were not: this model answered them the first time, or
+                        // has answered them since, and either way asking again
+                        // would be paying for an answer already held.
+                        figure("\(plan.alreadyAnswered)", "already answered")
                     }
                     Spacer(minLength: 0)
                 }
