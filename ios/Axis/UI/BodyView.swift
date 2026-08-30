@@ -134,7 +134,7 @@ struct BodyRootView: View {
         // foreground here prevents adaptive Dark Mode text from becoming white
         // on those white cards; dark/camera surfaces set white explicitly.
         .foregroundStyle(Tokens.ink)
-        .animation(.easeInOut(duration: 0.22), value: route)
+        .axisAnimation(.easeInOut(duration: 0.22), value: route)
         .module(.body)
         .environmentObject(library)
         .task {
@@ -492,6 +492,9 @@ private struct BodyCaptureView: View {
     @StateObject private var scanCamera = BodyARCaptureController()
     @StateObject private var motionMonitor = BodyCaptureMotionMonitor()
     @Environment(\.scenePhase) private var scenePhase
+    /// The capture screen's transitions scale content, which is exactly what
+    /// Reduce Motion asks not to happen.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewIndex = 0
     @State private var ghostOn = true
     @State private var acceptedFrames: [BodyCapturedFrame] = []
@@ -593,7 +596,7 @@ private struct BodyCaptureView: View {
                             captureGuide(height: 240, figureSize: 116)
                         }
                         .id(orientation)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .transition(.axis(.opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
                     }
 
                     Text(reviewFrame == nil ? cue : "Review your \(orientation.label) view")
@@ -673,7 +676,7 @@ private struct BodyCaptureView: View {
                                 .font(BodyFont.display(54, .heavy))
                                 .foregroundStyle(.white)
                         }
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(.axis(.scale.combined(with: .opacity), reduceMotion: reduceMotion))
                         .accessibilityHidden(cameraIsUnavailable)
                 }
 

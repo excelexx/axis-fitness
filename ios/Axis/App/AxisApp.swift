@@ -8,6 +8,7 @@ struct AxisApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .readsAccessibilitySettings()
                 .environmentObject(model)
                 .task { await model.boot() }
                 .onOpenURL { model.handleOpenURL($0) }
@@ -37,7 +38,7 @@ struct RootView: View {
                 signedIn(user)
             }
         }
-        .animation(.default, value: model.phase)
+        .axisAnimation(.default, value: model.phase)
     }
 
     /// The lock sits between the signed-in phase and the tabs, so a locked app
@@ -58,7 +59,7 @@ struct RootView: View {
                 }
             }
             .privacyScreen(lock)
-            .animation(.default, value: lock.state)
+            .axisAnimation(.default, value: lock.state)
         } else {
             MainTabView(user: user)
                 .id(model.store.map { ObjectIdentifier($0) })
