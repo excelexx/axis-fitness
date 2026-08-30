@@ -62,17 +62,35 @@ actor Vault {
 
     // MARK: - File locations
 
+    /// Every write in this file goes through `.completeFileProtection`, and
+    /// every directory is created asking for the same class.
+    ///
+    /// The vault is already sealed with the user's passphrase, so this is not
+    /// what keeps the record private — it closes a narrower window. Between
+    /// boot and the first unlock, and again whenever the device locks, iOS can
+    /// otherwise hand the raw ciphertext file to anything with container
+    /// access. Cheap, and it removes a class of offline attack that the
+    /// passphrase alone leaves open.
+    static let protection: Data.WritingOptions = [.atomic, .completeFileProtection]
+
+    private static func directory(_ url: URL) -> URL {
+        try? FileManager.default.createDirectory(
+            at: url,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.complete]
+        )
+        return url
+    }
+
     private static var vaultURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("axis.vault")
+        return directory(dir).appendingPathComponent("axis.vault")
     }
 
     private static var photosDirectory: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Photos", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        return directory(dir)
     }
 
     private static func photoURL(_ blobId: String) -> URL {
@@ -129,7 +147,7 @@ actor Vault {
             try Json.encoder.encode(VaultData()), key: key, context: "vault-data"
         )
         let file = VaultFile(salt: salt, verifier: verifier, data: dataBlob)
-        try Json.encoder.encode(file).write(to: vaultURL, options: .atomic)
+        try Json.encoder.encode(file).write(to: vaultURL, options: protection)
         Throttle.reset()
         return vault
     }
@@ -178,7 +196,7 @@ actor Vault {
         let fileData = try Data(contentsOf: Self.vaultURL)
         var file = try Json.decoder.decode(VaultFile.self, from: fileData)
         file.data = try Crypto.seal(try Json.encoder.encode(data), key: key, context: "vault-data")
-        try Json.encoder.encode(file).write(to: Self.vaultURL, options: .atomic)
+        try Json.encoder.encode(file).write(to: Self.vaultURL, options: Self.protection)
     }
 
     // MARK: - Photographs
@@ -189,7 +207,7 @@ actor Vault {
     func putBlob(id: String, jpegData: Data) throws {
         guard let key else { throw VaultError.locked }
         let sealed = try Crypto.seal(jpegData, key: key, context: "blob:\(id)")
-        try sealed.write(to: Self.photoURL(id), options: .atomic)
+        try sealed.write(to: Self.photoURL(id), options: Self.protection)
     }
 
     func getBlob(id: String) throws -> Data? {

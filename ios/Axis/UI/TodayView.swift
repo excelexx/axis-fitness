@@ -7,64 +7,111 @@ private struct TrackerRow: Identifiable {
     var id: String { target.id }
 }
 
-struct TodayView: View {
+/// Which slice of the trackers a list is showing.
+///
+/// Today answers "what should I do now"; the module tab answers "what am I
+/// watching". Same rows, different question, so the same list serves both
+/// rather than two screens drifting apart.
+enum TrackerScope {
+    case due, all
+
+    var title: String { self == .due ? "Today" : "Face" }
+    var module: Module { self == .due ? .body : .face }
+}
+
+struct TrackerListView: View {
+    let scope: TrackerScope
+
     @EnvironmentObject private var model: AppModel
     @State private var rows: [TrackerRow] = []
     @State private var loaded = false
     @State private var showingCreate = false
 
+    private var visible: [TrackerRow] {
+        scope == .all ? rows : rows.filter { $0.cadenceInfo.state != .waiting }
+    }
+
     var body: some View {
         NavigationStack {
-            Group {
+            Screen {
+                Overline("Axis", tint: scope.module.accent.accent)
+                ScreenTitle(scope.title)
+
                 if loaded && rows.isEmpty {
                     emptyState
-                } else {
-                    List {
-                        ForEach(rows) { row in
-                            NavigationLink {
-                                FaceCheckView(targetId: row.target.id, onChanged: reload)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.target.label).font(.headline)
-                                    Text(row.headlineText).font(.subheadline).foregroundStyle(.secondary)
-                                    if row.cadenceInfo.state != .noBaseline {
-                                        Text(row.cadenceInfo.label).font(.caption).foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .padding(.vertical, 4)
-                            }
+                } else if loaded && visible.isEmpty {
+                    Card {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Nothing due")
+                                .font(AxisFont.display(18, .heavy))
+                            Text("Everything you are watching has been checked in recently. Coming back too soon mostly produces \u{201c}no change\u{201d}.")
+                                .font(AxisFont.text(13, .medium))
+                                .foregroundStyle(Tokens.textMuted2)
                         }
                     }
+                } else {
+                    ForEach(visible) { row in
+                        NavigationLink {
+                            FaceCheckView(targetId: row.target.id, onChanged: reload)
+                        } label: {
+                            trackerCard(row)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if loaded && !rows.isEmpty {
+                    QuietButton(title: "Track something else") { showingCreate = true }
+                        .padding(.top, 2)
                 }
             }
-            .navigationTitle("Today")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showingCreate = true } label: { Image(systemName: "plus") }
-                }
-            }
+            .navigationBarHidden(true)
             .sheet(isPresented: $showingCreate) {
                 CreateTrackerView { reload() }
             }
             .task { await reload() }
             .refreshable { await reload() }
         }
+        .module(scope.module)
+    }
+
+    private func trackerCard(_ row: TrackerRow) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.target.label)
+                        .font(AxisFont.display(20, .heavy))
+                        .foregroundStyle(Tokens.ink)
+                    Spacer()
+                    if row.cadenceInfo.state != .waiting {
+                        Chip(row.cadenceInfo.state == .noBaseline ? "Start" : "Due")
+                    }
+                }
+                Text(row.headlineText)
+                    .font(AxisFont.text(13.5, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if row.cadenceInfo.state == .waiting {
+                    Text(row.cadenceInfo.label)
+                        .font(AxisFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textFaint)
+                }
+            }
+        }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Text("Name something you want to keep an eye on")
-                .font(.title3.bold())
-                .multilineTextAlignment(.center)
-            Text("“my acne”, “under-eye puffiness”. Your first selfie becomes the baseline, and every later one is compared against it.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Start tracking something") { showingCreate = true }
-                .buttonStyle(.borderedProminent)
+        VStack(alignment: .leading, spacing: 12) {
+            Card(style: .tint) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Name something you want to keep an eye on")
+                        .font(AxisFont.display(20, .heavy))
+                    Text("\u{201c}my acne\u{201d}, \u{201c}under-eye puffiness\u{201d}. Your first photo becomes the reference, and every later one is compared against it.")
+                        .font(AxisFont.text(13.5, .medium))
+                }
+            }
+            PrimaryButton(title: "Start tracking something") { showingCreate = true }
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @MainActor
@@ -93,7 +140,34 @@ struct TodayView: View {
     }
 }
 
-private struct CreateTrackerView: View {
+/// The Body tab, which has nothing behind it yet.
+///
+/// Shown rather than hidden because the design has four tabs and the module is
+/// a real, planned surface — and because saying "not built yet" is the honest
+/// version of a tab that would otherwise silently do nothing.
+struct BodyEmptyView: View {
+    var body: some View {
+        NavigationStack {
+            Screen {
+                Overline("Axis", tint: Module.body.accent.accent)
+                ScreenTitle("Body")
+                Card(style: .tint) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Not measuring yet")
+                            .font(AxisFont.display(20, .heavy))
+                        Text("Body tracking answers a different question to the face module — starting with whether your left and right sides differ, which one photograph can settle on its own.")
+                            .font(AxisFont.text(13.5, .medium))
+                    }
+                }
+                Paragraph("Nothing here records anything yet, so there is nothing to lose by leaving it alone.")
+            }
+            .navigationBarHidden(true)
+        }
+        .module(.body)
+    }
+}
+
+struct CreateTrackerView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
@@ -102,40 +176,36 @@ private struct CreateTrackerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("What do you want to watch?") {
+            Screen {
+                ScreenTitle("Track something new")
+
+                FieldCard(label: "What do you want to watch?") {
                     TextField("my acne", text: $label)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
-                Section("How often?") {
-                    Picker("Cadence", selection: $cadenceChoice) {
-                        ForEach(CadenceChoice.allCases) { choice in
-                            Text(choice.rawValue).tag(choice)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    if cadenceChoice == .daily {
-                        Text("Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("You can change your mind later.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+
+                SectionLabel("How often")
+                Segmented(
+                    options: CadenceChoice.allCases,
+                    label: { $0.rawValue },
+                    selection: $cadenceChoice
+                )
+                Text(cadenceChoice == .daily
+                     ? "Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}."
+                     : "You can change your mind later.")
+                    .font(AxisFont.text(12, .medium))
+                    .foregroundStyle(Tokens.textMuted)
+
+                PrimaryButton(title: "Start tracking", action: create)
+                    .disabled(label.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .padding(.top, 4)
+
+                TextButton(title: "Cancel") { dismiss() }
             }
-            .navigationTitle("New tracker")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Start tracking") {
-                        create()
-                    }.disabled(label.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
+            .navigationBarHidden(true)
         }
+        .module(.face)
     }
 
     private func create() {

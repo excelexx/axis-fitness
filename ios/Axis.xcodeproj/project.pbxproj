@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F7F86B56703917A18E2B39FD /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */; };
+		A74D0AEC5B22145C18B557DE /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E95984C2429031F651BE7C6F /* Theme.swift */; };
+		C24E7E1DD740F78CFB7D0A03 /* Template.swift in Sources */ = {isa = PBXBuildFile; fileRef = C368A5D2A3D8BB33EBB5EC4D /* Template.swift */; };
 		089848119211D7F93D4F4A17 /* CameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E5824843C295E3BB53B7F1 /* CameraView.swift */; };
 		1B24281F869895E0089685E6 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64372FF4F138422092C85FFC /* Backup.swift */; };
 		2C026DC027E04EA5DF95BC28 /* LockedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07234011588D947C88DB2E1 /* LockedView.swift */; };
@@ -30,6 +33,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E95984C2429031F651BE7C6F /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		C368A5D2A3D8BB33EBB5EC4D /* Template.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Template.swift; sourceTree = "<group>"; };
 		0802E8B52DAEC049B52B2016 /* FaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceStore.swift; sourceTree = "<group>"; };
 		1EAED25C33070E35BB6C1A8A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2545056FAA434BA9388A2B8F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -76,6 +82,7 @@
 		7BBA00C3CC72FB899A7F6EBF /* Face */ = {
 			isa = PBXGroup;
 			children = (
+				C368A5D2A3D8BB33EBB5EC4D /* Template.swift */,
 				64372FF4F138422092C85FFC /* Backup.swift */,
 				31DF61E4377A9CCAB41A7503 /* Cadence.swift */,
 				4A05CCD5BCFAFFD9EADB0EF0 /* Comparability.swift */,
@@ -89,6 +96,8 @@
 		9F4EBAE38CBC69F756033940 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */,
+				E95984C2429031F651BE7C6F /* Theme.swift */,
 				D2E5824843C295E3BB53B7F1 /* CameraView.swift */,
 				2A753B8B657A9688A427BDBA /* FaceCheckView.swift */,
 				F07234011588D947C88DB2E1 /* LockedView.swift */,
@@ -220,6 +229,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F7F86B56703917A18E2B39FD /* Components.swift in Sources */,
+				A74D0AEC5B22145C18B557DE /* Theme.swift in Sources */,
+				C24E7E1DD740F78CFB7D0A03 /* Template.swift in Sources */,
 				885F9A283D3C57233EFE16BA /* AppModel.swift in Sources */,
 				78E0456DCA935ECF0BE01474 /* AxisApp.swift in Sources */,
 				1B24281F869895E0089685E6 /* Backup.swift in Sources */,

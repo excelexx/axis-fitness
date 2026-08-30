@@ -18,7 +18,7 @@ struct FaceCheckView: View {
 
     @State private var target: FaceTarget?
     @State private var checkIns: [FaceCheckIn] = []
-    @State private var baselineImage: UIImage?
+    @State private var referenceImage: UIImage?
     @State private var busy = false
     @State private var errorText: String?
     @State private var noticeText: String?
@@ -29,6 +29,9 @@ struct FaceCheckView: View {
 
     private var baseline: FaceCheckIn? { checkIns.first }
     private var latest: FaceCheckIn? { checkIns.count > 1 ? checkIns.last : nil }
+    /// What the next check-in will be judged against. See `Template.swift` —
+    /// this is not always the first photograph, and deliberately so.
+    private var reference: FaceCheckIn? { Template.choose(from: checkIns)?.reference }
 
     var body: some View {
         ScrollView {
@@ -56,6 +59,10 @@ struct FaceCheckView: View {
 
                     trendCard
 
+                    if let epochNote = Template.describeEpochChange(in: checkIns) {
+                        Notice(text: epochNote)
+                    }
+
                     if checkIns.count > 0 {
                         Text(historySummary)
                             .font(.footnote).foregroundStyle(.secondary)
@@ -70,8 +77,10 @@ struct FaceCheckView: View {
             }
             .padding()
         }
+        .background(Tokens.bg)
         .navigationTitle(target?.label ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .module(.face)
         .task { await load() }
         .onAppear { camera.start() }
         .onDisappear { camera.stop() }
@@ -91,8 +100,8 @@ struct FaceCheckView: View {
             } else {
                 CameraPreviewView(session: camera.session)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
-                if let baselineImage {
-                    Image(uiImage: baselineImage)
+                if let referenceImage {
+                    Image(uiImage: referenceImage)
                         .resizable().scaledToFill()
                         .opacity(0.4)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -113,14 +122,14 @@ struct FaceCheckView: View {
     }
 
     private var liveHintText: String? {
-        guard baselineImage != nil, let live = camera.liveSkinFraction,
-              let baselineFraction = baselineSkinFraction,
-              let hint = Comparability.framingHint(baselineSkin: baselineFraction, currentSkin: live)
+        guard referenceImage != nil, let live = camera.liveSkinFraction,
+              let referenceFraction = referenceSkinFraction,
+              let hint = Comparability.framingHint(baselineSkin: referenceFraction, currentSkin: live)
         else { return nil }
         return Comparability.framingHintText(hint)
     }
 
-    @State private var baselineSkinFraction: Double?
+    @State private var referenceSkinFraction: Double?
 
     @ViewBuilder
     private func captureCopy(target: FaceTarget) -> some View {
@@ -132,30 +141,29 @@ struct FaceCheckView: View {
 
     @ViewBuilder
     private func actionButtons(target: FaceTarget) -> some View {
-        Button {
+        PrimaryButton(
+            title: baseline == nil ? "Set baseline" : "Check in",
+            busy: busy
+        ) {
             shoot(target: target)
-        } label: {
-            if busy {
-                Text("Looking…").frame(maxWidth: .infinity)
-            } else {
-                Text(baseline == nil ? "Set baseline" : "Check in").frame(maxWidth: .infinity)
-            }
         }
-        .buttonStyle(.borderedProminent)
         .disabled(busy || !camera.isRunning)
 
         PhotosPicker(selection: $photoPickerItem, matching: .images) {
             Text(baseline == nil ? "Start from an existing photo" : "Use a photo from your library")
+                .font(AxisFont.display(16, .heavy))
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .foregroundStyle(Tokens.textMuted2)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
-        .buttonStyle(.bordered)
         .disabled(busy)
         .onChange(of: photoPickerItem) { _, item in
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    let image = UIImage(data: data) {
-                    await submit(target: target, image: image)
+                    await submit(target: target, image: image, source: .photoLibrary)
                 }
                 photoPickerItem = nil
             }
@@ -170,18 +178,19 @@ struct FaceCheckView: View {
                 .font(.footnote)
         }
         .padding(12)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
     }
 
     private func verdictCard(verdict: Verdict, target: FaceTarget) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(describeVerdict(verdict, label: target.label)).font(.headline)
+            Text(describeVerdict(verdict, label: target.label)).font(AxisFont.display(18, .heavy))
 
             if weight(of: checkIns) == .single {
                 Text(singleReadingCaveat).font(.footnote).foregroundStyle(.secondary)
             }
-            if let baseline, let latest, tooSoonToTell(baseline.at, latest.at) {
-                Text("That was less than a day after your baseline, which is too soon for a real change.")
+            if let latest, let against = checkIns.first(where: { $0.id == latest.referenceId }) ?? baseline,
+               tooSoonToTell(against.at, latest.at) {
+                Text("That was less than a day after the photo it was compared with, which is too soon for a real change.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if !verdict.evidence.isEmpty {
@@ -194,7 +203,7 @@ struct FaceCheckView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
     }
 
     @ViewBuilder private var trendCard: some View {
@@ -203,12 +212,12 @@ struct FaceCheckView: View {
         let standingLine = describeStanding(trend)
         if trendLine != nil || standingLine != nil {
             VStack(alignment: .leading, spacing: 4) {
-                if let trendLine { Text(trendLine).font(.subheadline.bold()) }
+                if let trendLine { Text(trendLine).font(AxisFont.display(16, .heavy)) }
                 if let standingLine { Text(standingLine).font(.footnote).foregroundStyle(.secondary) }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
     }
 
@@ -274,12 +283,16 @@ struct FaceCheckView: View {
             errorText = nil
             noticeText = nil
             confirmRemove = false
-            if let baseline = checkIns.first, let jpeg = try? await vault.getBlob(id: baseline.blobId) {
-                baselineImage = UIImage(data: jpeg)
-                baselineSkinFraction = baselineImage.map { Comparability.liveSkinFraction(of: $0) }
+            if let reference = Template.choose(from: checkIns)?.reference,
+               let jpeg = try? await vault.getBlob(id: reference.blobId) {
+                referenceImage = UIImage(data: jpeg)
+                // Prefer the value recorded at capture; fall back to measuring
+                // it for records written before the field existed.
+                referenceSkinFraction = reference.skinFraction
+                    ?? referenceImage.map { Comparability.liveSkinFraction(of: $0) }
             } else {
-                baselineImage = nil
-                baselineSkinFraction = nil
+                referenceImage = nil
+                referenceSkinFraction = nil
             }
         } catch {
             errorText = "Could not load this tracker."
@@ -294,11 +307,11 @@ struct FaceCheckView: View {
 
     private func shoot(target: FaceTarget) {
         guard let image = camera.capture() else { return }
-        Task { await submit(target: target, image: image) }
+        Task { await submit(target: target, image: image, source: .camera) }
     }
 
     @MainActor
-    private func submit(target: FaceTarget, image: UIImage) async {
+    private func submit(target: FaceTarget, image: UIImage, source: CaptureSource) async {
         guard let vault = model.vault, !busy else { return }
         guard let jpeg = image.jpegData(compressionQuality: 0.85) else { return }
         busy = true
@@ -306,28 +319,42 @@ struct FaceCheckView: View {
         noticeText = nil
         defer { busy = false }
 
+        // Measured once, here, and stored. `Template` ranks captures by it and
+        // must not decrypt every photograph to do so.
+        let skinFraction = Comparability.liveSkinFraction(of: image)
+        let provenance = CaptureProvenance.current(
+            source: source,
+            cameraPosition: source == .camera ? camera.positionName : nil
+        )
+
         do {
-            guard let baseline else {
+            guard let choice = Template.choose(from: checkIns) else {
                 let created = try await FaceStore.recordCheckIn(
-                    .init(targetId: target.id, jpegData: jpeg, verdict: nil, judgeId: nil, error: nil, metrics: nil, seq: 0),
+                    .init(
+                        targetId: target.id, jpegData: jpeg, verdict: nil, judgeId: nil,
+                        error: nil, metrics: nil, seq: 0,
+                        provenance: provenance, referenceId: nil, referenceEpoch: 0,
+                        skinFraction: skinFraction
+                    ),
                     in: vault
                 )
                 checkIns = [created]
-                baselineImage = image
-                baselineSkinFraction = Comparability.liveSkinFraction(of: image)
+                referenceImage = image
+                referenceSkinFraction = skinFraction
                 return
             }
 
-            guard let baselineData = try await vault.getBlob(id: baseline.blobId),
-                  let baselineUIImage = UIImage(data: baselineData) else {
-                errorText = "The baseline photo could not be read."
+            let reference = choice.reference
+            guard let referenceData = try await vault.getBlob(id: reference.blobId),
+                  let referenceUIImage = UIImage(data: referenceData) else {
+                errorText = "The photo this would be compared against could not be read."
                 return
             }
 
             // Gate the PAIR before spending a call on it. Measured on real
             // photos: a framing gap alone makes the judge report a confident
             // direction on skin that has not changed. See Comparability.swift.
-            let gate = Comparability.compare(baseline: baselineUIImage, current: image)
+            let gate = Comparability.compare(baseline: referenceUIImage, current: image)
             if let warning = gate.warning { noticeText = warning }
 
             var verdict: Verdict?
@@ -342,9 +369,9 @@ struct FaceCheckView: View {
                 let judge = GeminiJudge(apiKey: apiKey)
                 do {
                     verdict = try await judge.compare(.init(
-                        baselineJPEG: baselineData, currentJPEG: jpeg,
+                        baselineJPEG: referenceData, currentJPEG: jpeg,
                         target: target.label, goal: target.goal,
-                        daysApart: daysBetween(baseline.at, Date())
+                        daysApart: daysBetween(reference.at, Date())
                     ))
                     judgeId = judge.id
                 } catch let error as JudgeError {
@@ -359,15 +386,30 @@ struct FaceCheckView: View {
                     targetId: target.id, jpegData: jpeg, verdict: verdict, judgeId: judgeId,
                     error: judgeError,
                     metrics: .init(framingRatio: gate.framingRatio, brightnessDelta: gate.brightnessDelta, blocked: !gate.ok, warned: gate.warning != nil),
-                    seq: checkIns.count
+                    seq: checkIns.count,
+                    provenance: provenance,
+                    referenceId: reference.id, referenceEpoch: choice.epoch,
+                    skinFraction: skinFraction
                 ),
                 in: vault
             )
             checkIns.append(created)
             if let judgeError { errorText = judgeError }
+            // The reference can move as the series fills out; keep the ghost
+            // showing whatever the next check-in will actually be judged on.
+            await refreshReference(in: vault)
         } catch {
             errorText = "That photo could not be saved."
         }
+    }
+
+    @MainActor
+    private func refreshReference(in vault: Vault) async {
+        guard let next = Template.choose(from: checkIns)?.reference else { return }
+        guard let jpeg = try? await vault.getBlob(id: next.blobId) else { return }
+        referenceImage = UIImage(data: jpeg)
+        referenceSkinFraction = next.skinFraction
+            ?? referenceImage.map { Comparability.liveSkinFraction(of: $0) }
     }
 
     private func changeCadence(_ choice: CadenceChoice) {

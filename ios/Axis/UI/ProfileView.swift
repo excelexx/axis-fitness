@@ -32,60 +32,81 @@ struct ProfileView: View {
     @State private var confirmWipe = false
 
     var body: some View {
-        Form {
-            Section("Comparing") {
-                if storedKey.isEmpty {
-                    Text("Axis compares your photos with Google's Gemini. Bring your own key from aistudio.google.com — it is stored encrypted here and sent only to Google.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    SecureField("Paste your key", text: $keyDraft)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                    Button("Save key") { Task { await commitKey() } }
-                        .disabled(keyDraft.isEmpty)
-                } else {
-                    HStack {
-                        Text("Model key")
-                        Spacer()
-                        Text(maskKey(storedKey)).foregroundStyle(.secondary)
+        Screen {
+            Overline("Axis", tint: Module.body.accent.accent)
+            ScreenTitle("You")
+
+            SectionLabel("Comparing")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    if storedKey.isEmpty {
+                        Text("Axis compares your photos with Google's Gemini. Bring your own key from aistudio.google.com — it is stored encrypted here and sent only to Google.")
+                            .font(AxisFont.text(13, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                        SecureField("Paste your key", text: $keyDraft)
+                            .font(AxisFont.text(15, .medium))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        DarkButton(title: "Save key") { Task { await commitKey() } }
+                            .disabled(keyDraft.isEmpty)
+                    } else {
+                        HStack {
+                            Text("Model key").font(AxisFont.text(14, .semibold))
+                            Spacer()
+                            Text(maskKey(storedKey))
+                                .font(AxisFont.text(14, .medium))
+                                .foregroundStyle(Tokens.textMuted)
+                        }
+                        TextButton(title: "Remove key", role: .destructive) { Task { await removeKey() } }
                     }
-                    Button("Remove key", role: .destructive) { Task { await removeKey() } }
-                }
-                if let keyNote {
-                    Text(keyNote).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Backup") {
-                Button("Back up everything") { Task { await exportBackup() } }
-                Button("Restore from a backup") { showingImporter = true }
-                if let backupNote {
-                    Text(backupNote).font(.footnote).foregroundStyle(.secondary)
+                    if let keyNote {
+                        Text(keyNote)
+                            .font(AxisFont.text(12, .medium))
+                            .foregroundStyle(Tokens.textMuted)
+                    }
                 }
             }
 
-            Section("Storage") {
+            SectionLabel("Backup")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    DarkButton(title: "Back up everything") { Task { await exportBackup() } }
+                    QuietButton(title: "Restore from a backup") { showingImporter = true }
+                    if let backupNote {
+                        Text(backupNote)
+                            .font(AxisFont.text(12, .medium))
+                            .foregroundStyle(Tokens.textMuted)
+                    }
+                }
+            }
+
+            SectionLabel("Storage")
+            Card {
                 Text("\(formatBytes(diskUsage)) stored on this device. Nothing is stored anywhere else.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(AxisFont.text(13, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
             }
 
-            Section("Security") {
-                Button("Lock now") { model.lock() }
-                if confirmWipe {
-                    Button("Tap again to erase everything", role: .destructive) {
-                        Task { await model.wipe() }
+            SectionLabel("Security")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    QuietButton(title: "Lock now") { model.lock() }
+                    if confirmWipe {
+                        TextButton(title: "Tap again to erase everything", role: .destructive) {
+                            Task { await model.wipe() }
+                        }
+                        TextButton(title: "Keep my record") { confirmWipe = false }
+                    } else {
+                        TextButton(title: "Erase this device", role: .destructive) { confirmWipe = true }
                     }
-                    Button("Keep my record") { confirmWipe = false }
-                } else {
-                    Button("Erase this device", role: .destructive) { confirmWipe = true }
                 }
             }
 
-            Section {
-                Text("Photographs and check-in results are encrypted with your passphrase and stored only on this device. Axis has no account and no server of its own — a check-in photo reaches exactly one external destination, the model that judges it.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            Text("Photographs and check-in results are encrypted with your passphrase and stored only on this device. Axis has no account and no server of its own — a check-in photo reaches exactly one external destination, the model that judges it.")
+                .font(AxisFont.text(12, .medium))
+                .foregroundStyle(Tokens.textFaint)
         }
-        .navigationTitle("You")
+        .module(.body)
         .task { await reload() }
         .fileExporter(
             isPresented: $showingExporter, document: exportDocument,

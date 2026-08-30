@@ -61,6 +61,12 @@ enum FaceStore {
         var error: String?
         var metrics: CaptureMetrics?
         var seq: Int
+        /// Required, not optional: a capture with no record of what produced
+        /// it is a data point that can never be segmented later.
+        var provenance: CaptureProvenance
+        var referenceId: String?
+        var referenceEpoch: Int?
+        var skinFraction: Double?
     }
 
     /// Blob goes in first: a record pointing at a missing photograph renders
@@ -72,7 +78,10 @@ enum FaceStore {
         let checkIn = FaceCheckIn(
             id: newId("chk"), targetId: input.targetId, seq: input.seq, at: Date(),
             blobId: blobId, metrics: input.metrics, verdict: input.verdict,
-            judgeId: input.judgeId, error: input.error
+            judgeId: input.judgeId, error: input.error,
+            provenance: input.provenance,
+            referenceId: input.referenceId, referenceEpoch: input.referenceEpoch,
+            skinFraction: input.skinFraction
         )
         var data = try await vault.loadData()
         data.checkIns.append(checkIn)

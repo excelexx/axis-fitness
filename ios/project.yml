@@ -42,4 +42,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     entitlements:
       path: Axis/Resources/Axis.entitlements
-      properties: {}
+      properties:
+        # Files are unreadable while the device is locked, not merely until
+        # first unlock. Defence in depth behind the passphrase-sealed vault.
+        com.apple.developer.default-data-protection: NSFileProtectionComplete

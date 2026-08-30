@@ -23,8 +23,22 @@ func score(_ verdict: Verdict) -> Double? {
     }
 }
 
+/// Scores for the current reference era only.
+///
+/// A verdict says how far the photograph sits from whatever it was compared
+/// against. Two verdicts measured against different references are distances
+/// from different origins, so averaging them into one trend compares things
+/// that were never on the same scale. `Template` changes the reference rarely
+/// and with hysteresis for exactly this reason; when it does, the trend starts
+/// again rather than reporting through the discontinuity.
+///
+/// Records written before epochs existed have no `referenceEpoch` and are all
+/// treated as one implicit era, so existing histories behave exactly as before.
 private func scored(_ checkIns: [FaceCheckIn]) -> [Double] {
-    checkIns.compactMap { $0.verdict.flatMap(score) }
+    let era = Template.currentEpoch(in: checkIns)
+    return checkIns
+        .filter { ($0.referenceEpoch ?? 0) == era }
+        .compactMap { $0.verdict.flatMap(score) }
 }
 
 enum TrendDirection { case better, worse, flat, unknown }

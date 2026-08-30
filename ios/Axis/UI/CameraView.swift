@@ -19,6 +19,16 @@ final class CameraController: NSObject, ObservableObject {
     /// can never quietly disagree with each other.
     @Published var liveSkinFraction: Double?
 
+    /// Which physical camera produced the frames, recorded with every capture.
+    ///
+    /// Deliberately one fixed wide-angle device rather than a virtual
+    /// multi-camera: Apple documents that configuration locks break when a
+    /// virtual device hands off between its constituent lenses, and a silent
+    /// hand-off mid-series changes the photometric output with no signal in
+    /// the image. Naming it here means a future change is visible in the data
+    /// rather than invisible.
+    @Published private(set) var positionName: String = "front-wide" 
+
     private let output = AVCaptureVideoDataOutput()
     private let queue = DispatchQueue(label: "axis.camera.frames")
     private var latestPixelBuffer: CVPixelBuffer?
@@ -47,6 +57,8 @@ final class CameraController: NSObject, ObservableObject {
            let input = try? AVCaptureDeviceInput(device: camera),
            session.canAddInput(input) {
             session.addInput(input)
+            let name = camera.uniqueID.isEmpty ? "front-wide" : "front-wide:\(camera.localizedName)"
+            Task { @MainActor in self.positionName = name }
         }
 
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]

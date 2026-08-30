@@ -2,5 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!--
+	  Files this app creates are unreadable while the device is locked, not
+	  merely until first unlock. The vault is already sealed with the user's
+	  passphrase, so this is defence in depth: it closes the window where a
+	  locked-but-booted device hands the ciphertext to anything that can read
+	  the container.
+	-->
+	<key>com.apple.developer.default-data-protection</key>
+	<string>NSFileProtectionComplete</string>
 </dict>
 </plist>
