@@ -46,9 +46,11 @@ struct TodayDashboardView: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage private var completedFirstFocusCoach: Bool
     @State private var rows: [TrackerRow] = []
+    @State private var bodyGoals: [BodyGoal] = []
     @State private var loaded = false
     @State private var loadError: String?
     @State private var showingCreateGoal = false
+    @State private var opensBodyAfterGoalCreation = false
 
     init(
         accountID: String,
@@ -84,7 +86,11 @@ struct TodayDashboardView: View {
     }
 
     private var showsFirstFocusCoach: Bool {
-        loaded && loadError == nil && rows.isEmpty && !completedFirstFocusCoach
+        loaded
+            && loadError == nil
+            && rows.isEmpty
+            && bodyGoals.isEmpty
+            && !completedFirstFocusCoach
     }
 
     var body: some View {
@@ -98,8 +104,10 @@ struct TodayDashboardView: View {
                     LocalHistoryFailure(message: loadError) {
                         Task { await reload() }
                     }
-                } else if rows.isEmpty {
+                } else if rows.isEmpty && bodyGoals.isEmpty {
                     firstRun
+                } else if rows.isEmpty {
+                    bodyGoalOverview
                 } else {
                     dailyAgenda
                     if let focus {
@@ -112,8 +120,20 @@ struct TodayDashboardView: View {
             .navigationBarHidden(true)
             .allowsHitTesting(!showsFirstFocusCoach)
             .accessibilityHidden(showsFirstFocusCoach)
-            .fullScreenCover(isPresented: $showingCreateGoal) {
-                CreateFaceGoalView { _ in reload() }
+            .fullScreenCover(
+                isPresented: $showingCreateGoal,
+                onDismiss: finishGoalCreation
+            ) {
+                CreateFaceGoalView(
+                    showsModulePicker: true,
+                    onBodyCreated: { goal in
+                        bodyGoals.removeAll { $0.id == goal.id }
+                        bodyGoals.insert(goal, at: 0)
+                        opensBodyAfterGoalCreation = true
+                    }
+                ) { _ in
+                    reload()
+                }
             }
             .task { await reload() }
             .refreshable { await reload() }
@@ -208,7 +228,7 @@ struct TodayDashboardView: View {
                         .font(AxisFont.display(28, .heavy))
                         .tracking(-0.6)
                         .foregroundStyle(.white)
-                    Text("Your first photo becomes the reference. Axis will help you repeat the view and tell you when the evidence supports a direction.")
+                    Text("Choose a Face or Body focus. Your first matching scan becomes the reference, and Axis helps you repeat it consistently.")
                         .font(AxisFont.text(13.5, .medium))
                         .lineSpacing(5)
                         .foregroundStyle(.white)
@@ -254,6 +274,33 @@ struct TodayDashboardView: View {
                 .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private var bodyGoalOverview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("Body focus")
+
+            if let goal = bodyGoals.first {
+                Card(style: .tint) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Overline("Body goal", tint: Module.body.accent.deep)
+                        Text(goal.label)
+                            .font(AxisFont.display(22, .heavy))
+                            .foregroundStyle(Tokens.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("\(goal.category.displayName) · \(goal.cadence.displayName)")
+                            .font(AxisFont.text(13, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+                }
+            }
+
+            PrimaryButton(title: "Open Body", action: openBody)
+
+            TextButton(title: "Add a Face goal") {
+                showingCreateGoal = true
+            }
         }
     }
 
@@ -551,6 +598,7 @@ struct TodayDashboardView: View {
         guard let vault = model.store else { return }
         do {
             let targets = try await FaceStore.listTargets(in: vault)
+            let savedBodyGoals = try await BodyGoalStore.list(in: vault)
             var built: [TrackerRow] = []
             for target in targets {
                 let checkIns = try await FaceStore.listCheckIns(targetId: target.id, in: vault)
@@ -562,6 +610,7 @@ struct TodayDashboardView: View {
                 ))
             }
             rows = built.sorted { byUrgency($0.cadenceInfo, $1.cadenceInfo) }
+            bodyGoals = savedBodyGoals
             loadError = nil
             loaded = true
         } catch {
@@ -572,6 +621,13 @@ struct TodayDashboardView: View {
 
     private func reload() {
         Task { await reload() }
+    }
+
+    private func finishGoalCreation() {
+        guard opensBodyAfterGoalCreation else { return }
+        opensBodyAfterGoalCreation = false
+        completedFirstFocusCoach = true
+        openBody()
     }
 
     private static let headerDate: DateFormatter = {
@@ -923,16 +979,42 @@ struct TrackerListView: View {
     }
 }
 
+private enum GoalCreationModule: String, CaseIterable, Identifiable, Hashable {
+    case face
+    case body
+
+    var id: String { rawValue }
+    var title: String { self == .face ? "Face goal" : "Body goal" }
+    var module: Module { self == .face ? .face : .body }
+}
+
 struct CreateFaceGoalView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var label = ""
-    @State private var category: FaceTrackingCategory = .acne
-    @State private var cadenceChoice: CadenceChoice = .everyThreeDays
+    @State private var selectedModule: GoalCreationModule = .face
+    @State private var faceLabel = ""
+    @State private var bodyLabel = ""
+    @State private var faceCategory: FaceTrackingCategory = .acne
+    @State private var bodyCategory: BodyGoalCategory = .bodyComposition
+    @State private var faceCadence: CadenceChoice = .everyThreeDays
+    @State private var bodyCadence: BodyGoalCadence = .everyTwoWeeks
     @State private var isSaving = false
     @State private var errorMessage: String?
     @FocusState private var labelIsFocused: Bool
-    var onCreated: (String) -> Void
+
+    private let showsModulePicker: Bool
+    private let onBodyCreated: (BodyGoal) -> Void
+    private let onCreated: (String) -> Void
+
+    init(
+        showsModulePicker: Bool = false,
+        onBodyCreated: @escaping (BodyGoal) -> Void = { _ in },
+        onCreated: @escaping (String) -> Void
+    ) {
+        self.showsModulePicker = showsModulePicker
+        self.onBodyCreated = onBodyCreated
+        self.onCreated = onCreated
+    }
 
     var body: some View {
         NavigationStack {
@@ -952,24 +1034,16 @@ struct CreateFaceGoalView: View {
                         Spacer()
                     }
 
-                    Overline("Face goal", tint: Module.face.accent.deep)
+                    if showsModulePicker {
+                        modulePicker
+                    }
+
+                    Overline(selectedModule.title, tint: accent.deep)
                     ScreenTitle("Track something new")
 
                     categoryPicker
                     goalField
-
-                    SectionLabel("How often")
-                    GlassSegmented(
-                        options: CadenceChoice.allCases,
-                        label: { $0.rawValue },
-                        selection: $cadenceChoice,
-                        accessibilityLabel: "Check-in cadence"
-                    )
-                    Text(cadenceChoice == .daily
-                         ? "Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}."
-                         : "You can change your mind later.")
-                        .font(AxisFont.text(12, .medium))
-                        .foregroundStyle(Tokens.textMuted)
+                    cadencePicker
 
                     if let errorMessage {
                         Text(errorMessage)
@@ -997,22 +1071,46 @@ struct CreateFaceGoalView: View {
         }
         .presentationBackground(Tokens.bg)
         .interactiveDismissDisabled(isSaving)
-        .module(.face)
+        .module(selectedModule.module)
+        .onChange(of: selectedModule) { _, _ in
+            finishLabelEditing()
+            errorMessage = nil
+        }
     }
 
+    private var modulePicker: some View {
+        GlassSegmented(
+            options: GoalCreationModule.allCases,
+            label: { $0.title },
+            selection: $selectedModule,
+            accessibilityLabel: "Goal type"
+        )
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
+        .disabled(isSaving)
+        .accessibilityValue(selectedModule.title)
+    }
+
+    @ViewBuilder
     private var categoryPicker: some View {
+        switch selectedModule {
+        case .face:
+            faceCategoryPicker
+        case .body:
+            bodyCategoryPicker
+        }
+    }
+
+    private var faceCategoryPicker: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("What type of change?")
-                .font(AxisFont.text(12, .bold))
-                .tracking(0.35)
-                .foregroundStyle(Tokens.textMuted)
+            fieldLabel("What type of change?")
 
             Menu {
                 ForEach(FaceTrackingCategory.allCases) { option in
                     Button {
-                        category = option
+                        faceCategory = option
                     } label: {
-                        if option == category {
+                        if option == faceCategory {
                             Label(option.displayName, systemImage: "checkmark")
                         } else {
                             Text(option.displayName)
@@ -1020,36 +1118,45 @@ struct CreateFaceGoalView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 10) {
-                    Text(category.displayName)
-                        .font(AxisFont.text(15, .bold))
-                        .foregroundStyle(Tokens.ink)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Module.face.accent.deep)
-                }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-                .contentShape(Rectangle())
+                dropdownLabel(faceCategory.displayName)
             }
             .accessibilityLabel("Type of Face goal")
-            .accessibilityValue(category.displayName)
+            .accessibilityValue(faceCategory.displayName)
+        }
+    }
+
+    private var bodyCategoryPicker: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            fieldLabel("What type of change?")
+
+            Menu {
+                ForEach(BodyGoalCategory.allCases) { option in
+                    Button {
+                        bodyCategory = option
+                    } label: {
+                        if option == bodyCategory {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(option.displayName)
+                        }
+                    }
+                }
+            } label: {
+                dropdownLabel(bodyCategory.displayName)
+            }
+            .accessibilityLabel("Type of Body goal")
+            .accessibilityValue(bodyCategory.displayName)
         }
     }
 
     private var goalField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What do you want to watch?")
-                .font(AxisFont.text(12, .bold))
-                .tracking(0.35)
-                .foregroundStyle(Tokens.textMuted)
+            fieldLabel("What do you want to watch?")
 
             HStack(alignment: .bottom, spacing: 10) {
                 TextField(
                     "",
-                    text: $label,
+                    text: activeLabel,
                     prompt: Text(examplePrompt).foregroundStyle(Tokens.textFaint),
                     axis: .vertical
                 )
@@ -1061,6 +1168,7 @@ struct CreateFaceGoalView: View {
                 .focused($labelIsFocused)
                 .onSubmit { finishLabelEditing() }
                 .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
+                .accessibilityLabel(selectedModule == .face ? "Face goal" : "Body goal")
 
                 if !trimmedLabel.isEmpty {
                     Button {
@@ -1071,12 +1179,12 @@ struct CreateFaceGoalView: View {
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .background(
-                                Module.face.accent.accent,
+                                accent.accent,
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                             )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Finish editing goal")
+                    .accessibilityLabel("Finish editing \(selectedModule.title.lowercased())")
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -1092,6 +1200,76 @@ struct CreateFaceGoalView: View {
         .animation(.easeOut(duration: 0.18), value: trimmedLabel.isEmpty)
     }
 
+    @ViewBuilder
+    private var cadencePicker: some View {
+        switch selectedModule {
+        case .face:
+            SectionLabel("How often")
+            GlassSegmented(
+                options: CadenceChoice.allCases,
+                label: { $0.rawValue },
+                selection: $faceCadence,
+                accessibilityLabel: "Face check-in cadence"
+            )
+            Text(faceCadence == .daily
+                 ? "Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}."
+                 : "You can change your mind later.")
+                .font(AxisFont.text(12, .medium))
+                .foregroundStyle(Tokens.textMuted)
+
+        case .body:
+            VStack(alignment: .leading, spacing: 7) {
+                fieldLabel("How often?")
+
+                Menu {
+                    ForEach(BodyGoalCadence.allCases) { option in
+                        Button {
+                            bodyCadence = option
+                        } label: {
+                            if option == bodyCadence {
+                                Label(option.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(option.displayName)
+                            }
+                        }
+                    }
+                } label: {
+                    dropdownLabel(bodyCadence.displayName)
+                }
+                .accessibilityLabel("Body check-in cadence")
+                .accessibilityValue(bodyCadence.displayName)
+            }
+
+            Text("This is a reminder rhythm, not a promise that every scan will show a measurable change.")
+                .font(AxisFont.text(12, .medium))
+                .foregroundStyle(Tokens.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .font(AxisFont.text(12, .bold))
+            .tracking(0.35)
+            .foregroundStyle(Tokens.textMuted)
+    }
+
+    private func dropdownLabel(_ title: String) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(AxisFont.text(15, .bold))
+                .foregroundStyle(Tokens.ink)
+            Spacer()
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(accent.deep)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
     /// The whole card has a tap gesture to focus the field. Repeating the
     /// dismissal on the next main-loop turn ensures a tap on the trailing
     /// checkmark wins even if the parent card also receives that same tap.
@@ -1102,40 +1280,70 @@ struct CreateFaceGoalView: View {
         }
     }
 
+    private var accent: AccentSet {
+        selectedModule.module.accent
+    }
+
+    private var activeLabel: Binding<String> {
+        selectedModule == .face ? $faceLabel : $bodyLabel
+    }
+
     private var trimmedLabel: String {
-        label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = selectedModule == .face ? faceLabel : bodyLabel
+        return label.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var examplePrompt: String {
-        switch category {
-        case .acne: return "Example: acne around my jawline"
-        case .inflammation: return "Example: puffiness after waking up"
-        case .redness: return "Example: redness around my cheeks"
-        case .texture: return "Example: skin texture on my forehead"
-        case .underEye: return "Example: under-eye puffiness"
-        case .custom: return "Example: a change I want to notice"
+        switch selectedModule {
+        case .body:
+            return bodyCategory.examplePrompt
+        case .face:
+            switch faceCategory {
+            case .acne: return "Example: acne around my jawline"
+            case .inflammation: return "Example: puffiness after waking up"
+            case .redness: return "Example: redness around my cheeks"
+            case .texture: return "Example: skin texture on my forehead"
+            case .underEye: return "Example: under-eye puffiness"
+            case .custom: return "Example: a change I want to notice"
+            }
         }
     }
 
     private func create() {
-        guard !isSaving else { return }
-        guard let vault = model.store else {
+        guard !isSaving, !trimmedLabel.isEmpty else { return }
+        guard let store = model.store else {
             errorMessage = "This account's local record is unavailable."
             return
         }
-        let target = FaceStore.createTarget(
-            label: trimmedLabel,
-            goal: .decrease,
-            cadenceDays: daysForChoice(cadenceChoice),
-            category: category
-        )
+
+        let module = selectedModule
+        let label = trimmedLabel
         isSaving = true
         errorMessage = nil
+
         Task { @MainActor in
             defer { isSaving = false }
             do {
-                try await FaceStore.saveTarget(target, in: vault)
-                onCreated(target.id)
+                switch module {
+                case .face:
+                    let target = FaceStore.createTarget(
+                        label: label,
+                        goal: .decrease,
+                        cadenceDays: daysForChoice(faceCadence),
+                        category: faceCategory
+                    )
+                    try await FaceStore.saveTarget(target, in: store)
+                    onCreated(target.id)
+
+                case .body:
+                    let goal = BodyGoalStore.create(
+                        label: label,
+                        category: bodyCategory,
+                        cadence: bodyCadence
+                    )
+                    try await BodyGoalStore.save(goal, in: store)
+                    onBodyCreated(goal)
+                }
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription

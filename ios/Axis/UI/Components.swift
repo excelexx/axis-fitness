@@ -323,6 +323,7 @@ struct GlassSegmented<T: Hashable & Identifiable>: View {
     let accessibilityLabel: String
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selectionTransition
 
     init(
@@ -340,16 +341,36 @@ struct GlassSegmented<T: Hashable & Identifiable>: View {
     @ViewBuilder
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            Picker(accessibilityLabel, selection: $selection) {
+            Menu {
                 ForEach(options) { option in
-                    Text(label(option)).tag(option)
+                    Button {
+                        selection = option
+                    } label: {
+                        if selection == option {
+                            Label(label(option), systemImage: "checkmark")
+                        } else {
+                            Text(label(option))
+                        }
+                    }
                 }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(label(selection))
+                        .font(AxisFont.text(15, .bold))
+                        .foregroundStyle(Tokens.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .pickerStyle(.menu)
-            .font(AxisFont.text(15, .bold))
-            .tint(Tokens.ink)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.horizontal, 14)
+            .buttonStyle(.plain)
             .modifier(
                 GlassSurface(
                     shape: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous),
@@ -357,12 +378,18 @@ struct GlassSegmented<T: Hashable & Identifiable>: View {
                     interactive: true
                 )
             )
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(label(selection))
         } else {
             HStack(spacing: 0) {
                 ForEach(options) { option in
                     Button {
-                        withAnimation(.snappy(duration: 0.28, extraBounce: 0.04)) {
+                        if reduceMotion {
                             selection = option
+                        } else {
+                            withAnimation(.snappy(duration: 0.28, extraBounce: 0.04)) {
+                                selection = option
+                            }
                         }
                     } label: {
                         Text(label(option))
