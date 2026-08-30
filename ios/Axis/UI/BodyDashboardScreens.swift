@@ -345,11 +345,14 @@ struct CreateBodyGoalView: View {
     private var categoryPickerSurface: some View {
         if #available(iOS 26.0, *) {
             categoryPickerTrigger
-                .glassEffect(
+                .axisGlass(
                     .clear
                         .tint(Module.body.accent.accent.opacity(0.07))
                         .interactive(),
-                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous),
+                    // The tint is what marks this as the body module's control,
+                    // so an opaque fallback keeps it rather than going neutral.
+                    fallback: Module.body.accent.tint
                 )
         } else {
             categoryPickerTrigger
@@ -392,9 +395,10 @@ struct CreateBodyGoalView: View {
     private var categoryOptionsSurface: some View {
         if #available(iOS 26.0, *) {
             categoryOptions
-                .glassEffect(
+                .axisGlass(
                     .clear.tint(Module.body.accent.accent.opacity(0.06)),
-                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous),
+                    fallback: Module.body.accent.tint
                 )
         } else {
             categoryOptions
@@ -588,11 +592,12 @@ private struct BodyCadenceGlassSelector: View {
                 }
             }
             .padding(4)
-            .glassEffect(
+            .axisGlass(
                 .clear
                     .tint(Module.body.accent.accent.opacity(0.07))
                     .interactive(),
-                in: Capsule()
+                in: Capsule(),
+                fallback: Module.body.accent.tint
             )
         } else {
             HStack(spacing: 0) {
@@ -612,11 +617,12 @@ private struct BodyCadenceGlassSelector: View {
                 }
             }
             .padding(4)
-            .glassEffect(
+            .axisGlass(
                 .clear
                     .tint(Module.body.accent.accent.opacity(0.07))
                     .interactive(),
-                in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous)
+                in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous),
+                fallback: Module.body.accent.tint
             )
         } else {
             VStack(spacing: 2) {
@@ -676,11 +682,15 @@ private struct BodyCadenceSelectionIndicator: View {
     var body: some View {
         if #available(iOS 26.0, *) {
             Color.clear
-                .glassEffect(
+                .axisGlass(
                     .clear
                         .tint(Module.body.accent.accent.opacity(0.15))
                         .interactive(),
-                    in: Capsule()
+                    in: Capsule(),
+                    // This indicator is what marks the selected cadence.
+                    // Without an opaque fallback it disappears under Reduce
+                    // Transparency and the control stops showing its own state.
+                    fallback: Module.body.accent.tint
                 )
         } else {
             Capsule().fill(Module.body.accent.tint)
