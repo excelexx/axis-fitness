@@ -319,7 +319,7 @@
 				4E4B20AA22895B79A44D4C2C /* Sources */,
 				A40000000000000000000001 /* Frameworks */,
 				1FF324A0DD18E72B29AE0701 /* Resources */,
-				A12000000000000000000004 /* Bundle Firebase configuration when available */,
+				A12000000000000000000004 /* Bundle local configuration */,
 			);
 			buildRules = (
 			);
@@ -394,7 +394,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		A12000000000000000000004 /* Bundle Firebase configuration when available */ = {
+		A12000000000000000000004 /* Bundle local configuration */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -404,14 +404,14 @@
 			);
 			inputPaths = (
 			);
-			name = "Bundle Firebase configuration when available";
+			name = "Bundle local configuration";
 			outputFileListPaths = (
 			);
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "CONFIG_PATH=\"${PROJECT_DIR}/Axis/Resources/GoogleService-Info.plist\"\nif [ -f \"${CONFIG_PATH}\" ]; then\n    /bin/cp \"${CONFIG_PATH}\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nelse\n    echo \"warning: Firebase configuration not present; Google sign-in will be unavailable.\"\nfi\n";
+			shellScript = "CONFIG_PATH=\"${PROJECT_DIR}/Axis/Resources/GoogleService-Info.plist\"\nif [ -f \"${CONFIG_PATH}\" ]; then\n    /bin/cp \"${CONFIG_PATH}\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nelse\n    echo \"warning: Firebase configuration not present; Google sign-in will be unavailable.\"\nfi\n\nAPPLE_SIGN_IN_MARKER=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AxisAppleSignInEnabled\"\nENTITLEMENTS_PATH=\"${CODE_SIGN_ENTITLEMENTS}\"\ncase \"${ENTITLEMENTS_PATH}\" in\n    /*) ;;\n    \"\") ;;\n    *) ENTITLEMENTS_PATH=\"${PROJECT_DIR}/${ENTITLEMENTS_PATH}\" ;;\nesac\n\nif [ -n \"${ENTITLEMENTS_PATH}\" ] && [ -f \"${ENTITLEMENTS_PATH}\" ] && /usr/libexec/PlistBuddy -c \"Print :com.apple.developer.applesignin\" \"${ENTITLEMENTS_PATH}\" >/dev/null 2>&1; then\n    /usr/bin/printf \"true\" > \"${APPLE_SIGN_IN_MARKER}\"\nelse\n    /usr/bin/printf \"false\" > \"${APPLE_SIGN_IN_MARKER}\"\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
