@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D1A100000000000000000003 /* BodyRoadmapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A100000000000000000002 /* BodyRoadmapTests.swift */; };
 		089848119211D7F93D4F4A17 /* CameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E5824843C295E3BB53B7F1 /* CameraView.swift */; };
 		1B24281F869895E0089685E6 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64372FF4F138422092C85FFC /* Backup.swift */; };
 		306B0447F6CF363EB1CF14A9 /* Json.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA85D71DDDE67D8097C45108 /* Json.swift */; };
@@ -30,6 +31,16 @@
 		C0B100000000000000000002 /* BodyScanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000002 /* BodyScanStore.swift */; };
 		C0B100000000000000000003 /* BodyCaptureCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000003 /* BodyCaptureCamera.swift */; };
 		C0B100000000000000000004 /* BodyCaptureQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000004 /* BodyCaptureQuality.swift */; };
+		C0B100000000000000000005 /* BodyAnalysisEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000005 /* BodyAnalysisEngine.swift */; };
+		C0B100000000000000000006 /* BodyAnalysisModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000006 /* BodyAnalysisModels.swift */; };
+		C0B100000000000000000007 /* BodyExportPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000007 /* BodyExportPackage.swift */; };
+		C0B100000000000000000008 /* BodyExportShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000008 /* BodyExportShareSheet.swift */; };
+		C0B100000000000000000009 /* BodyComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000009 /* BodyComparison.swift */; };
+		C0B100000000000000000010 /* BodyValidationStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000010 /* BodyValidationStatistics.swift */; };
+		C0B100000000000000000011 /* BodyDeletionSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000011 /* BodyDeletionSupport.swift */; };
+		C0B100000000000000000012 /* BodyCaptureTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000012 /* BodyCaptureTelemetry.swift */; };
+		C0B100000000000000000013 /* BodyDashboardScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000013 /* BodyDashboardScreens.swift */; };
+		C0B100000000000000000014 /* BodyDataManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000014 /* BodyDataManagementView.swift */; };
 		B0F100000000000000000001 /* BricolageGrotesque-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000001 /* BricolageGrotesque-ExtraBold.ttf */; };
 		B0F100000000000000000002 /* InstrumentSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000002 /* InstrumentSans-Regular.ttf */; };
 		B0F100000000000000000003 /* InstrumentSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000003 /* InstrumentSans-Medium.ttf */; };
@@ -44,7 +55,19 @@
 		F7F86B56703917A18E2B39FD /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		D1A10000000000000000000B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9DDA92A692BC72E8D4D2AAD2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CD099F3D04F37FA19CDC6965;
+			remoteInfo = Axis;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		D1A100000000000000000001 /* AxisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AxisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1A100000000000000000002 /* BodyRoadmapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyRoadmapTests.swift; sourceTree = "<group>"; };
 		0802E8B52DAEC049B52B2016 /* FaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceStore.swift; sourceTree = "<group>"; };
 		1EAED25C33070E35BB6C1A8A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2545056FAA434BA9388A2B8F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -66,6 +89,16 @@
 		C1B100000000000000000002 /* BodyScanStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyScanStore.swift; sourceTree = "<group>"; };
 		C1B100000000000000000003 /* BodyCaptureCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCaptureCamera.swift; sourceTree = "<group>"; };
 		C1B100000000000000000004 /* BodyCaptureQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCaptureQuality.swift; sourceTree = "<group>"; };
+		C1B100000000000000000005 /* BodyAnalysisEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyAnalysisEngine.swift; sourceTree = "<group>"; };
+		C1B100000000000000000006 /* BodyAnalysisModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyAnalysisModels.swift; sourceTree = "<group>"; };
+		C1B100000000000000000007 /* BodyExportPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyExportPackage.swift; sourceTree = "<group>"; };
+		C1B100000000000000000008 /* BodyExportShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyExportShareSheet.swift; sourceTree = "<group>"; };
+		C1B100000000000000000009 /* BodyComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyComparison.swift; sourceTree = "<group>"; };
+		C1B100000000000000000010 /* BodyValidationStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyValidationStatistics.swift; sourceTree = "<group>"; };
+		C1B100000000000000000011 /* BodyDeletionSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDeletionSupport.swift; sourceTree = "<group>"; };
+		C1B100000000000000000012 /* BodyCaptureTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCaptureTelemetry.swift; sourceTree = "<group>"; };
+		C1B100000000000000000013 /* BodyDashboardScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDashboardScreens.swift; sourceTree = "<group>"; };
+		C1B100000000000000000014 /* BodyDataManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDataManagementView.swift; sourceTree = "<group>"; };
 		B0F200000000000000000001 /* BricolageGrotesque-ExtraBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-ExtraBold.ttf"; sourceTree = "<group>"; };
 		B0F200000000000000000002 /* InstrumentSans-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-Regular.ttf"; sourceTree = "<group>"; };
 		B0F200000000000000000003 /* InstrumentSans-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-Medium.ttf"; sourceTree = "<group>"; };
@@ -83,6 +116,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		D1A100000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A40000000000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -100,6 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				94E945D9F12D3BECCA060F6E /* Axis.app */,
+				D1A100000000000000000001 /* AxisTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -111,6 +152,14 @@
 				BD06C395E967319F6708FF86 /* AxisApp.swift */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		D1A100000000000000000004 /* AxisTests */ = {
+			isa = PBXGroup;
+			children = (
+				D1A100000000000000000002 /* BodyRoadmapTests.swift */,
+			);
+			path = AxisTests;
 			sourceTree = "<group>";
 		};
 		7BBA00C3CC72FB899A7F6EBF /* Face */ = {
@@ -138,10 +187,18 @@
 		C2B100000000000000000001 /* Body */ = {
 			isa = PBXGroup;
 			children = (
+				C1B100000000000000000005 /* BodyAnalysisEngine.swift */,
+				C1B100000000000000000006 /* BodyAnalysisModels.swift */,
 				C1B100000000000000000003 /* BodyCaptureCamera.swift */,
 				C1B100000000000000000004 /* BodyCaptureQuality.swift */,
+				C1B100000000000000000012 /* BodyCaptureTelemetry.swift */,
+				C1B100000000000000000009 /* BodyComparison.swift */,
+				C1B100000000000000000011 /* BodyDeletionSupport.swift */,
+				C1B100000000000000000007 /* BodyExportPackage.swift */,
+				C1B100000000000000000008 /* BodyExportShareSheet.swift */,
 				C1B100000000000000000001 /* BodyModels.swift */,
 				C1B100000000000000000002 /* BodyScanStore.swift */,
+				C1B100000000000000000010 /* BodyValidationStatistics.swift */,
 			);
 			path = Body;
 			sourceTree = "<group>";
@@ -149,6 +206,8 @@
 		9F4EBAE38CBC69F756033940 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				C1B100000000000000000014 /* BodyDataManagementView.swift */,
+				C1B100000000000000000013 /* BodyDashboardScreens.swift */,
 				B0D100000000000000000002 /* BodyView.swift */,
 				AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */,
 				E95984C2429031F651BE7C6F /* Theme.swift */,
@@ -165,6 +224,7 @@
 			isa = PBXGroup;
 			children = (
 				DAEF0C8A982CA0EE35435641 /* Axis */,
+				D1A100000000000000000004 /* AxisTests */,
 				01C49570565C275679955742 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -228,6 +288,25 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		D1A100000000000000000007 /* AxisTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1A10000000000000000000A /* Build configuration list for PBXNativeTarget "AxisTests" */;
+			buildPhases = (
+				D1A100000000000000000005 /* Sources */,
+				D1A100000000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D1A10000000000000000000C /* PBXTargetDependency */,
+			);
+			name = AxisTests;
+			packageProductDependencies = (
+			);
+			productName = AxisTests;
+			productReference = D1A100000000000000000001 /* AxisTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		CD099F3D04F37FA19CDC6965 /* Axis */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1A2111C4951EB61CFDEC66AF /* Build configuration list for PBXNativeTarget "Axis" */;
@@ -259,6 +338,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					D1A100000000000000000007 = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = CD099F3D04F37FA19CDC6965;
+					};
 					CD099F3D04F37FA19CDC6965 = {
 						ProvisioningStyle = Automatic;
 					};
@@ -283,6 +366,7 @@
 			projectRoot = "";
 			targets = (
 				CD099F3D04F37FA19CDC6965 /* Axis */,
+				D1A100000000000000000007 /* AxisTests */,
 			);
 		};
 /* End PBXProject section */
@@ -304,16 +388,34 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		D1A100000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D1A100000000000000000003 /* BodyRoadmapTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4E4B20AA22895B79A44D4C2C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A11000000000000000000002 /* AccountStore.swift in Sources */,
 				A11000000000000000000001 /* Authentication.swift in Sources */,
+				C0B100000000000000000005 /* BodyAnalysisEngine.swift in Sources */,
+				C0B100000000000000000006 /* BodyAnalysisModels.swift in Sources */,
 				C0B100000000000000000003 /* BodyCaptureCamera.swift in Sources */,
 				C0B100000000000000000004 /* BodyCaptureQuality.swift in Sources */,
+				C0B100000000000000000012 /* BodyCaptureTelemetry.swift in Sources */,
+				C0B100000000000000000013 /* BodyDashboardScreens.swift in Sources */,
+				C0B100000000000000000014 /* BodyDataManagementView.swift in Sources */,
+				C0B100000000000000000009 /* BodyComparison.swift in Sources */,
+				C0B100000000000000000011 /* BodyDeletionSupport.swift in Sources */,
+				C0B100000000000000000007 /* BodyExportPackage.swift in Sources */,
+				C0B100000000000000000008 /* BodyExportShareSheet.swift in Sources */,
 				C0B100000000000000000001 /* BodyModels.swift in Sources */,
 				C0B100000000000000000002 /* BodyScanStore.swift in Sources */,
+				C0B100000000000000000010 /* BodyValidationStatistics.swift in Sources */,
 				B0D100000000000000000001 /* BodyView.swift in Sources */,
 				F7F86B56703917A18E2B39FD /* Components.swift in Sources */,
 				A74D0AEC5B22145C18B557DE /* Theme.swift in Sources */,
@@ -338,6 +440,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D1A10000000000000000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CD099F3D04F37FA19CDC6965 /* Axis */;
+			targetProxy = D1A10000000000000000000B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		A50000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
@@ -377,6 +487,40 @@
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
+		D1A100000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 3WMTQSVG4N;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.festyve.AxisFitnessTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Axis.app/Axis";
+			};
+			name = Debug;
+		};
+		D1A100000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 3WMTQSVG4N;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.festyve.AxisFitnessTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Axis.app/Axis";
+			};
+			name = Release;
+		};
 		38258A5B35F3ED77F6B04CCC /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -549,6 +693,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		D1A10000000000000000000A /* Build configuration list for PBXNativeTarget "AxisTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1A100000000000000000008 /* Debug */,
+				D1A100000000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		1A2111C4951EB61CFDEC66AF /* Build configuration list for PBXNativeTarget "Axis" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

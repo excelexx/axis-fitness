@@ -1,4 +1,5 @@
 import ARKit
+import Darwin
 import Foundation
 
 enum BodyCaptureKind: String, CaseIterable, Codable, Identifiable, Hashable {
@@ -164,6 +165,8 @@ struct BodyCapturedFrame {
     var depthConfidenceData: Data?
     var depthWidth: Int?
     var depthHeight: Int?
+    var depthFiniteFraction: Double?
+    var depthMediumOrHighConfidenceFraction: Double?
 }
 
 struct BodyCaptureDraft {
@@ -202,6 +205,14 @@ struct BodyScanSession: Codable, Identifiable, Hashable {
     let route: BodyCaptureRoute
     let heightCentimeters: Double?
     let frames: [BodyStoredFrame]
+    /// Hardware model captured with the source session (for example
+    /// `iPhone14,7`). This is device-class provenance, not a personal device
+    /// identifier. It remains optional for captures created before schema 4.
+    var captureDeviceIdentifier: String?
+    /// Versioned analysis evidence. UI code must only read
+    /// `eligibleEstimates`; candidates remain private engineering evidence
+    /// until an exact route/version validation claim exists.
+    var analysis: BodySessionAnalysisResult?
 
     var hasDepth: Bool {
         !frames.isEmpty && frames.allSatisfy { $0.depthFileName != nil }
@@ -209,5 +220,20 @@ struct BodyScanSession: Codable, Identifiable, Hashable {
 
     func frame(for orientation: BodyOrientation) -> BodyStoredFrame? {
         frames.first { $0.orientation == orientation }
+    }
+}
+
+enum BodyCaptureDevice {
+    /// Returns Apple's non-personal hardware class (for example `iPhone14,7`)
+    /// so later comparisons never guess which sensor class produced a frame.
+    static var hardwareIdentifier: String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let mirror = Mirror(reflecting: systemInfo.machine)
+        let bytes = mirror.children.compactMap { child -> UInt8? in
+            guard let value = child.value as? Int8, value != 0 else { return nil }
+            return UInt8(bitPattern: value)
+        }
+        return String(bytes: bytes, encoding: .utf8) ?? "unknown"
     }
 }

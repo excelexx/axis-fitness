@@ -121,7 +121,7 @@ enum AccountStoreError: Error, LocalizedError {
 /// Sign-out must invalidate captured store references synchronously. Actor
 /// messages alone are not enough because a long-running comparison can enqueue
 /// a write after the model has already switched accounts.
-private final class AccountStoreAccessGate: @unchecked Sendable {
+final class AccountStoreAccessGate: @unchecked Sendable {
     private let lock = NSLock()
     private var active = true
 
@@ -146,6 +146,30 @@ private final class AccountStoreAccessGate: @unchecked Sendable {
     }
 }
 
+/// AccountStore and BodyScanStore share one gate for a signed-in session. Once
+/// invalidated, that exact gate is never reused: a later sign-in receives a new
+/// instance, so work captured by an older UI tree stays unable to write.
+private enum AccountStoreAccessRegistry {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var gates: [String: AccountStoreAccessGate] = [:]
+
+    static func gate(for accountKey: String) -> AccountStoreAccessGate {
+        lock.lock()
+        defer { lock.unlock() }
+        if let current = gates[accountKey] { return current }
+        let replacement = AccountStoreAccessGate()
+        gates[accountKey] = replacement
+        return replacement
+    }
+
+    static func invalidate(_ gate: AccountStoreAccessGate, for accountKey: String) {
+        lock.lock()
+        if gates[accountKey] === gate { gates.removeValue(forKey: accountKey) }
+        lock.unlock()
+        gate.invalidate()
+    }
+}
+
 /// A signed-in user's local record. The Firebase UID is hashed before it is
 /// used as a directory name, and every directory and write uses iOS complete
 /// file protection. There is intentionally no app-level passphrase or key.
@@ -159,7 +183,8 @@ actor AccountStore {
     private let directoryURL: URL
     private let dataURL: URL
     private let photosDirectoryURL: URL
-    nonisolated private let accessGate = AccountStoreAccessGate()
+    nonisolated private let accountKey: String
+    nonisolated private let accessGate: AccountStoreAccessGate
 
     init(accountID: String) throws {
         let support = FileManager.default.urls(
@@ -167,7 +192,8 @@ actor AccountStore {
             in: .userDomainMask
         )[0]
         let accounts = support.appendingPathComponent("Accounts", isDirectory: true)
-        let account = accounts.appendingPathComponent(Self.accountKey(for: accountID), isDirectory: true)
+        let key = Self.accountKey(for: accountID)
+        let account = accounts.appendingPathComponent(key, isDirectory: true)
         let photos = account.appendingPathComponent("Photos", isDirectory: true)
 
         try Self.createProtectedDirectory(accounts)
@@ -177,12 +203,18 @@ actor AccountStore {
         directoryURL = account
         dataURL = account.appendingPathComponent("axis.json")
         photosDirectoryURL = photos
+        accountKey = key
+        accessGate = AccountStoreAccessRegistry.gate(for: key)
     }
 
     static func accountKey(for accountID: String) -> String {
         SHA256.hash(data: Data(accountID.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
+    }
+
+    nonisolated static func accessGate(for accountID: String) -> AccountStoreAccessGate {
+        AccountStoreAccessRegistry.gate(for: accountKey(for: accountID))
     }
 
     /// Retries local cleanup that could not finish after a remote account was
@@ -216,7 +248,8 @@ actor AccountStore {
     /// Makes every previously captured reference fail closed immediately.
     /// Account deletion can still remove the directory after invalidation.
     nonisolated func invalidate() {
-        accessGate.invalidate()
+        AccountStoreAccessRegistry.invalidate(accessGate, for: accountKey)
+        BodyExportPackageService.removeAllArtifacts(accountKey: accountKey)
     }
 
     func loadData() throws -> AccountStoreData {

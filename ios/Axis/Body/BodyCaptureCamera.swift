@@ -54,9 +54,13 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
 
     @Published private(set) var state: BodyCameraState = .idle
     @Published private(set) var isCapturing = false
+    @Published private(set) var liveAssessment: BodyLiveFramingAssessment = .scanning
 
     private let photoOutput = AVCapturePhotoOutput()
+    private let videoOutput = AVCaptureVideoDataOutput()
     private let sessionQueue = DispatchQueue(label: "axis.body.photo-session")
+    private let videoQueue = DispatchQueue(label: "axis.body.photo-live-frames")
+    nonisolated private let livePoseAnalyzer = BodyLivePoseAnalyzer()
     private var isConfigured = false
     private var pendingCapture: CheckedContinuation<BodyCapturedFrame, Error>?
     private var pendingOrientation: BodyOrientation?
@@ -92,6 +96,7 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
             pendingOrientation = nil
         }
         isCapturing = false
+        liveAssessment = .scanning
         if state == .ready { state = .idle }
     }
 
@@ -135,7 +140,8 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
                 let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                 let input = try? AVCaptureDeviceInput(device: camera),
                 session.canAddInput(input),
-                session.canAddOutput(photoOutput)
+                session.canAddOutput(photoOutput),
+                session.canAddOutput(videoOutput)
             else {
                 session.commitConfiguration()
                 state = .failed(BodyCameraError.configurationFailed.localizedDescription)
@@ -144,6 +150,13 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
 
             session.addInput(input)
             session.addOutput(photoOutput)
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String:
+                    kCVPixelFormatType_32BGRA
+            ]
+            videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
+            session.addOutput(videoOutput)
             photoOutput.maxPhotoQualityPrioritization = .speed
             session.commitConfiguration()
             isConfigured = true
@@ -216,6 +229,22 @@ extension BodyPhotoCameraController: AVCapturePhotoCaptureDelegate {
     }
 }
 
+extension BodyPhotoCameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
+    nonisolated func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        livePoseAnalyzer.submit(pixelBuffer: pixelBuffer) { [weak self] assessment in
+            Task { @MainActor in
+                guard let self, self.state.isReady else { return }
+                self.liveAssessment = assessment
+            }
+        }
+    }
+}
+
 struct BodyPhotoCameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
@@ -247,12 +276,18 @@ final class BodyARCaptureController: NSObject, ObservableObject {
     @Published private(set) var state: BodyCameraState = .idle
     @Published private(set) var hasDepthFrame = false
     @Published private(set) var isCapturing = false
+    @Published private(set) var liveAssessment: BodyLiveFramingAssessment = .scanning
+    @Published private(set) var usesDepth: Bool
 
-    let supportsDepth = BodyCaptureCapabilities.supportsSceneDepth
+    let supportsDepth: Bool
 
     private let imageContext = CIContext(options: [.cacheIntermediates: false])
+    nonisolated private let livePoseAnalyzer = BodyLivePoseAnalyzer()
 
     override init() {
+        let depthSupported = BodyCaptureCapabilities.supportsSceneDepth
+        supportsDepth = depthSupported
+        usesDepth = depthSupported
         super.init()
         session.delegate = self
     }
@@ -282,7 +317,17 @@ final class BodyARCaptureController: NSObject, ObservableObject {
         session.pause()
         isCapturing = false
         hasDepthFrame = false
+        liveAssessment = .scanning
         if state == .ready { state = .idle }
+    }
+
+    func switchToCameraOnly() {
+        guard supportsDepth, usesDepth else { return }
+        session.pause()
+        hasDepthFrame = false
+        usesDepth = false
+        state = .starting
+        runSession()
     }
 
     func capture(orientation: BodyOrientation) throws -> BodyCapturedFrame {
@@ -296,8 +341,15 @@ final class BodyARCaptureController: NSObject, ObservableObject {
             throw BodyCameraError.captureFailed
         }
 
-        let depthBundle: (depth: Data, confidence: Data?, width: Int, height: Int)?
-        if supportsDepth {
+        let depthBundle: (
+            depth: Data,
+            confidence: Data?,
+            width: Int,
+            height: Int,
+            finiteFraction: Double,
+            mediumOrHighConfidenceFraction: Double?
+        )?
+        if usesDepth {
             guard let sceneDepth = frame.sceneDepth,
                   let capturedDepth = Self.copyDepthBundle(sceneDepth) else {
                 throw BodyCameraError.depthUnavailable
@@ -323,7 +375,9 @@ final class BodyARCaptureController: NSObject, ObservableObject {
             depthData: depthBundle?.depth,
             depthConfidenceData: depthBundle?.confidence,
             depthWidth: depthBundle?.width,
-            depthHeight: depthBundle?.height
+            depthHeight: depthBundle?.height,
+            depthFiniteFraction: depthBundle?.finiteFraction,
+            depthMediumOrHighConfidenceFraction: depthBundle?.mediumOrHighConfidenceFraction
         )
     }
 
@@ -331,7 +385,7 @@ final class BodyARCaptureController: NSObject, ObservableObject {
         state = .starting
         let configuration = ARWorldTrackingConfiguration()
         configuration.worldAlignment = .gravity
-        if supportsDepth {
+        if usesDepth {
             configuration.frameSemantics.insert(.sceneDepth)
         }
         session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
@@ -366,14 +420,47 @@ final class BodyARCaptureController: NSObject, ObservableObject {
 
     private static func copyDepthBundle(
         _ depthData: ARDepthData
-    ) -> (depth: Data, confidence: Data?, width: Int, height: Int)? {
+    ) -> (
+        depth: Data,
+        confidence: Data?,
+        width: Int,
+        height: Int,
+        finiteFraction: Double,
+        mediumOrHighConfidenceFraction: Double?
+    )? {
         guard let depth = tightlyPackedData(from: depthData.depthMap, bytesPerPixel: MemoryLayout<Float32>.size) else {
             return nil
         }
         let confidence = depthData.confidenceMap.flatMap {
             tightlyPackedData(from: $0, bytesPerPixel: MemoryLayout<UInt8>.size)
         }
-        return (depth.data, confidence?.data, depth.width, depth.height)
+        let sampleCount = depth.width * depth.height
+        var validDepthCount = 0
+        depth.data.withUnsafeBytes { bytes in
+            for index in 0..<sampleCount {
+                let offset = index * MemoryLayout<Float32>.size
+                let byte0 = UInt32(bytes[offset])
+                let byte1 = UInt32(bytes[offset + 1]) << 8
+                let byte2 = UInt32(bytes[offset + 2]) << 16
+                let byte3 = UInt32(bytes[offset + 3]) << 24
+                let bits = byte0 | byte1 | byte2 | byte3
+                let value = Float32(bitPattern: bits)
+                if value.isFinite, value > 0.2, value < 6 { validDepthCount += 1 }
+            }
+        }
+        let confidenceFraction = confidence.map { packed in
+            Double(packed.data.reduce(into: 0) { count, value in
+                if value >= 1 { count += 1 }
+            }) / Double(max(sampleCount, 1))
+        }
+        return (
+            depth.data,
+            confidence?.data,
+            depth.width,
+            depth.height,
+            Double(validDepthCount) / Double(max(sampleCount, 1)),
+            confidenceFraction
+        )
     }
 
     private static func tightlyPackedData(
@@ -440,6 +527,12 @@ final class BodyARCaptureController: NSObject, ObservableObject {
 extension BodyARCaptureController: ARSessionDelegate {
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
         let containsDepth = frame.sceneDepth != nil
+        livePoseAnalyzer.submit(pixelBuffer: frame.capturedImage) { [weak self] assessment in
+            Task { @MainActor in
+                guard let self, self.state.isReady else { return }
+                self.liveAssessment = assessment
+            }
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.hasDepthFrame = containsDepth
