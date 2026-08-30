@@ -53,6 +53,14 @@ enum SyntheticSubject {
         var scale: Double = 1.0
         /// Rotates the subject. The pose confound.
         var rotationDegrees: Double = 0
+        /// Stretches the subject vertically without moving the marks. Stands in
+        /// for the contour change an expression produces (C4).
+        var verticalStretch: Double = 1.0
+        /// Raises the specular sheen. Stands in for wet or oily skin (C5).
+        var sheen: Double = 0
+        /// Warms or cools the colour balance. The half of illumination that a
+        /// mean-brightness check cannot see (C1, the gate's blind spot).
+        var warmth: Double = 0
         var size: CGSize = CGSize(width: 512, height: 512)
     }
 
@@ -84,19 +92,32 @@ enum SyntheticSubject {
         ctx.saveGState()
         ctx.translateBy(x: size.width / 2, y: size.height / 2)
         ctx.rotate(by: CGFloat(options.rotationDegrees * .pi / 180))
-        ctx.scaleBy(x: CGFloat(options.scale), y: CGFloat(options.scale))
+        ctx.scaleBy(
+            x: CGFloat(options.scale),
+            y: CGFloat(options.scale * options.verticalStretch)
+        )
         ctx.translateBy(x: -size.width / 2, y: -size.height / 2)
 
         // The subject: a skin-toned oval.
         let inset = size.width * 0.14
         let subject = CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset * 0.7)
+        // Warmth shifts red up and blue down by the same amount, leaving mean
+        // luma almost unchanged. That is the point: it is the illumination
+        // change a brightness delta cannot detect.
         ctx.setFillColor(
-            red: clamp(0.86 * options.brightness),
+            red: clamp((0.86 + options.warmth) * options.brightness),
             green: clamp(0.70 * options.brightness),
-            blue: clamp(0.62 * options.brightness),
+            blue: clamp((0.62 - options.warmth) * options.brightness),
             alpha: 1
         )
         ctx.fillEllipse(in: subject)
+
+        // Sheen: a soft bright patch, as wet or oily skin reflects.
+        if options.sheen > 0 {
+            let highlight = subject.insetBy(dx: subject.width * 0.3, dy: subject.height * 0.32)
+            ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: CGFloat(min(0.7, options.sheen)))
+            ctx.fillEllipse(in: highlight)
+        }
 
         // Texture, so the subject is not a flat plate. Drawn from the seeded
         // generator, so it is identical for identical options.
@@ -157,6 +178,39 @@ enum SyntheticSubject {
         (
             jpeg(Options(seed: seed, rotationDegrees: 0)),
             jpeg(Options(seed: seed, rotationDegrees: 12))
+        )
+    }
+
+    /// C1's other half. Colour temperature shifted, mean luma held — the pair
+    /// that passes a brightness-delta gate while looking materially different.
+    static func colourTemperaturePair(seed: UInt64 = 42) -> (Data, Data) {
+        (
+            jpeg(Options(seed: seed, warmth: -0.06)),
+            jpeg(Options(seed: seed, warmth: 0.06))
+        )
+    }
+
+    /// C4 analogue. Contour stretched, marks unchanged.
+    static func expressionPair(seed: UInt64 = 42) -> (Data, Data) {
+        (
+            jpeg(Options(seed: seed, verticalStretch: 1.0)),
+            jpeg(Options(seed: seed, verticalStretch: 1.09))
+        )
+    }
+
+    /// C5 analogue. The same subject, one shot with a sheen.
+    static func skinStatePair(seed: UInt64 = 42) -> (Data, Data) {
+        (
+            jpeg(Options(seed: seed, sheen: 0)),
+            jpeg(Options(seed: seed, sheen: 0.35))
+        )
+    }
+
+    /// C7 analogue. Identical render, different JPEG quality.
+    static func encodingPair(seed: UInt64 = 42) -> (Data, Data) {
+        (
+            jpeg(Options(seed: seed), quality: 0.95),
+            jpeg(Options(seed: seed), quality: 0.30)
         )
     }
 

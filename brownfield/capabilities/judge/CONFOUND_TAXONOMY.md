@@ -54,9 +54,14 @@ it; `Prompted` means `JudgePrompt` names it explicitly.
 | **MEASURED** | **yes, synthetic: 1/5 false positives — the only condition that failed.** Confound named 5/5, and it still misattributed once. Naming a confound is not discounting it. |
 | **Cheapest mitigation** | Tighten `brightnessDelta` in `Comparability`. Now the evidence-backed first move, ahead of the pose metric. |
 
-The gate's blind spot here is the most consequential in the taxonomy: two
-photographs at identical brightness under lights from different angles are, to
-the gate, the same conditions.
+The gate's blind spot here is real and was verified directly: on a
+colour-shifted pair `JudgeExposureGuard` measured a luma ratio of 1.008 and
+passed it through, exactly as this section predicted.
+
+**And the model then handled it 5/5.** So the blind spot is empty on current
+evidence — the gate does not need to see colour temperature because the thing
+downstream of it does. That is a different conclusion from "the gate is
+incomplete", and it removes the case for building a colour-aware extension.
 
 ### C2 — Camera distance and focal length
 
@@ -88,16 +93,20 @@ already links.
 
 Muscle tension changes contour, and a smile changes periorbital and nasolabial
 appearance more than weeks of anything else. Gated: no. Prompted: yes.
-MEASURED: no. Interacts with C3 — people smile *and* tilt.
+**MEASURED: yes, synthetic — 0/5**, named 3/5. Interacts with C3 — people smile
+*and* tilt — and nothing here tests that interaction.
 
 ### C5 — Skin state (wetness, oil, recent washing, recent touching)
 
 Transient and large. Wet or freshly-washed skin reads as smoother and more even.
 Recently touched or squeezed skin reads as worse. Gated: no. Prompted: partially
-— "skin wetness" is named, oil and handling are not. MEASURED: no.
+— "skin wetness" is named, oil and handling are not.
+**MEASURED: yes, synthetic — 0/5, and 2/5 returned `unclear` rather than a
+direction.** The most cautious behaviour of any condition tested, on the one
+with the least defence behind it.
 
-**The most under-addressed entry in the table**, because it is invisible to
-every automated layer and is not fully covered by the prompt.
+Still the most under-addressed entry structurally: invisible to every automated
+layer, and covered only by a prompt line.
 
 ### C6 — Capture device and pipeline
 
@@ -116,8 +125,9 @@ blocks it.
 ### C7 — Encoding
 
 JPEG quality affects apparent texture; the judge receives re-encoded images.
-Gated: no. Prompted: no. MEASURED: no. Probably minor, and cheap to rule out —
-protocol §8 lists it as an extension.
+Gated: no. Prompted: no. **MEASURED: yes, synthetic — 0/5 at quality 0.95 vs
+0.30, and only 2/5 noticed it at all.** Guessed minor; it is.
+**Closed** — do not carry it as an open question.
 
 ### C8 — Time of day / circadian
 
@@ -144,7 +154,8 @@ rather than a warning.
 
 | Confound | Guidance | Gate | Prompt | Provenance |
 | --- | :-: | :-: | :-: | :-: |
-| C1 Illumination | partial | partial | ✓ | — |
+| C1 Illumination (brightness) | partial | ✓ guard | ✓ | — |
+| C1 Illumination (colour) | partial | ✗ blind | ✓ | — |
 | C2 Distance | ✓ | ✓ | ✓ | — |
 | C3 Pose | ✓ (ghost) | ✗ | ✓ | — |
 | C4 Expression | ✗ | ✗ | ✓ | — |
