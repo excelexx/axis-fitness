@@ -47,20 +47,38 @@ struct AccountStoreData: Codable {
     private(set) var profile: AxisProfile?
     private var preservedProfile: PreservedJSONValue?
 
+    /// Skin readings, newest last. One per scan.
+    var skinProfiles: [SkinProfile] = []
+    /// Corrections the user has made to a skin reading.
+    ///
+    /// The only ground truth the skin model ever sees, and the only thing that
+    /// personalises it. Kept here rather than beside the readings because they
+    /// outlive any single scan.
+    var skinCorrections: [SkinCorrection] = []
+    /// How the routine builder should treat this person.
+    var skinPreferences: SkinPreferences = .default
+
     private enum CodingKeys: String, CodingKey {
         case targets, checkIns, apiKey, profile
+        case skinProfiles, skinCorrections, skinPreferences
     }
 
     init(
         targets: [FaceTarget] = [],
         checkIns: [FaceCheckIn] = [],
         apiKey: String = "",
-        profile: AxisProfile? = nil
+        profile: AxisProfile? = nil,
+        skinProfiles: [SkinProfile] = [],
+        skinCorrections: [SkinCorrection] = [],
+        skinPreferences: SkinPreferences = .default
     ) {
         self.targets = targets
         self.checkIns = checkIns
         self.apiKey = apiKey
         self.profile = profile
+        self.skinProfiles = skinProfiles
+        self.skinCorrections = skinCorrections
+        self.skinPreferences = skinPreferences
         preservedProfile = nil
     }
 
@@ -69,6 +87,12 @@ struct AccountStoreData: Codable {
         targets = try values.decodeIfPresent([FaceTarget].self, forKey: .targets) ?? []
         checkIns = try values.decodeIfPresent([FaceCheckIn].self, forKey: .checkIns) ?? []
         apiKey = try values.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        // Absent in every record written before the skin analysis existed, and
+        // `decodeIfPresent` maps that to the empty case rather than failing the
+        // whole account.
+        skinProfiles = try values.decodeIfPresent([SkinProfile].self, forKey: .skinProfiles) ?? []
+        skinCorrections = try values.decodeIfPresent([SkinCorrection].self, forKey: .skinCorrections) ?? []
+        skinPreferences = try values.decodeIfPresent(SkinPreferences.self, forKey: .skinPreferences) ?? .default
 
         profile = nil
         preservedProfile = nil
@@ -88,6 +112,9 @@ struct AccountStoreData: Codable {
         try values.encode(targets, forKey: .targets)
         try values.encode(checkIns, forKey: .checkIns)
         try values.encode(apiKey, forKey: .apiKey)
+        try values.encode(skinProfiles, forKey: .skinProfiles)
+        try values.encode(skinCorrections, forKey: .skinCorrections)
+        try values.encode(skinPreferences, forKey: .skinPreferences)
         if let profile {
             try values.encode(profile, forKey: .profile)
         } else if let preservedProfile {

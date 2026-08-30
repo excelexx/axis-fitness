@@ -17,7 +17,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments
+.PHONY: gen build test verify app clean smoke experiments skin train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -31,7 +31,25 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: build test
+verify: skin build test
+
+# The Skin subsystem, checked without Xcode.
+#
+# Everything below the image decoder and the Vision call is arithmetic on a byte
+# buffer, so it compiles and runs against the macOS SDK that ships with the
+# Command Line Tools. That is worth having as its own target: it is fast, it
+# catches the errors that actually happen in that code, and it works on a
+# machine that cannot build the app at all. It is not a substitute for the two
+# targets above it.
+skin:
+	./ios/Tools/typecheck-skin.sh
+	./ios/Tools/check-skin-tests.sh
+	./ios/Tools/verify-skin.sh
+
+# Regenerates the skin model's weights from its corpus. Deterministic; only
+# needed when the corpus, the feature set or the training options change.
+train-skin:
+	./ios/Tools/train-skin-model.sh
 
 # One live call against the real provider, ~2s.
 #

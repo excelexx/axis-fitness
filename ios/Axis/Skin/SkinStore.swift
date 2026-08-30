@@ -1,0 +1,145 @@
+import Foundation
+import UIKit
+
+/// Reading and writing skin analyses, against the signed-in account's protected
+/// local store — the same read-modify-write shape `FaceStore` uses.
+///
+/// What is persisted is deliberately small: the feature vector and the type,
+/// not the routine or the prose. Everything downstream of the vector is
+/// deterministic, so it is rebuilt on demand — which also means an improvement
+/// to the routine builder applies to every reading already recorded rather than
+/// only to the next one.
+enum SkinStore {
+
+    /// How many readings to keep. A year of weekly scans, and the trend is what
+    /// the older ones are for.
+    static let historyLimit = 64
+
+    // MARK: - Readings
+
+    static func latest(in vault: AccountStore) async throws -> SkinProfile? {
+        try await vault.loadData().skinProfiles.max { $0.measuredAt < $1.measuredAt }
+    }
+
+    static func history(in vault: AccountStore) async throws -> [SkinProfile] {
+        try await vault.loadData().skinProfiles.sorted { $0.measuredAt < $1.measuredAt }
+    }
+
+    static func record(_ profile: SkinProfile, in vault: AccountStore) async throws {
+        try await vault.updateData { data in
+            data.skinProfiles.append(profile)
+            data.skinProfiles.sort { $0.measuredAt < $1.measuredAt }
+            if data.skinProfiles.count > historyLimit {
+                data.skinProfiles.removeFirst(data.skinProfiles.count - historyLimit)
+            }
+        }
+    }
+
+    // MARK: - Corrections
+
+    static func corrections(in vault: AccountStore) async throws -> [SkinCorrection] {
+        try await vault.loadData().skinCorrections.filter(\.isValid)
+    }
+
+    /// Record that a reading was wrong.
+    ///
+    /// The correction is attached to the stored feature vector rather than to a
+    /// photograph, so it survives the photograph being discarded and stays
+    /// meaningful afterwards — the vector is what the model was actually shown.
+    static func correct(
+        head: SkinHead,
+        label: Int,
+        against profile: SkinProfile,
+        in vault: AccountStore
+    ) async throws {
+        let correction = SkinCorrection(
+            id: newId("skin"),
+            head: head,
+            label: label,
+            features: profile.features,
+            createdAt: Date()
+        )
+        guard correction.isValid else { throw SkinStoreError.invalidCorrection }
+
+        try await vault.updateData { data in
+            // One correction per head per reading: correcting the same axis
+            // twice on one photograph is a change of mind, not two data points,
+            // and counting it twice would let a single scan pass the threshold.
+            data.skinCorrections.removeAll {
+                $0.head == head && $0.features == profile.features
+            }
+            data.skinCorrections.append(correction)
+        }
+    }
+
+    static func resetPersonalisation(in vault: AccountStore) async throws {
+        try await vault.updateData { data in data.skinCorrections.removeAll() }
+    }
+
+    // MARK: - Preferences
+
+    static func preferences(in vault: AccountStore) async throws -> SkinPreferences {
+        try await vault.loadData().skinPreferences
+    }
+
+    static func setPreferences(_ preferences: SkinPreferences, in vault: AccountStore) async throws {
+        try await vault.updateData { data in data.skinPreferences = preferences }
+    }
+
+    // MARK: - The model this device uses
+
+    /// Below the correction threshold this is the seed model unchanged; above
+    /// it, the seed fine-tuned on what the user has corrected.
+    ///
+    /// Fine-tuning is milliseconds rather than microseconds, so callers should
+    /// hold the result rather than asking per render.
+    static func model(in vault: AccountStore) async throws -> SkinModelWeights {
+        let corrections = try await self.corrections(in: vault)
+        guard corrections.count >= SkinPersonalisation.minimumCorrections else {
+            return SkinAnalysis.seedModel
+        }
+        return SkinPersonalisation.personalise(seed: SkinAnalysis.seedModel, corrections: corrections).model
+    }
+
+    // MARK: - Running a scan
+
+    /// Analyse a set of captures and record the result.
+    ///
+    /// Off the main actor: the pipeline walks a few hundred thousand pixels per
+    /// frame through several convolutions, which is far too much to do while
+    /// something is trying to draw.
+    static func analyse(
+        images: [(pose: String, image: UIImage)],
+        in vault: AccountStore
+    ) async throws -> SkinAnalysisResult {
+        let preferences = try await self.preferences(in: vault)
+        let model = try await self.model(in: vault)
+
+        let result = await Task.detached(priority: .userInitiated) { () -> SkinAnalysisResult in
+            let frames = images.compactMap { entry -> SkinAnalysis.Frame? in
+                guard let raster = SkinRaster(image: entry.image) else { return nil }
+                return SkinAnalysis.Frame(pose: entry.pose, raster: raster)
+            }
+            return SkinAnalysis.analyse(frames: frames, preferences: preferences, model: model)
+        }.value
+
+        if let profile = result.profile {
+            try await record(profile, in: vault)
+        }
+        return result
+    }
+}
+
+enum SkinStoreError: Error, LocalizedError {
+    case invalidCorrection
+    case noReading
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidCorrection:
+            return "That correction does not match the current model."
+        case .noReading:
+            return "There is no skin reading yet. Run a scan first."
+        }
+    }
+}

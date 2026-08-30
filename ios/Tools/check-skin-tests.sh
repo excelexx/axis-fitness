@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#
+# Compile the Skin test suite without Xcode.
+#
+# An uncompilable test file is the most common way a suite silently stops
+# covering anything, and a machine with only the Command Line Tools cannot
+# compile one at all — XCTest ships with Xcode. So the framework is stubbed and
+# everything else is built for real.
+#
+# What this proves: every call the tests make into the Skin API still exists and
+# still has that shape. What it does not: that the assertions pass. `make test`
+# on a machine with Xcode is still the real gate, and Tools/verify-skin.sh runs
+# the behaviour checks that can be run here.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+SOURCES=()
+for file in Axis/Skin/*.swift; do
+  # UIKit and AccountStore are not available against the macOS SDK, and the
+  # whole point of the split is that everything else is.
+  case "$file" in
+    *"+Image.swift"|*"SkinStore.swift") continue ;;
+  esac
+  SOURCES+=("$file")
+done
+for file in AxisTests/Skin*.swift; do
+  out="$WORK/$(basename "$file")"
+  # `@testable import Axis` goes: there is no Axis module here, the sources are
+  # compiled alongside the tests as one module instead. `import XCTest` goes
+  # too, and Tools/XCTestShim.swift stands in for it — see that file for why.
+  sed -e 's/^@testable import Axis$//' -e 's/^import XCTest$//' "$file" > "$out"
+  SOURCES+=("$out")
+done
+SOURCES+=(Tools/XCTestShim.swift)
+
+echo "Compiling ${#SOURCES[@]} files (Skin sources + tests)…"
+swiftc -c -wmo -module-name AxisSkinTestCheck -o "$WORK/tests.o" "${SOURCES[@]}"
+echo "OK — the tests compile against the Skin API."
+echo "Running them needs Xcode: make test."
