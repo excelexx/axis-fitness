@@ -8,7 +8,8 @@ struct AxisApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .onAppear { model.boot() }
+                .task { await model.boot() }
+                .onOpenURL { model.handleOpenURL($0) }
         }
     }
 }
@@ -19,22 +20,20 @@ struct RootView: View {
     var body: some View {
         Group {
             switch model.phase {
-            case .loading:
-                ProgressView()
-            case .setup:
-                SetupView()
-            case .locked:
-                LockedView()
-            case .ready:
-                MainTabView()
+            case .restoring:
+                ZStack {
+                    Tokens.bg.ignoresSafeArea()
+                    ProgressView("Restoring your session…")
+                        .font(AxisFont.text(14, .medium))
+                        .tint(Module.body.accent.accent)
+                }
+            case .signedOut:
+                WelcomeView()
+            case .signedIn(let user):
+                MainTabView(user: user)
             }
         }
-        .animation(.default, value: isReady)
-    }
-
-    private var isReady: Bool {
-        if case .ready = model.phase { return true }
-        return false
+        .animation(.default, value: model.phase)
     }
 }
 
@@ -60,86 +59,84 @@ enum Tab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Which accent the bar shows when this tab is lit. The two module tabs
-    /// carry their own; Today and You inherit Body, as in the CSS.
-    var module: Module {
-        self == .face ? .face : .body
+    /// Module destinations carry their own accent. You stays neutral because
+    /// it describes the person rather than either Body or Face.
+    var tint: Color {
+        switch self {
+        case .face: Module.face.accent.accent
+        case .you: Tokens.ink
+        case .today, .body: Module.body.accent.accent
+        }
     }
 }
 
-/// The device chrome: the screen, then the tab bar, with the design's centre
-/// action button between the two pairs of tabs.
-///
-/// Hand-built rather than a `TabView`, because the centre button is not a tab —
-/// it is the app's primary action sitting in the middle of the bar, and the
-/// handoff puts it there deliberately.
+/// Four destinations. Actions such as starting a scan live inside their
+/// owning module rather than competing with navigation in the tab bar.
 struct MainTabView: View {
+    let user: AuthenticatedUser
     @State private var tab: Tab = .today
-    @State private var showingCreate = false
-    @State private var reloadToken = 0
+    @State private var bodyUsesDarkSurface = false
+
+    private var tabBarSurface: TabBarSurface {
+        tab == .body && bodyUsesDarkSurface ? .dark : .light
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch tab {
-                case .today: TrackerListView(scope: .due).id("due-\(reloadToken)")
-                case .body: BodyEmptyView()
-                case .face: TrackerListView(scope: .all).id("all-\(reloadToken)")
-                case .you: ProfileView()
+        TabView(selection: $tab) {
+            TodayDashboardView { tab = .body }
+                .tabItem {
+                    Label(Tab.today.label, systemImage: Tab.today.glyph)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .tag(Tab.today)
 
-            tabBar
+            BodyRootView(
+                accountID: user.id,
+                usesDarkSurface: $bodyUsesDarkSurface
+            )
+                .tabItem {
+                    Label(Tab.body.label, systemImage: Tab.body.glyph)
+                }
+                .tag(Tab.body)
+
+            TrackerListView(scope: .all)
+                .tabItem {
+                    Label(Tab.face.label, systemImage: Tab.face.glyph)
+                }
+                .tag(Tab.face)
+
+            ProfileView()
+                .tabItem {
+                    Label(Tab.you.label, systemImage: Tab.you.glyph)
+                }
+                .tag(Tab.you)
         }
+        .tint(tab.tint)
         .background(Tokens.bg)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .sheet(isPresented: $showingCreate) {
-            CreateTrackerView { reloadToken += 1 }
+        // The system's translucent tab bar samples whatever is behind it. A
+        // dark Body route could therefore leave the bar dark after moving to
+        // a light tab. Give it the selected screen's surface explicitly so
+        // both the fill and the system icon treatment update with the screen.
+        .toolbarBackground(tabBarSurface.color, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .toolbarColorScheme(tabBarSurface.colorScheme, for: .tabBar)
+    }
+}
+
+private enum TabBarSurface {
+    case light
+    case dark
+
+    var color: Color {
+        switch self {
+        case .light: Tokens.bg
+        case .dark: Tokens.cameraBg
         }
     }
 
-    private var tabBar: some View {
-        HStack(spacing: 0) {
-            tabButton(.today)
-            tabButton(.body)
-
-            Button {
-                showingCreate = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .background(tab.module.accent.accent, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Track something new")
-            .frame(maxWidth: .infinity)
-
-            tabButton(.face)
-            tabButton(.you)
+    var colorScheme: ColorScheme {
+        switch self {
+        case .light: .light
+        case .dark: .dark
         }
-        .padding(.top, 10)
-        .padding(.horizontal, 6)
-        .background(Tokens.bg)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Tokens.hairline).frame(height: 1)
-        }
-    }
-
-    private func tabButton(_ item: Tab) -> some View {
-        Button {
-            tab = item
-        } label: {
-            VStack(spacing: 4) {
-                Image(systemName: item.glyph).font(.system(size: 19, weight: .medium))
-                Text(item.label).font(AxisFont.text(10.5, .bold))
-            }
-            .foregroundStyle(tab == item ? item.module.accent.accent : Tokens.tabInactive)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(tab == item ? [.isSelected] : [])
     }
 }

@@ -48,7 +48,7 @@ struct ImportResult {
 }
 
 enum BackupManager {
-    static func build(from vault: Vault) async throws -> Backup {
+    static func build(from vault: AccountStore) async throws -> Backup {
         let targets = try await FaceStore.listTargets(in: vault)
         var checkIns: [FaceCheckIn] = []
         var photos: [BackupPhoto] = []
@@ -88,39 +88,74 @@ enum BackupManager {
     /// Additive on purpose: restoring must never destroy a history that is
     /// already here. Anything already present by id is left exactly as it is.
     @discardableResult
-    static func restore(_ backup: Backup, into vault: Vault) async throws -> ImportResult {
-        var result = ImportResult()
-        let existingTargetIds = Set(try await FaceStore.listTargets(in: vault).map(\.id))
-        var data = try await vault.loadData()
-        let existingCheckInIds = Set(data.checkIns.map(\.id))
-        let photoByBlob = Dictionary(uniqueKeysWithValues: backup.photos.map { ($0.blobId, $0) })
-
-        for target in backup.targets {
-            if existingTargetIds.contains(target.id) {
-                result.skipped += 1
-                continue
+    static func restore(_ backup: Backup, into vault: AccountStore) async throws -> ImportResult {
+        var photoByBlob: [String: BackupPhoto] = [:]
+        for photo in backup.photos {
+            guard AccountStore.isValidBlobIdentifier(photo.blobId) else {
+                throw AccountStoreError.invalidBlobIdentifier
             }
-            data.targets.append(target)
-            result.targets += 1
+            // A duplicate identifier is ambiguous input, but it must never hit
+            // Dictionary(uniqueKeysWithValues:) and terminate the process. The
+            // first occurrence is deterministic and matches additive restore.
+            if photoByBlob[photo.blobId] == nil {
+                photoByBlob[photo.blobId] = photo
+            }
         }
 
-        for checkIn in backup.checkIns {
-            if existingCheckInIds.contains(checkIn.id) {
-                result.skipped += 1
-                continue
+        let preparedCheckIns: [(checkIn: FaceCheckIn, jpeg: Data?)] = try backup.checkIns.map { source in
+            guard AccountStore.isValidBlobIdentifier(source.blobId) else {
+                throw AccountStoreError.invalidBlobIdentifier
             }
-            // Photograph first: a record pointing at a missing blob renders as
-            // a broken check-in forever, whereas an orphan blob is invisible.
-            if let photo = photoByBlob[checkIn.blobId], let jpeg = Data(base64Encoded: photo.data) {
-                try await vault.putBlob(id: checkIn.blobId, jpegData: jpeg)
-                result.photos += 1
-            }
-            data.checkIns.append(checkIn)
-            result.checkIns += 1
+            var restored = source
+            // Imported bytes get a deterministic, app-owned filename. That
+            // prevents an untrusted backup from replacing an existing photo
+            // even when it reuses a legitimate-looking blob identifier.
+            restored.blobId = "restored_" + AccountStore.accountKey(
+                for: source.id + "\u{0}" + source.blobId
+            )
+            let jpeg = photoByBlob[source.blobId].flatMap { Data(base64Encoded: $0.data) }
+            return (restored, jpeg)
         }
 
-        try await vault.saveData(data)
-        return result
+        return try await vault.updateDataAndPutBlobs { data in
+            var result = ImportResult()
+            var existingTargetIDs = Set(data.targets.map(\.id))
+            var existingCheckInIDs = Set(data.checkIns.map(\.id))
+            var blobs: [String: Data] = [:]
+
+            for target in backup.targets {
+                guard existingTargetIDs.insert(target.id).inserted else {
+                    result.skipped += 1
+                    continue
+                }
+                data.targets.append(target)
+                result.targets += 1
+            }
+
+            for prepared in preparedCheckIns {
+                guard existingCheckInIDs.insert(prepared.checkIn.id).inserted else {
+                    // An additive restore normally skips an existing row, but
+                    // it may still repair that row's missing photograph. The
+                    // account store writes only when the destination is absent.
+                    if let existing = data.checkIns.first(where: { $0.id == prepared.checkIn.id }),
+                       let jpeg = prepared.jpeg,
+                       AccountStore.isValidBlobIdentifier(existing.blobId),
+                       blobs[existing.blobId] == nil {
+                        blobs[existing.blobId] = jpeg
+                    }
+                    result.skipped += 1
+                    continue
+                }
+                if let jpeg = prepared.jpeg {
+                    blobs[prepared.checkIn.blobId] = jpeg
+                    result.photos += 1
+                }
+                data.checkIns.append(prepared.checkIn)
+                result.checkIns += 1
+            }
+
+            return (result, blobs)
+        }
     }
 
     /// Filename that sorts chronologically and says what it is.

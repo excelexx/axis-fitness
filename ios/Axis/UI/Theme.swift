@@ -112,7 +112,7 @@ extension View {
 /// and adding `UIAppFonts` makes every call site pick them up with no code
 /// change.
 enum AxisFont {
-    static let displayFamily = "BricolageGrotesque-Regular"
+    static let displayFamily = "BricolageGrotesque-ExtraBold"
     static let textFamily = "InstrumentSans-Regular"
 
     private static let hasDisplay = UIFont(name: displayFamily, size: 12) != nil
@@ -121,15 +121,28 @@ enum AxisFont {
     /// Bricolage Grotesque in the design; tight, heavy, for headings.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
         hasDisplay
-            ? .custom(displayFamily, fixedSize: size).weight(weight)
+            ? .custom(displayFamily, fixedSize: size)
             : .system(size: size, weight: weight, design: .default)
     }
 
     /// Instrument Sans in the design; everything that is not a heading.
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         hasText
-            ? .custom(textFamily, fixedSize: size).weight(weight)
+            ? .custom(textFace(for: weight), fixedSize: size)
             : .system(size: size, weight: weight)
+    }
+
+    private static func textFace(for weight: Font.Weight) -> String {
+        if weight == .bold || weight == .heavy || weight == .black {
+            return "InstrumentSans-Bold"
+        }
+        if weight == .semibold {
+            return "InstrumentSans-SemiBold"
+        }
+        if weight == .medium {
+            return "InstrumentSans-Medium"
+        }
+        return textFamily
     }
 
     /// True when the real faces are present, so a diagnostic can say so rather

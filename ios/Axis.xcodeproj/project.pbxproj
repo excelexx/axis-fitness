@@ -7,35 +7,44 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		F7F86B56703917A18E2B39FD /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */; };
-		A74D0AEC5B22145C18B557DE /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E95984C2429031F651BE7C6F /* Theme.swift */; };
-		C24E7E1DD740F78CFB7D0A03 /* Template.swift in Sources */ = {isa = PBXBuildFile; fileRef = C368A5D2A3D8BB33EBB5EC4D /* Template.swift */; };
 		089848119211D7F93D4F4A17 /* CameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E5824843C295E3BB53B7F1 /* CameraView.swift */; };
 		1B24281F869895E0089685E6 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64372FF4F138422092C85FFC /* Backup.swift */; };
-		2C026DC027E04EA5DF95BC28 /* LockedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07234011588D947C88DB2E1 /* LockedView.swift */; };
 		306B0447F6CF363EB1CF14A9 /* Json.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA85D71DDDE67D8097C45108 /* Json.swift */; };
 		5385CB982CB5F06D53E56AEA /* Trend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC927157B460BF3AC12B76C7 /* Trend.swift */; };
 		59D3981C618259C952DCB75C /* GeminiJudge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64C2CCC50B126710837BD24E /* GeminiJudge.swift */; };
 		5B9BD86933C64BCD36802EA1 /* VisualJudge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F047A717EFFC89D1877C27D2 /* VisualJudge.swift */; };
-		601C2C68D1465E86726651B9 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDCF5FA639854DD0A1C55D95 /* SetupView.swift */; };
 		63DB4EB2BE4A1BC5629DDDBA /* FaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49A6AAAD22D40BB990264E0 /* FaceModels.swift */; };
-		7217C14694A4497E62E6717F /* Crypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C20D9B067337E2F12EA056E /* Crypto.swift */; };
 		78E0456DCA935ECF0BE01474 /* AxisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD06C395E967319F6708FF86 /* AxisApp.swift */; };
 		885F9A283D3C57233EFE16BA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4680CF30417C66D1522AB8BA /* AppModel.swift */; };
-		969F31B4F293EA4EB99FF861 /* Vault.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45A1C0DDCAFD714DDFC3D89 /* Vault.swift */; };
+		A11000000000000000000001 /* Authentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21000000000000000000001 /* Authentication.swift */; };
+		A11000000000000000000002 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21000000000000000000002 /* AccountStore.swift */; };
+		A11000000000000000000003 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21000000000000000000003 /* WelcomeView.swift */; };
+		A14000000000000000000001 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000001 /* FirebaseAuth */; };
+		A14000000000000000000002 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000002 /* FirebaseCore */; };
+		A14000000000000000000003 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A60000000000000000000003 /* GoogleSignIn */; };
 		A0004E5A292F071232F6E84F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1EAED25C33070E35BB6C1A8A /* Assets.xcassets */; };
+		A74D0AEC5B22145C18B557DE /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E95984C2429031F651BE7C6F /* Theme.swift */; };
 		A7A9E87C230E30D68FB793D2 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 842A3A9C221E5E9F5B998925 /* TodayView.swift */; };
+		B0D100000000000000000001 /* BodyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D100000000000000000002 /* BodyView.swift */; };
+		C0B100000000000000000001 /* BodyModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000001 /* BodyModels.swift */; };
+		C0B100000000000000000002 /* BodyScanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000002 /* BodyScanStore.swift */; };
+		C0B100000000000000000003 /* BodyCaptureCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000003 /* BodyCaptureCamera.swift */; };
+		C0B100000000000000000004 /* BodyCaptureQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B100000000000000000004 /* BodyCaptureQuality.swift */; };
+		B0F100000000000000000001 /* BricolageGrotesque-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000001 /* BricolageGrotesque-ExtraBold.ttf */; };
+		B0F100000000000000000002 /* InstrumentSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000002 /* InstrumentSans-Regular.ttf */; };
+		B0F100000000000000000003 /* InstrumentSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000003 /* InstrumentSans-Medium.ttf */; };
+		B0F100000000000000000004 /* InstrumentSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000004 /* InstrumentSans-SemiBold.ttf */; };
+		B0F100000000000000000005 /* InstrumentSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B0F200000000000000000005 /* InstrumentSans-Bold.ttf */; };
 		B1F2E694646294AC1512733C /* Comparability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A05CCD5BCFAFFD9EADB0EF0 /* Comparability.swift */; };
 		BFAAC3A5674355AA2920B33F /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93C36AF154143627F7F54250 /* ProfileView.swift */; };
+		C24E7E1DD740F78CFB7D0A03 /* Template.swift in Sources */ = {isa = PBXBuildFile; fileRef = C368A5D2A3D8BB33EBB5EC4D /* Template.swift */; };
 		CD7441CFADE90AF9D9355DC6 /* FaceCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A753B8B657A9688A427BDBA /* FaceCheckView.swift */; };
 		D1DAAFAD941393633CA85EEE /* FaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0802E8B52DAEC049B52B2016 /* FaceStore.swift */; };
 		F34DFB1A0362C9E65354A802 /* Cadence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31DF61E4377A9CCAB41A7503 /* Cadence.swift */; };
+		F7F86B56703917A18E2B39FD /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
-		E95984C2429031F651BE7C6F /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
-		C368A5D2A3D8BB33EBB5EC4D /* Template.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Template.swift; sourceTree = "<group>"; };
 		0802E8B52DAEC049B52B2016 /* FaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceStore.swift; sourceTree = "<group>"; };
 		1EAED25C33070E35BB6C1A8A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2545056FAA434BA9388A2B8F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -46,20 +55,45 @@
 		64372FF4F138422092C85FFC /* Backup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Backup.swift; sourceTree = "<group>"; };
 		64C2CCC50B126710837BD24E /* GeminiJudge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiJudge.swift; sourceTree = "<group>"; };
 		842A3A9C221E5E9F5B998925 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
-		8C20D9B067337E2F12EA056E /* Crypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Crypto.swift; sourceTree = "<group>"; };
 		93C36AF154143627F7F54250 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
-		94E945D9F12D3BECCA060F6E /* Axis.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Axis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		94E945D9F12D3BECCA060F6E /* Axis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Axis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A21000000000000000000001 /* Authentication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Authentication.swift; sourceTree = "<group>"; };
+		A21000000000000000000002 /* AccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStore.swift; sourceTree = "<group>"; };
+		A21000000000000000000003 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
+		AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		B0D100000000000000000002 /* BodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyView.swift; sourceTree = "<group>"; };
+		C1B100000000000000000001 /* BodyModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyModels.swift; sourceTree = "<group>"; };
+		C1B100000000000000000002 /* BodyScanStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyScanStore.swift; sourceTree = "<group>"; };
+		C1B100000000000000000003 /* BodyCaptureCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCaptureCamera.swift; sourceTree = "<group>"; };
+		C1B100000000000000000004 /* BodyCaptureQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCaptureQuality.swift; sourceTree = "<group>"; };
+		B0F200000000000000000001 /* BricolageGrotesque-ExtraBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-ExtraBold.ttf"; sourceTree = "<group>"; };
+		B0F200000000000000000002 /* InstrumentSans-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-Regular.ttf"; sourceTree = "<group>"; };
+		B0F200000000000000000003 /* InstrumentSans-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-Medium.ttf"; sourceTree = "<group>"; };
+		B0F200000000000000000004 /* InstrumentSans-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-SemiBold.ttf"; sourceTree = "<group>"; };
+		B0F200000000000000000005 /* InstrumentSans-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-Bold.ttf"; sourceTree = "<group>"; };
 		B49A6AAAD22D40BB990264E0 /* FaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceModels.swift; sourceTree = "<group>"; };
 		B72488EECD05DB75A57C495A /* Axis.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Axis.entitlements; sourceTree = "<group>"; };
 		BD06C395E967319F6708FF86 /* AxisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AxisApp.swift; sourceTree = "<group>"; };
+		C368A5D2A3D8BB33EBB5EC4D /* Template.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Template.swift; sourceTree = "<group>"; };
 		CA85D71DDDE67D8097C45108 /* Json.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Json.swift; sourceTree = "<group>"; };
 		D2E5824843C295E3BB53B7F1 /* CameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraView.swift; sourceTree = "<group>"; };
-		D45A1C0DDCAFD714DDFC3D89 /* Vault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Vault.swift; sourceTree = "<group>"; };
+		E95984C2429031F651BE7C6F /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		F047A717EFFC89D1877C27D2 /* VisualJudge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualJudge.swift; sourceTree = "<group>"; };
-		F07234011588D947C88DB2E1 /* LockedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockedView.swift; sourceTree = "<group>"; };
 		FC927157B460BF3AC12B76C7 /* Trend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trend.swift; sourceTree = "<group>"; };
-		FDCF5FA639854DD0A1C55D95 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A40000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A14000000000000000000001 /* FirebaseAuth in Frameworks */,
+				A14000000000000000000002 /* FirebaseCore in Frameworks */,
+				A14000000000000000000003 /* GoogleSignIn in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		01C49570565C275679955742 /* Products */ = {
@@ -93,17 +127,36 @@
 			path = Face;
 			sourceTree = "<group>";
 		};
+		A30000000000000000000001 /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				A21000000000000000000001 /* Authentication.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		C2B100000000000000000001 /* Body */ = {
+			isa = PBXGroup;
+			children = (
+				C1B100000000000000000003 /* BodyCaptureCamera.swift */,
+				C1B100000000000000000004 /* BodyCaptureQuality.swift */,
+				C1B100000000000000000001 /* BodyModels.swift */,
+				C1B100000000000000000002 /* BodyScanStore.swift */,
+			);
+			path = Body;
+			sourceTree = "<group>";
+		};
 		9F4EBAE38CBC69F756033940 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				B0D100000000000000000002 /* BodyView.swift */,
 				AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */,
 				E95984C2429031F651BE7C6F /* Theme.swift */,
 				D2E5824843C295E3BB53B7F1 /* CameraView.swift */,
 				2A753B8B657A9688A427BDBA /* FaceCheckView.swift */,
-				F07234011588D947C88DB2E1 /* LockedView.swift */,
 				93C36AF154143627F7F54250 /* ProfileView.swift */,
-				FDCF5FA639854DD0A1C55D95 /* SetupView.swift */,
 				842A3A9C221E5E9F5B998925 /* TodayView.swift */,
+				A21000000000000000000003 /* WelcomeView.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -116,11 +169,24 @@
 			);
 			sourceTree = "<group>";
 		};
+		B0F300000000000000000001 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				B0F200000000000000000001 /* BricolageGrotesque-ExtraBold.ttf */,
+				B0F200000000000000000002 /* InstrumentSans-Regular.ttf */,
+				B0F200000000000000000003 /* InstrumentSans-Medium.ttf */,
+				B0F200000000000000000004 /* InstrumentSans-SemiBold.ttf */,
+				B0F200000000000000000005 /* InstrumentSans-Bold.ttf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
 		D766363BA87B9E5300652B36 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 				1EAED25C33070E35BB6C1A8A /* Assets.xcassets */,
 				B72488EECD05DB75A57C495A /* Axis.entitlements */,
+				B0F300000000000000000001 /* Fonts */,
 				2545056FAA434BA9388A2B8F /* Info.plist */,
 			);
 			path = Resources;
@@ -130,6 +196,8 @@
 			isa = PBXGroup;
 			children = (
 				5624C8796DBCDD149DB72835 /* App */,
+				A30000000000000000000001 /* Auth */,
+				C2B100000000000000000001 /* Body */,
 				7BBA00C3CC72FB899A7F6EBF /* Face */,
 				EC4F7727E9AEE7922469528B /* Judge */,
 				D766363BA87B9E5300652B36 /* Resources */,
@@ -142,9 +210,8 @@
 		DF6D40A70B0EEC17C16846FF /* Vault */ = {
 			isa = PBXGroup;
 			children = (
-				8C20D9B067337E2F12EA056E /* Crypto.swift */,
+				A21000000000000000000002 /* AccountStore.swift */,
 				CA85D71DDDE67D8097C45108 /* Json.swift */,
-				D45A1C0DDCAFD714DDFC3D89 /* Vault.swift */,
 			);
 			path = Vault;
 			sourceTree = "<group>";
@@ -166,6 +233,7 @@
 			buildConfigurationList = 1A2111C4951EB61CFDEC66AF /* Build configuration list for PBXNativeTarget "Axis" */;
 			buildPhases = (
 				4E4B20AA22895B79A44D4C2C /* Sources */,
+				A40000000000000000000001 /* Frameworks */,
 				1FF324A0DD18E72B29AE0701 /* Resources */,
 			);
 			buildRules = (
@@ -174,6 +242,9 @@
 			);
 			name = Axis;
 			packageProductDependencies = (
+				A60000000000000000000001 /* FirebaseAuth */,
+				A60000000000000000000002 /* FirebaseCore */,
+				A60000000000000000000003 /* GoogleSignIn */,
 			);
 			productName = Axis;
 			productReference = 94E945D9F12D3BECCA060F6E /* Axis.app */;
@@ -189,7 +260,6 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					CD099F3D04F37FA19CDC6965 = {
-						DevelopmentTeam = 2VGDACDWFW;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -205,6 +275,10 @@
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 01C49570565C275679955742 /* Products */;
+			packageReferences = (
+				A50000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				A50000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+			);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -219,6 +293,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				A0004E5A292F071232F6E84F /* Assets.xcassets in Resources */,
+				B0F100000000000000000001 /* BricolageGrotesque-ExtraBold.ttf in Resources */,
+				B0F100000000000000000002 /* InstrumentSans-Regular.ttf in Resources */,
+				B0F100000000000000000003 /* InstrumentSans-Medium.ttf in Resources */,
+				B0F100000000000000000004 /* InstrumentSans-SemiBold.ttf in Resources */,
+				B0F100000000000000000005 /* InstrumentSans-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -229,6 +308,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A11000000000000000000002 /* AccountStore.swift in Sources */,
+				A11000000000000000000001 /* Authentication.swift in Sources */,
+				C0B100000000000000000003 /* BodyCaptureCamera.swift in Sources */,
+				C0B100000000000000000004 /* BodyCaptureQuality.swift in Sources */,
+				C0B100000000000000000001 /* BodyModels.swift in Sources */,
+				C0B100000000000000000002 /* BodyScanStore.swift in Sources */,
+				B0D100000000000000000001 /* BodyView.swift in Sources */,
 				F7F86B56703917A18E2B39FD /* Components.swift in Sources */,
 				A74D0AEC5B22145C18B557DE /* Theme.swift in Sources */,
 				C24E7E1DD740F78CFB7D0A03 /* Template.swift in Sources */,
@@ -238,23 +324,57 @@
 				F34DFB1A0362C9E65354A802 /* Cadence.swift in Sources */,
 				089848119211D7F93D4F4A17 /* CameraView.swift in Sources */,
 				B1F2E694646294AC1512733C /* Comparability.swift in Sources */,
-				7217C14694A4497E62E6717F /* Crypto.swift in Sources */,
 				CD7441CFADE90AF9D9355DC6 /* FaceCheckView.swift in Sources */,
 				63DB4EB2BE4A1BC5629DDDBA /* FaceModels.swift in Sources */,
 				D1DAAFAD941393633CA85EEE /* FaceStore.swift in Sources */,
 				59D3981C618259C952DCB75C /* GeminiJudge.swift in Sources */,
 				306B0447F6CF363EB1CF14A9 /* Json.swift in Sources */,
-				2C026DC027E04EA5DF95BC28 /* LockedView.swift in Sources */,
 				BFAAC3A5674355AA2920B33F /* ProfileView.swift in Sources */,
-				601C2C68D1465E86726651B9 /* SetupView.swift in Sources */,
 				A7A9E87C230E30D68FB793D2 /* TodayView.swift in Sources */,
 				5385CB982CB5F06D53E56AEA /* Trend.swift in Sources */,
-				969F31B4F293EA4EB99FF861 /* Vault.swift in Sources */,
+				A11000000000000000000003 /* WelcomeView.swift in Sources */,
 				5B9BD86933C64BCD36802EA1 /* VisualJudge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A50000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 11.0.0;
+			};
+		};
+		A50000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 8.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A60000000000000000000001 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A50000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		A60000000000000000000002 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A50000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		A60000000000000000000003 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A50000000000000000000002 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		38258A5B35F3ED77F6B04CCC /* Release */ = {
@@ -293,7 +413,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 2VGDACDWFW;
+				DEVELOPMENT_TEAM = 3WMTQSVG4N;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -313,7 +433,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -324,13 +444,15 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Axis/Resources/Axis.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 3WMTQSVG4N;
+				GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.REPLACE_WITH_REVERSED_CLIENT_ID;
 				INFOPLIST_FILE = Axis/Resources/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.festyve.Axis;
+				PRODUCT_BUNDLE_IDENTIFIER = com.festyve.AxisFitness;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -372,7 +494,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 2VGDACDWFW;
+				DEVELOPMENT_TEAM = 3WMTQSVG4N;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -399,7 +521,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -410,13 +532,15 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Axis/Resources/Axis.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 3WMTQSVG4N;
+				GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.REPLACE_WITH_REVERSED_CLIENT_ID;
 				INFOPLIST_FILE = Axis/Resources/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.festyve.Axis;
+				PRODUCT_BUNDLE_IDENTIFIER = com.festyve.AxisFitness;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

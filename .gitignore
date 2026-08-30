@@ -38,5 +38,8 @@ pnpm-debug.log*
 *.keystore
 secrets.json
 
+# environment-specific mobile client configuration
+ios/Axis/Resources/GoogleService-Info.plist
+
 # Local secrets
 .env.local

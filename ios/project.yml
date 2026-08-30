@@ -2,17 +2,25 @@ name: Axis
 options:
   bundleIdPrefix: com.festyve
   deploymentTarget:
-    iOS: "17.0"
+    iOS: '17.0'
   createIntermediateGroups: true
 
 settings:
   base:
-    DEVELOPMENT_TEAM: 2VGDACDWFW
+    DEVELOPMENT_TEAM: 3WMTQSVG4N
     CODE_SIGN_STYLE: Automatic
-    SWIFT_VERSION: "5.0"
-    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_VERSION: '5.0'
+    IPHONEOS_DEPLOYMENT_TARGET: '17.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
     ENABLE_PREVIEWS: YES
+
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    from: 11.0.0
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS.git
+    from: 8.0.0
 
 targets:
   Axis:
@@ -20,29 +28,48 @@ targets:
     platform: iOS
     sources:
       - path: Axis
+    dependencies:
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseCore
+      - package: GoogleSignIn
+        product: GoogleSignIn
     info:
       path: Axis/Resources/Info.plist
       properties:
         CFBundleDisplayName: Axis
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - $(GOOGLE_REVERSED_CLIENT_ID)
+        UIAppFonts:
+          - BricolageGrotesque-ExtraBold.ttf
+          - InstrumentSans-Regular.ttf
+          - InstrumentSans-Medium.ttf
+          - InstrumentSans-SemiBold.ttf
+          - InstrumentSans-Bold.ttf
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: >-
-          Axis compares a check-in photo against your baseline to tell whether
-          what you're tracking is improving. The photo is judged live and is
-          not stored anywhere but this device.
+          Axis uses the camera for progress photos, body scans, and Face
+          check-ins. Captures stay in your protected account on this device
+          unless you choose to export them.
         NSPhotoLibraryUsageDescription: >-
           Pick an existing photo to use as a baseline or check-in, instead of
           taking a new one.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.festyve.Axis
+        PRODUCT_BUNDLE_IDENTIFIER: com.festyve.AxisFitness
+        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.REPLACE_WITH_REVERSED_CLIENT_ID
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     entitlements:
       path: Axis/Resources/Axis.entitlements
       properties:
-        # Files are unreadable while the device is locked, not merely until
-        # first unlock. Defence in depth behind the passphrase-sealed vault.
+        # Account records are unreadable while the device is locked.
         com.apple.developer.default-data-protection: NSFileProtectionComplete
+        com.apple.developer.applesignin:
+          - Default
