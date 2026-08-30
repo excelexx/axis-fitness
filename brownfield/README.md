@@ -1,7 +1,9 @@
 # Brownfield workspace
 
 Research artefact for the **universal longitudinal human measurement system**.
-Not application code. Nothing in here ships; `src/` is the product.
+Not application code. Nothing in here ships; `ios/` is the product.
+(The `src/` web app this originally pointed at was archived at the `web-final`
+tag.)
 
 The question this workspace answers: **how much of the eventual product can be
 assembled from technology that already exists**, and where is the true residual
@@ -34,6 +36,12 @@ that we have to invent.
 
 ## Rules that make this workspace worth having
 
+- **Agents are the audience.** These documents exist so a later agent does not
+  repeat a search, re-walk a dead branch, or restate a claim more confidently
+  than its evidence supports. Write for that reader: exact paths, exact
+  versions, explicit tags, and an explicit statement when something was *not*
+  checked. A hedge a human reads as modesty, an agent propagates as fact — so
+  say `NOT MEASURED`, not "limited data available".
 - **Provenance or it did not happen.** Every load-bearing claim carries a URL and
   an accessed date, and is tagged `[vendor]` / `[paper]` / `[independent]` /
   `[anecdotal]` / `[inference]`. These are never blurred together.

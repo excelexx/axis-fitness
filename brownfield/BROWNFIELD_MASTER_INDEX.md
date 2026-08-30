@@ -123,6 +123,7 @@ These survived the red team intact.
 | Area | Path | Note |
 | --- | --- | --- |
 | Capability dossiers | `capabilities/{capture,body,face,skin,hair,hands,feet,posture,segmentation,depth,registration,statistics,compiler}/` | Wave 1. Taxonomy-organised. |
+| Judge dossier | `capabilities/judge/JUDGE.md` | Added 2026-08-30, after the corpus run. Covers the multimodal-LLM change adjudicator that now ships in `ios/Axis/Judge/`. **Introduces an `[implementation]` provenance tag** for claims sourced from our own shipped code, and consults no external source — every external figure is written `NOT MEASURED` rather than imported from a model card. |
 | Orthogonal axes | `expansion/` | Wave 2. Anatomy, primitive algebra, question space, adjacent clinical, adjacent industry, sensors, mathematical formulations, package ecosystem, failure modes, personalisation, integrated systems. |
 | Expert critiques | `expansion/personas/` | Graphics, medical imaging, metrology, biomechanics, mobile ISP, privacy. Each required to search and cite, not opine. |
 | Gap-fills | `expansion/gapfill/`, `patents/` | Wave 3. Targeted at the areas the saturation audit rated Low. |

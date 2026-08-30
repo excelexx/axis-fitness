@@ -24,11 +24,24 @@ For each ADOPT/TRIAL candidate, a subsection answering as many of the mandate's
 
 - canonical URL, and repo commit SHA / package version / SDK version / OS version
 - accessed date (ISO)
-- accuracy claims, each tagged `[vendor]`, `[paper]`, `[independent]`, `[anecdotal]`, `[inference]`
+- accuracy claims, each tagged `[vendor]`, `[paper]`, `[independent]`,
+  `[anecdotal]`, `[inference]`, or `[implementation]`
+
+  `[implementation]` means: sourced from code that ships in this repository,
+  re-readable at the path given, and verifiable by running `make verify`. It is
+  the strongest tag available and the only one that does not need an external
+  URL — but it may only describe *what the code does*, never how well it works.
+  A behaviour is `[implementation]`; an accuracy figure never is.
 - **repeatability / test-retest / TEM / CV / smallest-detectable-change** if any
   exists anywhere in the literature — this is the number we actually care about.
   If none exists, write `REPEATABILITY: no published data found` explicitly.
-  Do not silently omit it, and never substitute an absolute-accuracy number.
+  If none exists *and nobody has measured it here either*, write
+  `REPEATABILITY: NOT MEASURED`. Do not silently omit it, and never substitute
+  an absolute-accuracy number.
+
+  Write the bare marker, not a softened phrase. A later agent reading "limited
+  data available" will carry it forward as weak evidence; reading `NOT MEASURED`
+  it carries forward nothing, which is correct.
 - model size, latency, hardware
 - known failure modes
 - capture friction: number of views, seconds of user effort, hardware needed
