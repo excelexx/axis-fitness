@@ -41,7 +41,12 @@ enum FaceJudgeRunner {
         currentJPEG: Data,
         target: FaceTarget,
         daysApart: Int?,
-        accountID: String
+        accountID: String,
+        // Optional with a default so the existing call site is unaffected.
+        // Provenance has been recorded on every check-in since it was added and
+        // read by nothing; passing it here is the opt-in.
+        referenceProvenance: CaptureProvenance? = nil,
+        currentProvenance: CaptureProvenance? = nil
     ) async -> FaceJudgeOutcome {
         let log = await JudgeDiagnostics.shared(for: accountID)
 
@@ -60,6 +65,18 @@ enum FaceJudgeRunner {
         // model named the lighting difference every time while still
         // misattributing it once. Checked here, before a call is spent.
         var advisory: String?
+
+        // A different phone is a different sensor and a different processing
+        // stack, and it is invisible in the frame -- the model's own confound
+        // list will never mention it. Provenance is the only signal that
+        // carries it.
+        let provenance = JudgeProvenanceGuard.assess(
+            reference: referenceProvenance, current: currentProvenance
+        )
+        if let note = provenance.message {
+            advisory = note
+        }
+
         if let assessment = JudgeExposureGuard.assess(
             baseline: baselineJPEG, current: currentJPEG
         ) {
@@ -67,7 +84,11 @@ enum FaceJudgeRunner {
                 await log.record(.init(judgeId: judge.id, outcome: .notComparable))
                 return .failed(assessment.message ?? "These photos are not comparable.")
             }
-            advisory = assessment.message
+            // Both can apply. Exposure is the measured failure mode, so it
+            // leads; the provenance note follows rather than being replaced.
+            if let exposureNote = assessment.message {
+                advisory = [advisory, exposureNote].compactMap { $0 }.joined(separator: " ")
+            }
         }
 
         let request = CompareRequest(
