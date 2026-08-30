@@ -33,530 +33,6 @@ private struct LocalHistoryFailure: View {
     }
 }
 
-/// The daily orientation surface.
-///
-/// Today deliberately leads with meaning rather than measurements: the next
-/// useful action, what the history supports saying, and why Axis is or is not
-/// confident yet. Counts sit underneath as evidence, never as the headline.
-struct TodayDashboardView: View {
-    var openBody: () -> Void
-
-    @EnvironmentObject private var model: AppModel
-    @State private var rows: [TrackerRow] = []
-    @State private var loaded = false
-    @State private var loadError: String?
-    @State private var showingCreate = false
-
-    private var dueRows: [TrackerRow] {
-        rows.filter { $0.cadenceInfo.state != .waiting }
-    }
-
-    private var completedToday: [TrackerRow] {
-        rows
-            .filter { row in
-                guard let latest = row.latest else { return false }
-                return Calendar.current.isDateInToday(latest.at)
-            }
-            .sorted { ($0.latest?.at ?? .distantPast) > ($1.latest?.at ?? .distantPast) }
-    }
-
-    private var focus: TrackerRow? {
-        dueRows.first ?? rows.max { left, right in
-            (left.latest?.at ?? left.target.createdAt) < (right.latest?.at ?? right.target.createdAt)
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Screen {
-                todayHeader
-
-                if !loaded {
-                    loadingState
-                } else if let loadError {
-                    LocalHistoryFailure(message: loadError) {
-                        Task { await reload() }
-                    }
-                } else if rows.isEmpty {
-                    firstRun
-                } else {
-                    dailyAgenda
-                    if let focus {
-                        progressStory(focus)
-                        evidence(for: focus)
-                        noticed(for: focus)
-                    }
-                }
-            }
-            .navigationBarHidden(true)
-            .sheet(isPresented: $showingCreate) {
-                CreateTrackerView { _ in reload() }
-            }
-            .task { await reload() }
-            .refreshable { await reload() }
-        }
-        .module(.body)
-    }
-
-    private var todayHeader: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(Self.headerDate.string(from: Date()).uppercased())
-                        .font(AxisFont.text(12, .bold))
-                        .tracking(0.72)
-                        .foregroundStyle(Tokens.textMuted)
-                    Text("Today")
-                        .font(AxisFont.display(30, .heavy))
-                        .tracking(-0.6)
-                        .foregroundStyle(Tokens.ink)
-                        .accessibilityAddTraits(.isHeader)
-                }
-
-                Spacer(minLength: 12)
-
-                if loaded && !rows.isEmpty {
-                    HStack(spacing: 6) {
-                        if dueRows.isEmpty {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .bold))
-                            Text("On track")
-                        } else {
-                            Text("\(dueRows.count)")
-                                .font(AxisFont.display(20, .heavy))
-                            Text("due")
-                        }
-                    }
-                    .font(AxisFont.text(11, .bold))
-                    .foregroundStyle(Module.body.accent.deep)
-                    .padding(.horizontal, 14)
-                    .frame(height: 42)
-                    .background(Module.body.accent.tint, in: Capsule())
-                    .accessibilityElement(children: .combine)
-                }
-            }
-
-            if loaded, let focus {
-                Text("Day \(journeyDay) · Focus: \(focus.target.label)")
-                    .font(AxisFont.text(13, .medium))
-                    .foregroundStyle(Tokens.textMuted2)
-                    .lineLimit(2)
-            }
-        }
-    }
-
-    private var loadingState: some View {
-        VStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous)
-                .fill(Tokens.surface)
-                .frame(height: 126)
-            RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous)
-                .fill(Tokens.surface)
-                .frame(height: 142)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Loading today's dashboard")
-    }
-
-    private var firstRun: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                showingCreate = true
-            } label: {
-                VStack(alignment: .leading, spacing: 11) {
-                    Overline("Start here", tint: .white)
-                    Text("Choose something\nworth noticing")
-                        .font(AxisFont.display(28, .heavy))
-                        .tracking(-0.6)
-                        .foregroundStyle(.white)
-                    Text("Your first photo becomes the reference. Axis will help you repeat the view and tell you when the evidence supports a direction.")
-                        .font(AxisFont.text(13.5, .medium))
-                        .lineSpacing(5)
-                        .foregroundStyle(.white)
-                    HStack {
-                        Text("Set my first focus")
-                            .font(AxisFont.display(16, .heavy))
-                        Spacer()
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 16, weight: .bold))
-                            .frame(width: 44, height: 44)
-                            .foregroundStyle(Module.body.accent.deep)
-                            .background(.white, in: Circle())
-                    }
-                    .foregroundStyle(.white)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18)
-                .background(
-                    Module.body.accent.deep,
-                    in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous)
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Set my first focus")
-
-            Button(action: openBody) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Interested in body tracking?")
-                            .font(AxisFont.text(14, .bold))
-                            .foregroundStyle(Tokens.ink)
-                        Text("Explore the guided Body module")
-                            .font(AxisFont.text(12.5, .medium))
-                            .foregroundStyle(Tokens.textMuted)
-                    }
-                    Spacer()
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Module.body.accent.deep)
-                }
-                .padding(.vertical, 15)
-                .padding(.horizontal, 17)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    @ViewBuilder
-    private var dailyAgenda: some View {
-        SectionLabel("Today's focus")
-
-        if let primary = dueRows.first {
-            NavigationLink {
-                FaceCheckView(targetId: primary.target.id, onChanged: reload)
-            } label: {
-                primaryAction(primary)
-            }
-            .buttonStyle(.plain)
-
-            ForEach(Array(dueRows.dropFirst())) { row in
-                NavigationLink {
-                    FaceCheckView(targetId: row.target.id, onChanged: reload)
-                } label: {
-                    secondaryAction(row)
-                }
-                .buttonStyle(.plain)
-            }
-        } else {
-            Card(style: .tint) {
-                HStack(spacing: 13) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(Module.body.accent.accent, in: Circle())
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("You're caught up")
-                            .font(AxisFont.display(18, .heavy))
-                        Text("Nothing needs another photo today.")
-                            .font(AxisFont.text(12.5, .medium))
-                            .opacity(0.78)
-                    }
-                }
-            }
-        }
-
-        ForEach(completedToday) { row in
-            NavigationLink {
-                FaceCheckView(targetId: row.target.id, onChanged: reload)
-            } label: {
-                completedAction(row)
-            }
-            .buttonStyle(.plain)
-        }
-
-    }
-
-    private func primaryAction(_ row: TrackerRow) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Overline(row.cadenceInfo.state == .noBaseline ? "Set your baseline" : "Check-in due", tint: .white)
-                Text(row.target.label)
-                    .font(AxisFont.display(24, .heavy))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                Text(row.cadenceInfo.state == .noBaseline
-                     ? "One photo · about 30 sec"
-                     : "Repeat the same view · about 30 sec")
-                    .font(AxisFont.text(13, .medium))
-                    .foregroundStyle(.white)
-            }
-            Spacer(minLength: 4)
-            Image(systemName: "arrow.right")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Module.face.accent.accent)
-                .frame(width: 44, height: 44)
-                .background(.white, in: Circle())
-        }
-        .padding(.vertical, 17)
-        .padding(.horizontal, 18)
-        .background(Module.face.accent.accent, in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.target.label), \(row.cadenceInfo.label)")
-        .accessibilityHint("Opens the check-in camera")
-    }
-
-    private func secondaryAction(_ row: TrackerRow) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.target.label)
-                    .font(AxisFont.display(18, .heavy))
-                    .foregroundStyle(Tokens.ink)
-                Text(row.cadenceInfo.label)
-                    .font(AxisFont.text(12.5, .medium))
-                    .foregroundStyle(Tokens.textMuted)
-            }
-            Spacer()
-            Image(systemName: "arrow.right")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(Module.face.accent.accent, in: Circle())
-        }
-        .padding(.vertical, 15)
-        .padding(.horizontal, 18)
-        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.target.label), \(row.cadenceInfo.label)")
-        .accessibilityHint("Opens the check-in camera")
-    }
-
-    private func completedAction(_ row: TrackerRow) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.target.label)
-                    .font(AxisFont.display(18, .heavy))
-                    .foregroundStyle(Tokens.ink)
-                if let latest = row.latest {
-                    Text("Checked in \(Self.clock.string(from: latest.at))")
-                        .font(AxisFont.text(12.5, .medium))
-                        .foregroundStyle(Tokens.textMuted)
-                }
-            }
-            Spacer()
-            Image(systemName: "checkmark")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(Module.face.accent.accent, in: Circle())
-        }
-        .padding(.vertical, 15)
-        .padding(.horizontal, 18)
-        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the check-in history")
-    }
-
-    private func progressStory(_ row: TrackerRow) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionLabel("Your progress")
-                .padding(.bottom, 10)
-
-            NavigationLink {
-                FaceCheckView(targetId: row.target.id, onChanged: reload)
-            } label: {
-                VStack(alignment: .leading, spacing: 9) {
-                    Overline(row.target.label, tint: Module.face.accent.light)
-                    Text(storyTitle(for: row))
-                        .font(AxisFont.display(25, .heavy))
-                        .tracking(-0.45)
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(storyDetail(for: row))
-                        .font(AxisFont.text(13.5, .medium))
-                        .lineSpacing(5)
-                        .foregroundStyle(Tokens.onInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 17)
-                .padding(.horizontal, 18)
-                .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(row.target.label). \(storyTitle(for: row)). \(storyDetail(for: row))")
-            .accessibilityHint("Opens the full history for \(row.target.label)")
-        }
-    }
-
-    private func evidence(for row: TrackerRow) -> some View {
-        let observedDays = observationDays(for: row)
-        let comparable = row.checkIns.filter { $0.verdict != nil }.count
-
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel("Evidence so far")
-            HStack(spacing: 10) {
-                evidenceTile(
-                    value: "\(row.checkIns.count)",
-                    label: row.checkIns.count == 1 ? "check-in" : "check-ins"
-                )
-                evidenceTile(
-                    value: comparable == 0 ? "—" : "\(comparable)",
-                    label: comparable == 1 ? "comparable read" : "comparable reads",
-                    tinted: true
-                )
-            }
-            if observedDays > 0 {
-                Text("Observed across \(observedDays) \(observedDays == 1 ? "day" : "days"). The story above is limited to what those check-ins support.")
-                    .font(AxisFont.text(12, .medium))
-                    .foregroundStyle(Tokens.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 4)
-            }
-        }
-    }
-
-    private func evidenceTile(value: String, label: String, tinted: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(value)
-                .font(AxisFont.display(31, .heavy))
-                .tracking(-0.7)
-                .foregroundStyle(tinted ? Module.face.accent.accent : Tokens.ink)
-            Text(label)
-                .font(AxisFont.text(12, .semibold))
-                .foregroundStyle(tinted ? Module.face.accent.deep.opacity(0.72) : Tokens.textMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 15)
-        .padding(.horizontal, 16)
-        .background(
-            tinted ? Module.face.accent.tint : Tokens.surface,
-            in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    private func noticed(for row: TrackerRow) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel("What Axis noticed")
-            Card(style: .tint, radius: Tokens.rCardSm) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: noticeIcon(for: row))
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Module.body.accent.deep)
-                        .frame(width: 32, height: 32)
-                        .background(.white.opacity(0.72), in: Circle())
-                    Text(noticeText(for: row))
-                        .font(AxisFont.text(13.5, .medium))
-                        .lineSpacing(4)
-                        .foregroundStyle(Module.body.accent.deep)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    private func storyTitle(for row: TrackerRow) -> String {
-        guard !row.checkIns.isEmpty else { return "Start with a reference" }
-        guard row.checkIns.count > 1 else { return "Your baseline is ready" }
-
-        switch summarise(row.checkIns).direction {
-        case .better: return "Moving in the right direction"
-        case .worse: return "Worth a closer look"
-        case .flat: return "Holding steady for now"
-        case .unknown: return "Building a reliable signal"
-        }
-    }
-
-    private func storyDetail(for row: TrackerRow) -> String {
-        if row.checkIns.isEmpty {
-            return "Your first photo establishes the view Axis will compare against. Nothing is estimated before that reference exists."
-        }
-        if row.checkIns.count == 1 {
-            return "One more comparable check-in is needed before Axis can describe a direction. Keep the distance and light similar."
-        }
-        return row.headlineText
-    }
-
-    private func noticeText(for row: TrackerRow) -> String {
-        if let latest = row.latest, latest.error != nil {
-            return "Your last photo was saved, but it could not be compared. The history is intact; the next comparable check-in can still continue the record."
-        }
-        if let metrics = row.latest?.metrics, metrics.blocked || metrics.warned {
-            return "Framing or light changed on the last check-in. Match your earlier distance next time so capture conditions do not masquerade as progress."
-        }
-        switch row.cadenceInfo.state {
-        case .noBaseline:
-            return "The first check-in is for orientation, not a score. Use a view you can comfortably repeat."
-        case .due:
-            return "A check-in is useful now. Use the same spot and light; repeatability matters more than making the photo look perfect."
-        case .waiting:
-            return "\(row.cadenceInfo.label). Checking again too soon is more likely to show capture noise than a meaningful change."
-        }
-    }
-
-    private func noticeIcon(for row: TrackerRow) -> String {
-        if row.latest?.error != nil { return "exclamationmark" }
-        if let metrics = row.latest?.metrics, metrics.blocked || metrics.warned {
-            return "camera.metering.center.weighted"
-        }
-        return row.cadenceInfo.state == .waiting ? "clock" : "viewfinder"
-    }
-
-    private var journeyDay: Int {
-        guard let start = rows.map(\.target.createdAt).min() else { return 1 }
-        let calendar = Calendar.current
-        let days = calendar.dateComponents(
-            [.day],
-            from: calendar.startOfDay(for: start),
-            to: calendar.startOfDay(for: Date())
-        ).day ?? 0
-        return max(1, days + 1)
-    }
-
-    private func observationDays(for row: TrackerRow) -> Int {
-        guard let first = row.checkIns.first, let last = row.checkIns.last else { return 0 }
-        return max(1, Calendar.current.dateComponents(
-            [.day],
-            from: Calendar.current.startOfDay(for: first.at),
-            to: Calendar.current.startOfDay(for: last.at)
-        ).day.map { $0 + 1 } ?? 1)
-    }
-
-    @MainActor
-    private func reload() async {
-        guard let vault = model.store else { return }
-        do {
-            let targets = try await FaceStore.listTargets(in: vault)
-            var built: [TrackerRow] = []
-            for target in targets {
-                let checkIns = try await FaceStore.listCheckIns(targetId: target.id, in: vault)
-                built.append(TrackerRow(
-                    target: target,
-                    checkIns: checkIns,
-                    headlineText: headline(for: checkIns, label: target.label),
-                    cadenceInfo: cadence(for: target, checkIns: checkIns, now: Date())
-                ))
-            }
-            rows = built.sorted { byUrgency($0.cadenceInfo, $1.cadenceInfo) }
-            loadError = nil
-            loaded = true
-        } catch {
-            loadError = "Today's record could not be loaded."
-            loaded = true
-        }
-    }
-
-    private func reload() {
-        Task { await reload() }
-    }
-
-    private static let headerDate: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEE d MMM")
-        return formatter
-    }()
-
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter
-    }()
-}
-
 /// Which slice of the trackers a list is showing.
 ///
 /// Today answers "what should I do now"; the module tab answers "what am I
@@ -576,8 +52,10 @@ struct TrackerListView: View {
     @State private var rows: [TrackerRow] = []
     @State private var loaded = false
     @State private var loadError: String?
-    @State private var showingCreate = false
-    @State private var createdTargetId: String?
+    @State private var showingCreateGoal = false
+    @State private var scanTargetId: String?
+    @State private var showingScanTargetPicker = false
+    @State private var showingNoGoalAlert = false
 
     private var visible: [TrackerRow] {
         scope == .all ? rows : rows.filter { $0.cadenceInfo.state != .waiting }
@@ -588,9 +66,7 @@ struct TrackerListView: View {
             Screen {
                 Overline("Axis", tint: scope.module.accent.deep)
                 ScreenTitle(scope.title)
-                PrimaryButton(title: "New face scan") { showingCreate = true }
-                    .disabled(!loaded || loadError != nil)
-                    .padding(.bottom, 2)
+                faceActions
 
                 if !loaded {
                     ProgressView("Opening Face history…")
@@ -627,19 +103,109 @@ struct TrackerListView: View {
                 }
             }
             .navigationBarHidden(true)
-            .sheet(isPresented: $showingCreate) {
-                CreateTrackerView { targetId in
-                    createdTargetId = targetId
+            .fullScreenCover(isPresented: $showingCreateGoal) {
+                CreateFaceGoalView { _ in
                     reload()
                 }
             }
-            .navigationDestination(item: $createdTargetId) { targetId in
+            .navigationDestination(item: $scanTargetId) { targetId in
                 FaceCheckView(targetId: targetId, onChanged: reload)
+            }
+            .confirmationDialog(
+                "Choose a goal to scan",
+                isPresented: $showingScanTargetPicker,
+                titleVisibility: .visible
+            ) {
+                ForEach(rows) { row in
+                    Button(row.target.label) {
+                        scanTargetId = row.target.id
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your new photo will be added to the goal you choose.")
+            }
+            .alert("Set a goal first", isPresented: $showingNoGoalAlert) {
+                Button("Set a goal") { showingCreateGoal = true }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("A scan needs a goal so Axis knows which progress history it belongs to.")
             }
             .task { await reload() }
             .refreshable { await reload() }
         }
         .module(scope.module)
+    }
+
+    private var faceActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 11) {
+                scanAction
+                goalAction
+            }
+
+            VStack(spacing: 10) {
+                scanAction
+                goalAction
+            }
+        }
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var scanAction: some View {
+        Button(action: startScan) {
+            HStack(spacing: 9) {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .heavy))
+                    .frame(width: 34, height: 34)
+                    .foregroundStyle(.white)
+                    .background(Module.face.accent.accent, in: Circle())
+                Text("New scan")
+                    .font(AxisFont.text(14, .bold))
+                    .foregroundStyle(Tokens.ink)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 11)
+            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!loaded || loadError != nil)
+        .accessibilityLabel("New Face scan")
+        .accessibilityHint("Choose the goal this scan should update")
+    }
+
+    private var goalAction: some View {
+        Button {
+            showingCreateGoal = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "scope")
+                    .font(.system(size: 15, weight: .bold))
+                Text("Set a goal")
+                    .font(AxisFont.text(14, .bold))
+            }
+            .foregroundStyle(Module.face.accent.deep)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 11)
+            .background(Module.face.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!loaded || loadError != nil)
+        .accessibilityHint("Creates something new to track without opening the camera")
+    }
+
+    private func startScan() {
+        switch rows.count {
+        case 0:
+            showingNoGoalAlert = true
+        case 1:
+            scanTargetId = rows[0].target.id
+        default:
+            showingScanTargetPicker = true
+        }
     }
 
     private func trackerCard(_ row: TrackerRow) -> some View {
@@ -671,9 +237,9 @@ struct TrackerListView: View {
         VStack(alignment: .leading, spacing: 12) {
             Card(style: .tint) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Name something you want to keep an eye on")
+                    Text("Set a goal, then add your first scan")
                         .font(AxisFont.display(20, .heavy))
-                    Text("\u{201c}my acne\u{201d}, \u{201c}under-eye puffiness\u{201d}. Your first photo becomes the reference, and every later one is compared against it.")
+                    Text("Choose something specific, such as acne or under-eye puffiness. Your first scan becomes the reference, and every later one is compared against it.")
                         .font(AxisFont.text(13.5, .medium))
                 }
             }
@@ -715,56 +281,198 @@ struct TrackerListView: View {
     }
 }
 
-struct CreateTrackerView: View {
+struct CreateFaceGoalView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
+    @State private var category: FaceTrackingCategory = .acne
     @State private var cadenceChoice: CadenceChoice = .everyThreeDays
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @FocusState private var labelIsFocused: Bool
     var onCreated: (String) -> Void
 
     var body: some View {
         NavigationStack {
-            Screen {
-                ScreenTitle("Track something new")
+            ZStack {
+                Tokens.bg.ignoresSafeArea()
 
-                FieldCard(label: "What do you want to watch?") {
-                    TextField("my acne", text: $label)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                Screen {
+                    HStack {
+                        GlassIconButton(
+                            systemName: "chevron.left",
+                            accessibilityLabel: "Close new goal"
+                        ) {
+                            dismiss()
+                        }
+                        .disabled(isSaving)
+
+                        Spacer()
+                    }
+
+                    Overline("Face goal", tint: Module.face.accent.deep)
+                    ScreenTitle("Track something new")
+
+                    categoryPicker
+                    goalField
+
+                    SectionLabel("How often")
+                    GlassSegmented(
+                        options: CadenceChoice.allCases,
+                        label: { $0.rawValue },
+                        selection: $cadenceChoice,
+                        accessibilityLabel: "Check-in cadence"
+                    )
+                    Text(cadenceChoice == .daily
+                         ? "Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}."
+                         : "You can change your mind later.")
+                        .font(AxisFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textMuted)
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(AxisFont.text(12.5, .medium))
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Could not create goal. \(errorMessage)")
+                    }
+
+                    PrimaryButton(title: "Save goal", busy: isSaving, action: create)
+                        .disabled(isSaving || trimmedLabel.isEmpty)
+                        .padding(.top, 4)
                 }
-
-                SectionLabel("How often")
-                Segmented(
-                    options: CadenceChoice.allCases,
-                    label: { $0.rawValue },
-                    selection: $cadenceChoice,
-                    accessibilityLabel: "Check-in cadence"
-                )
-                Text(cadenceChoice == .daily
-                     ? "Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}."
-                     : "You can change your mind later.")
-                    .font(AxisFont.text(12, .medium))
-                    .foregroundStyle(Tokens.textMuted)
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(AxisFont.text(12.5, .medium))
-                        .foregroundStyle(.red)
-                        .accessibilityLabel("Could not create tracker. \(errorMessage)")
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") {
+                            finishLabelEditing()
+                        }
+                        .font(AxisFont.text(14, .bold))
+                    }
                 }
-
-                PrimaryButton(title: "Start tracking", busy: isSaving, action: create)
-                    .disabled(isSaving || label.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .padding(.top, 4)
-
-                TextButton(title: "Cancel") { dismiss() }
-                    .disabled(isSaving)
             }
             .navigationBarHidden(true)
         }
+        .presentationBackground(Tokens.bg)
+        .interactiveDismissDisabled(isSaving)
         .module(.face)
+    }
+
+    private var categoryPicker: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("What type of change?")
+                .font(AxisFont.text(12, .bold))
+                .tracking(0.35)
+                .foregroundStyle(Tokens.textMuted)
+
+            Menu {
+                ForEach(FaceTrackingCategory.allCases) { option in
+                    Button {
+                        category = option
+                    } label: {
+                        if option == category {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(option.displayName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(category.displayName)
+                        .font(AxisFont.text(15, .bold))
+                        .foregroundStyle(Tokens.ink)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Module.face.accent.deep)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Type of Face goal")
+            .accessibilityValue(category.displayName)
+        }
+    }
+
+    private var goalField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("What do you want to watch?")
+                .font(AxisFont.text(12, .bold))
+                .tracking(0.35)
+                .foregroundStyle(Tokens.textMuted)
+
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField(
+                    "",
+                    text: $label,
+                    prompt: Text(examplePrompt).foregroundStyle(Tokens.textFaint),
+                    axis: .vertical
+                )
+                .font(AxisFont.text(16, .medium))
+                .foregroundStyle(Tokens.ink)
+                .textInputAutocapitalization(.sentences)
+                .lineLimit(2...4)
+                .submitLabel(.done)
+                .focused($labelIsFocused)
+                .onSubmit { finishLabelEditing() }
+                .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
+
+                if !trimmedLabel.isEmpty {
+                    Button {
+                        finishLabelEditing()
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(
+                                Module.face.accent.accent,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Finish editing goal")
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            labelIsFocused = true
+        }
+        .animation(.easeOut(duration: 0.18), value: trimmedLabel.isEmpty)
+    }
+
+    /// The whole card has a tap gesture to focus the field. Repeating the
+    /// dismissal on the next main-loop turn ensures a tap on the trailing
+    /// checkmark wins even if the parent card also receives that same tap.
+    private func finishLabelEditing() {
+        labelIsFocused = false
+        DispatchQueue.main.async {
+            labelIsFocused = false
+        }
+    }
+
+    private var trimmedLabel: String {
+        label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var examplePrompt: String {
+        switch category {
+        case .acne: return "Example: acne around my jawline"
+        case .inflammation: return "Example: puffiness after waking up"
+        case .redness: return "Example: redness around my cheeks"
+        case .texture: return "Example: skin texture on my forehead"
+        case .underEye: return "Example: under-eye puffiness"
+        case .custom: return "Example: a change I want to notice"
+        }
     }
 
     private func create() {
@@ -773,7 +481,12 @@ struct CreateTrackerView: View {
             errorMessage = "This account's local record is unavailable."
             return
         }
-        let target = FaceStore.createTarget(label: label, goal: .decrease, cadenceDays: daysForChoice(cadenceChoice))
+        let target = FaceStore.createTarget(
+            label: trimmedLabel,
+            goal: .decrease,
+            cadenceDays: daysForChoice(cadenceChoice),
+            category: category
+        )
         isSaving = true
         errorMessage = nil
         Task { @MainActor in

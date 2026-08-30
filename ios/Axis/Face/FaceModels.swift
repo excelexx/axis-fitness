@@ -5,6 +5,32 @@ enum TargetGoal: String, Codable {
     case increase, decrease, unspecified
 }
 
+/// A broad, user-selected kind of Face focus.
+///
+/// The stored raw values are deliberately stable and separate from the
+/// user-facing labels so copy can evolve without changing persisted data.
+enum FaceTrackingCategory: String, Codable, CaseIterable, Identifiable {
+    case acne
+    case inflammation
+    case redness
+    case texture
+    case underEye
+    case custom
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .acne: return "Acne"
+        case .inflammation: return "Inflammation"
+        case .redness: return "Redness"
+        case .texture: return "Texture"
+        case .underEye: return "Under-eye"
+        case .custom: return "Custom"
+        }
+    }
+}
+
 /// Where a photograph came from.
 ///
 /// This is not bookkeeping. A camera capture and a library import travel
@@ -94,6 +120,9 @@ struct FaceTarget: Codable, Identifiable, Equatable {
     var goal: TargetGoal
     var createdAt: Date
     var cadenceDays: Int?
+/// Optional so targets saved by older builds continue to decode and can
+/// be categorized the next time the user edits them.
+    var category: FaceTrackingCategory? = nil
 }
 
 struct FaceCheckIn: Codable, Identifiable, Equatable {

@@ -71,6 +71,25 @@ enum AxisUnitSystem: String, Codable, CaseIterable, Identifiable {
     var detail: String { self == .metric ? "Kilograms and centimetres" : "Pounds, feet, and inches" }
 }
 
+private enum AxisHeightDisplay {
+    static func summary(centimeters: Double?, units: AxisUnitSystem) -> String {
+        guard let centimeters else { return "Height not set" }
+        switch units {
+        case .metric:
+            return "\(centimeters.formatted(.number.precision(.fractionLength(0...1)))) cm"
+        case .imperial:
+            let totalInches = max(0, Int((centimeters / 2.54).rounded()))
+            return "\(totalInches / 12) ft \(totalInches % 12) in"
+        }
+    }
+
+    static func imperialParts(centimeters: Double?) -> (feet: String, inches: String) {
+        guard let centimeters else { return ("", "") }
+        let totalInches = max(0, Int((centimeters / 2.54).rounded()))
+        return (String(totalInches / 12), String(totalInches % 12))
+    }
+}
+
 struct AxisRoutine: Codable, Equatable {
     /// Body does not yet expose a durable scan model, so this is an explicit
     /// preference boundary rather than a dependency on Body-owned code.
@@ -89,17 +108,20 @@ struct AxisRoutine: Codable, Equatable {
 }
 
 struct AxisProfile: Codable, Equatable {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     var version: Int = currentVersion
     var displayName: String = ""
     var primaryFocus: AxisFocusID?
     var secondaryFocuses: [AxisFocusID] = []
     var unitSystem: AxisUnitSystem = .metric
+    /// Canonical account-level height. Display units are a You preference;
+    /// Body snapshots this value when a new capture begins.
+    var heightCentimeters: Double?
     var routine = AxisRoutine()
 
     private enum CodingKeys: String, CodingKey {
-        case version, displayName, primaryFocus, secondaryFocuses, unitSystem, routine
+        case version, displayName, primaryFocus, secondaryFocuses, unitSystem, heightCentimeters, routine
     }
 
     init(
@@ -108,6 +130,7 @@ struct AxisProfile: Codable, Equatable {
         primaryFocus: AxisFocusID? = nil,
         secondaryFocuses: [AxisFocusID] = [],
         unitSystem: AxisUnitSystem = .metric,
+        heightCentimeters: Double? = nil,
         routine: AxisRoutine = AxisRoutine()
     ) {
         self.version = version
@@ -115,6 +138,7 @@ struct AxisProfile: Codable, Equatable {
         self.primaryFocus = primaryFocus
         self.secondaryFocuses = secondaryFocuses
         self.unitSystem = unitSystem
+        self.heightCentimeters = heightCentimeters
         self.routine = routine
     }
 
@@ -134,6 +158,7 @@ struct AxisProfile: Codable, Equatable {
 
         let unitsRaw = try? values.decodeIfPresent(String.self, forKey: .unitSystem)
         unitSystem = unitsRaw.flatMap(AxisUnitSystem.init(rawValue:)) ?? .metric
+        heightCentimeters = try? values.decodeIfPresent(Double.self, forKey: .heightCentimeters)
         routine = (try? values.decodeIfPresent(AxisRoutine.self, forKey: .routine)) ?? AxisRoutine()
     }
 
@@ -144,6 +169,7 @@ struct AxisProfile: Codable, Equatable {
         try values.encodeIfPresent(primaryFocus?.rawValue, forKey: .primaryFocus)
         try values.encode(secondaryFocuses.map(\.rawValue), forKey: .secondaryFocuses)
         try values.encode(unitSystem.rawValue, forKey: .unitSystem)
+        try values.encodeIfPresent(heightCentimeters, forKey: .heightCentimeters)
         try values.encode(routine, forKey: .routine)
     }
 
@@ -153,6 +179,10 @@ struct AxisProfile: Codable, Equatable {
         copy.displayName = String(
             displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)
         )
+        if let height = copy.heightCentimeters,
+           (!height.isFinite || !(80 ... 250).contains(height)) {
+            copy.heightCentimeters = nil
+        }
 
         if copy.primaryFocus == nil, let promoted = copy.secondaryFocuses.first {
             copy.primaryFocus = promoted
@@ -432,7 +462,7 @@ struct ProfileView: View {
                 YouRowButton(
                     symbol: "ruler",
                     title: "Units and measurements",
-                    value: profile.unitSystem.title,
+                    value: "\(profile.unitSystem.title) · \(AxisHeightDisplay.summary(centimeters: profile.heightCentimeters, units: profile.unitSystem))",
                     action: { path.append(.units) }
                 )
                 YouDivider()
@@ -509,7 +539,7 @@ struct ProfileView: View {
         do {
             profile = try await AxisProfileStore.load(from: vault)
             faceTargets = try await FaceStore.listTargets(in: vault)
-            modelKeyConfigured = !(try await FaceStore.apiKey(in: vault)).isEmpty
+            modelKeyConfigured = judgeIsConfigured
             diskUsage = await vault.diskUsage()
             loadError = nil
         } catch {
@@ -521,9 +551,17 @@ struct ProfileView: View {
     @MainActor
     private func refreshMetadata() async {
         guard let vault = model.store else { return }
-        modelKeyConfigured = !((try? await FaceStore.apiKey(in: vault)) ?? "").isEmpty
+        modelKeyConfigured = judgeIsConfigured
         faceTargets = (try? await FaceStore.listTargets(in: vault)) ?? faceTargets
         diskUsage = await vault.diskUsage()
+    }
+
+    private var judgeIsConfigured: Bool {
+        guard let accountID = model.currentUser?.id else { return false }
+        if case .success = JudgeFactory.make(accountID: accountID) {
+            return true
+        }
+        return false
     }
 
     @MainActor
@@ -935,12 +973,23 @@ struct ManageRoutineView: View {
 struct UnitsSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: AxisProfile
+    @State private var centimetersText: String
+    @State private var feetText: String
+    @State private var inchesText: String
     @State private var saving = false
     @State private var errorText: String?
+    @FocusState private var focusedHeightField: HeightField?
     let onSave: (AxisProfile) async -> Bool
 
     init(profile: AxisProfile, onSave: @escaping (AxisProfile) async -> Bool) {
-        _draft = State(initialValue: profile)
+        let normalized = profile.normalized()
+        let imperial = AxisHeightDisplay.imperialParts(centimeters: normalized.heightCentimeters)
+        _draft = State(initialValue: normalized)
+        _centimetersText = State(initialValue: normalized.heightCentimeters?.formatted(
+            .number.precision(.fractionLength(0...1))
+        ) ?? "")
+        _feetText = State(initialValue: imperial.feet)
+        _inchesText = State(initialValue: imperial.inches)
         self.onSave = onSave
     }
 
@@ -949,14 +998,14 @@ struct UnitsSettingsView: View {
             Text("Measurements that feel familiar")
                 .font(YouFont.display(28, relativeTo: .title))
                 .foregroundStyle(Tokens.ink)
-            Text("Save the units you prefer. Existing Body measurements stay in their original units for now.")
+            Text("Save your preferred units and optional height once. New Body captures will use the height stored here.")
                 .font(YouFont.body())
                 .foregroundStyle(Tokens.textMuted2)
 
             YouGroup {
                 ForEach(Array(AxisUnitSystem.allCases.enumerated()), id: \.element.id) { index, units in
                     Button {
-                        draft.unitSystem = units
+                        selectUnitSystem(units)
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
@@ -983,7 +1032,21 @@ struct UnitsSettingsView: View {
                 }
             }
 
-            DarkButton(title: saving ? "Saving…" : "Save units") {
+            SectionLabel("Height")
+            FieldCard(
+                label: "Your height · optional",
+                footnote: "Stored in this account’s protected profile. Each new Body capture keeps its own snapshot."
+            ) {
+                heightEditor
+            }
+
+            if hasHeightInput {
+                TextButton(title: "Clear height") {
+                    clearHeight()
+                }
+            }
+
+            DarkButton(title: saving ? "Saving…" : "Save measurements") {
                 Task { await save() }
             }
             .disabled(saving)
@@ -992,16 +1055,147 @@ struct UnitsSettingsView: View {
                 Text(errorText).font(YouFont.caption()).foregroundStyle(.red)
             }
         }
-        .youNavigationTitle("Units")
+        .youNavigationTitle("Measurements")
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focusedHeightField = nil }
+                    .font(YouFont.rowTitle())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var heightEditor: some View {
+        if draft.unitSystem == .metric {
+            HStack(spacing: 10) {
+                TextField("175", text: $centimetersText)
+                    .keyboardType(.decimalPad)
+                    .focused($focusedHeightField, equals: .centimeters)
+                    .accessibilityLabel("Height in centimeters")
+                Text("cm")
+                    .font(YouFont.body())
+                    .foregroundStyle(Tokens.textMuted2)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            HStack(spacing: 14) {
+                HStack(spacing: 7) {
+                    TextField("5", text: $feetText)
+                        .keyboardType(.numberPad)
+                        .focused($focusedHeightField, equals: .feet)
+                        .accessibilityLabel("Height in feet")
+                    Text("ft")
+                        .font(YouFont.body())
+                        .foregroundStyle(Tokens.textMuted2)
+                        .accessibilityHidden(true)
+                }
+                HStack(spacing: 7) {
+                    TextField("9", text: $inchesText)
+                        .keyboardType(.decimalPad)
+                        .focused($focusedHeightField, equals: .inches)
+                        .accessibilityLabel("Remaining height in inches")
+                    Text("in")
+                        .font(YouFont.body())
+                        .foregroundStyle(Tokens.textMuted2)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private var hasHeightInput: Bool {
+        !centimetersText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !feetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !inchesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private enum HeightField: Hashable {
+        case centimeters, feet, inches
+    }
+
+    private enum ParsedHeight {
+        case value(Double?)
+        case invalid
+    }
+
+    private func parsedHeight(for units: AxisUnitSystem) -> ParsedHeight {
+        switch units {
+        case .metric:
+            let value = centimetersText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { return .value(nil) }
+            let normalized = value.replacingOccurrences(of: ",", with: ".")
+            guard let centimeters = Double(normalized),
+                  centimeters.isFinite,
+                  (80 ... 250).contains(centimeters) else { return .invalid }
+            return .value(centimeters)
+        case .imperial:
+            let feet = feetText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let inches = inchesText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !feet.isEmpty || !inches.isEmpty else { return .value(nil) }
+            let feetValue = feet.isEmpty ? 0 : Int(feet)
+            let inchesValue = inches.isEmpty
+                ? 0
+                : Double(inches.replacingOccurrences(of: ",", with: "."))
+            guard let feetValue,
+                  let inchesValue,
+                  feetValue >= 0,
+                  inchesValue.isFinite,
+                  (0 ..< 12).contains(inchesValue) else { return .invalid }
+            let centimeters = (Double(feetValue) * 12 + inchesValue) * 2.54
+            guard (80 ... 250).contains(centimeters) else { return .invalid }
+            return .value(centimeters)
+        }
+    }
+
+    private func selectUnitSystem(_ units: AxisUnitSystem) {
+        guard units != draft.unitSystem else { return }
+        switch parsedHeight(for: draft.unitSystem) {
+        case let .value(height):
+            draft.heightCentimeters = height
+            draft.unitSystem = units
+            synchronizeHeightFields()
+            errorText = nil
+        case .invalid:
+            errorText = "Fix or clear your height before changing units."
+        }
+    }
+
+    private func synchronizeHeightFields() {
+        centimetersText = draft.heightCentimeters?.formatted(
+            .number.precision(.fractionLength(0...1))
+        ) ?? ""
+        let imperial = AxisHeightDisplay.imperialParts(centimeters: draft.heightCentimeters)
+        feetText = imperial.feet
+        inchesText = imperial.inches
+    }
+
+    private func clearHeight() {
+        draft.heightCentimeters = nil
+        centimetersText = ""
+        feetText = ""
+        inchesText = ""
+        errorText = nil
+        focusedHeightField = nil
     }
 
     @MainActor
     private func save() async {
+        switch parsedHeight(for: draft.unitSystem) {
+        case let .value(height):
+            draft.heightCentimeters = height
+        case .invalid:
+            errorText = draft.unitSystem == .metric
+                ? "Enter a height from 80 to 250 centimeters, or leave it blank."
+                : "Enter a height from about 2 ft 8 in to 8 ft 2 in, or leave it blank."
+            return
+        }
+
         saving = true
         if await onSave(draft) {
             dismiss()
         } else {
-            errorText = "Your units could not be saved. Try again."
+            errorText = "Your measurements could not be saved. Try again."
         }
         saving = false
     }
@@ -1115,7 +1309,7 @@ struct StoredDataView: View {
 
             SectionLabel("Where it goes")
             Card {
-                Text("Your record and saved photos live in this account’s protected storage on this device. During a model comparison, only the photos needed for that comparison are sent to Google’s Gemini service. Axis does not upload your local history to its own server.")
+                Text("Your record and saved photos live in this account’s protected storage on this device. During a model comparison, only the two photos needed for that comparison are sent directly to the provider you choose. Axis does not upload your local history to its own server.")
                     .font(YouFont.body())
                     .foregroundStyle(Tokens.textMuted2)
             }
@@ -1447,10 +1641,16 @@ private struct YouInlineMessage: View {
                     retryButton
                 }
             } else {
-                HStack(spacing: 10) {
-                    message
-                    Spacer()
-                    retryButton
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        message
+                        Spacer()
+                        retryButton
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        message
+                        retryButton
+                    }
                 }
             }
         }
@@ -1474,7 +1674,7 @@ private struct YouInlineMessage: View {
         Button(actionTitle, action: action)
             .font(YouFont.caption())
             .foregroundStyle(Tokens.ink)
-            .frame(minHeight: 44, alignment: .leading)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
     }
 }

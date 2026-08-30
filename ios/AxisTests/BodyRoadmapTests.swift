@@ -438,3 +438,45 @@ final class BodyRoadmapTests: XCTestCase {
         let bodyURL: URL
     }
 }
+
+final class AxisProfileHeightTests: XCTestCase {
+    func testLegacyProfileWithoutHeightDecodesSafely() throws {
+        let legacy = Data(#"""
+        {
+            "version": 1,
+            "displayName": "Alex",
+            "secondaryFocuses": [],
+            "unitSystem": "metric",
+            "routine": {"bodyCadenceDays": 14}
+        }
+        """#.utf8)
+
+        let decoded = try JSONDecoder().decode(AxisProfile.self, from: legacy)
+
+        XCTAssertNil(decoded.heightCentimeters)
+        XCTAssertEqual(decoded.normalized().version, AxisProfile.currentVersion)
+        XCTAssertEqual(decoded.displayName, "Alex")
+    }
+
+    func testConfiguredHeightRoundTripsInCanonicalCentimeters() throws {
+        let profile = AxisProfile(
+            displayName: "Alex",
+            unitSystem: .imperial,
+            heightCentimeters: 175.3
+        ).normalized()
+
+        let encoded = try JSONEncoder().encode(profile)
+        let decoded = try JSONDecoder().decode(AxisProfile.self, from: encoded).normalized()
+
+        XCTAssertEqual(decoded.version, 2)
+        XCTAssertEqual(decoded.unitSystem, .imperial)
+        XCTAssertEqual(try XCTUnwrap(decoded.heightCentimeters), 175.3, accuracy: 0.001)
+    }
+
+    func testInvalidProfileHeightNormalizesToUnset() {
+        XCTAssertNil(AxisProfile(heightCentimeters: 79.9).normalized().heightCentimeters)
+        XCTAssertNil(AxisProfile(heightCentimeters: 250.1).normalized().heightCentimeters)
+        XCTAssertNil(AxisProfile(heightCentimeters: .nan).normalized().heightCentimeters)
+        XCTAssertEqual(AxisProfile(heightCentimeters: 180).normalized().heightCentimeters, 180)
+    }
+}

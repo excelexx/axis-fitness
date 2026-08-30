@@ -251,7 +251,9 @@ struct BodyPhotoCameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
+        // Keep the complete sensor frame visible instead of cropping it when
+        // compact-phone safe areas change the viewfinder's aspect ratio.
+        view.previewLayer.videoGravity = .resizeAspect
         return view
     }
 

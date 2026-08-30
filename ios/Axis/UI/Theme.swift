@@ -4,8 +4,9 @@ import SwiftUI
 ///
 /// Two rules from the handoff carry the whole look and are easy to lose:
 /// **no borders and no shadows anywhere** — separation is by fill colour only —
-/// and **the two module accents are never mixed inside one screen**. Orange is
-/// Body, blue is Face, and a screen outside either module inherits Body.
+/// and **module screens do not mix their two accents**. Orange is Body and
+/// blue is Face. Today is the deliberate cross-module exception: it uses each
+/// accent only to identify the record its summary came from.
 ///
 /// The accent set is an environment value rather than a global, so one
 /// component tree serves both modules: a component reads `theme.accent` and the
@@ -18,8 +19,9 @@ enum Tokens {
     static let hairline = Color(hex: 0xECECF1)
 
     // Text
-    // These functional text colours all clear WCAG AA for normal text on the
-    // surfaces where they are used. Keep lighter greys for decoration only.
+    // Each functional text neutral reaches at least 4.5:1 on white. `textFaint`
+    // is deliberately near the crossover point so it also remains legible on
+    // the app's near-black camera surfaces.
     static let textMuted = Color(hex: 0x686870)
     static let textMuted2 = Color(hex: 0x54545C)
     static let textFaint = Color(hex: 0x75757D)
@@ -31,15 +33,14 @@ enum Tokens {
     static let cameraBg = Color(hex: 0x1C1C1E)
     static let cameraChip = Color(hex: 0x2A2A2E)
 
-    // Shape. Halved from the original scale in 2026-08; the handoff's radii
-    // read as softer than the type, and the display face is tight and heavy.
-    static let rHero: CGFloat = 14
-    static let rCard: CGFloat = 13
-    static let rCardSm: CGFloat = 11
-    static let rTile: CGFloat = 12
-    static let rRow: CGFloat = 9
+    // Shape
+    static let rHero: CGFloat = 28
+    static let rCard: CGFloat = 26
+    static let rCardSm: CGFloat = 22
+    static let rTile: CGFloat = 24
+    static let rRow: CGFloat = 18
     static let rPill: CGFloat = 99
-    static let rThumb: CGFloat = 4
+    static let rThumb: CGFloat = 8
 
     // Layout
     static let screenPad: CGFloat = 18
@@ -109,13 +110,10 @@ extension View {
 
 /// The two families the design uses, with an honest fallback.
 ///
-/// `public/fonts/` in the web app ships woff2, which iOS cannot load, so the
-/// TTFs are not bundled yet. Rather than hard-code the custom name and get a
-/// silent system substitution at the wrong weight, this checks whether the face
-/// is actually registered and falls back to the system font at the matching
-/// weight and a display-appropriate design. Dropping the TTFs into the bundle
-/// and adding `UIAppFonts` makes every call site pick them up with no code
-/// change.
+/// The bundled faces keep their intended point size at the default content-size
+/// category and scale against a matching semantic text style. If a face is ever
+/// missing from the bundle, the fallback stays semantic too, so accessibility
+/// text sizes are never silently disabled.
 enum AxisFont {
     static let displayFamily = "BricolageGrotesque-ExtraBold"
     static let textFamily = "InstrumentSans-Regular"
