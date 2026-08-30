@@ -86,6 +86,33 @@ targets:
         com.apple.developer.default-data-protection: NSFileProtectionComplete
         com.apple.developer.applesignin:
           - Default
+    # This logic used to live only in the generated project.pbxproj on the
+    # feature branch. Keep it in the XcodeGen source of truth now that main no
+    # longer tracks the generated project.
+    postBuildScripts:
+      - name: Bundle local configuration
+        basedOnDependencyAnalysis: false
+        script: |
+          CONFIG_PATH="${PROJECT_DIR}/Axis/Resources/GoogleService-Info.plist"
+          if [ -f "${CONFIG_PATH}" ]; then
+              /bin/cp "${CONFIG_PATH}" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
+          else
+              echo "warning: Firebase configuration not present; Google sign-in will be unavailable."
+          fi
+
+          APPLE_SIGN_IN_MARKER="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AxisAppleSignInEnabled"
+          ENTITLEMENTS_PATH="${CODE_SIGN_ENTITLEMENTS}"
+          case "${ENTITLEMENTS_PATH}" in
+              /*) ;;
+              "") ;;
+              *) ENTITLEMENTS_PATH="${PROJECT_DIR}/${ENTITLEMENTS_PATH}" ;;
+          esac
+
+          if [ -n "${ENTITLEMENTS_PATH}" ] && [ -f "${ENTITLEMENTS_PATH}" ] && /usr/libexec/PlistBuddy -c "Print :com.apple.developer.applesignin" "${ENTITLEMENTS_PATH}" >/dev/null 2>&1; then
+              /usr/bin/printf "true" > "${APPLE_SIGN_IN_MARKER}"
+          else
+              /usr/bin/printf "false" > "${APPLE_SIGN_IN_MARKER}"
+          fi
   AxisTests:
     type: bundle.unit-test
     platform: iOS

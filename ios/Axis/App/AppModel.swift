@@ -42,7 +42,7 @@ final class AppModel: ObservableObject {
         AccountStore.retryPendingDeletions()
 
         authenticationConfiguration = authentication.prepare()
-        guard authenticationConfiguration.appleSignInReady else {
+        guard authenticationConfiguration.firebaseReady else {
             phase = .signedOut
             return
         }

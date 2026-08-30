@@ -15,8 +15,20 @@ enum FaceStoreError: Error, LocalizedError {
 /// check-ins, and it keeps the on-disk format a single source of truth
 /// instead of reimplementing a database.
 enum FaceStore {
-    static func createTarget(label: String, goal: TargetGoal, cadenceDays: Int = defaultCadenceDays) -> FaceTarget {
-        FaceTarget(id: newId("tgt"), label: label.trimmingCharacters(in: .whitespaces), goal: goal, createdAt: Date(), cadenceDays: cadenceDays)
+    static func createTarget(
+        label: String,
+        goal: TargetGoal,
+        cadenceDays: Int = defaultCadenceDays,
+        category: FaceTrackingCategory? = nil
+    ) -> FaceTarget {
+        FaceTarget(
+            id: newId("tgt"),
+            label: label.trimmingCharacters(in: .whitespaces),
+            goal: goal,
+            createdAt: Date(),
+            cadenceDays: cadenceDays,
+            category: category
+        )
     }
 
     static func saveTarget(_ target: FaceTarget, in vault: AccountStore) async throws {

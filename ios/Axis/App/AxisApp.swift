@@ -104,15 +104,38 @@ enum AxisTab: String, CaseIterable, Identifiable {
 struct MainTabView: View {
     let user: AuthenticatedUser
     @State private var tab: AxisTab = .today
+    @State private var bodyUsesDarkSurface = false
+    @State private var bodyFirstScanCoachVisible = false
+    @AppStorage private var completedFirstFocusCoach: Bool
+
+    init(user: AuthenticatedUser) {
+        self.user = user
+        _completedFirstFocusCoach = AppStorage(
+            wrappedValue: false,
+            "axis.today.first-focus-coach.\(AccountStore.accountKey(for: user.id))"
+        )
+    }
+
+    private var tabBarSurface: TabBarSurface {
+        tab == .body && bodyUsesDarkSurface ? .dark : .light
+    }
 
     var body: some View {
         TabView(selection: $tab) {
             Tab(AxisTab.today.label, systemImage: AxisTab.today.glyph, value: AxisTab.today) {
-                TodayDashboardView { tab = .body }
+                TodayDashboardView(
+                    accountID: user.id,
+                    openBody: { tab = .body },
+                    openFace: { tab = .face }
+                )
             }
 
             Tab(AxisTab.body.label, systemImage: AxisTab.body.glyph, value: AxisTab.body) {
-                BodyRootView(accountID: user.id)
+                BodyRootView(
+                    accountID: user.id,
+                    usesDarkSurface: $bodyUsesDarkSurface,
+                    firstScanCoachVisible: $bodyFirstScanCoachVisible
+                )
             }
 
             Tab(AxisTab.face.label, systemImage: AxisTab.face.glyph, value: AxisTab.face) {
@@ -125,5 +148,52 @@ struct MainTabView: View {
         }
         .tint(tab.tint)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .background {
+            ZStack {
+                Tokens.bg
+                if tab == .body && bodyFirstScanCoachVisible {
+                    Color.black.opacity(0.62)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        // The system's translucent tab bar samples whatever is behind it. A
+        // dark Body route could therefore leave the bar dark after moving to
+        // a light tab. Give it the selected screen's surface explicitly so
+        // both the fill and the system icon treatment update with the screen.
+        .toolbarBackground(tabBarSurface.color, for: .tabBar)
+        .toolbarBackground(
+            tab == .body && bodyFirstScanCoachVisible ? .hidden : .visible,
+            for: .tabBar
+        )
+        .toolbarColorScheme(tabBarColorScheme, for: .tabBar)
+        .onChange(of: tab) { oldTab, newTab in
+            guard oldTab == .today, newTab == .body || newTab == .face else { return }
+            completedFirstFocusCoach = true
+        }
+    }
+
+    private var tabBarColorScheme: ColorScheme {
+        if tab == .body && bodyFirstScanCoachVisible { return .dark }
+        return tabBarSurface.colorScheme
+    }
+}
+
+private enum TabBarSurface {
+    case light
+    case dark
+
+    var color: Color {
+        switch self {
+        case .light: Tokens.bg
+        case .dark: Tokens.cameraBg
+        }
+    }
+
+    var colorScheme: ColorScheme {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        }
     }
 }

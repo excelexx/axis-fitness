@@ -4,6 +4,42 @@ import XCTest
 @testable import Axis
 
 final class BodyRoadmapTests: XCTestCase {
+    func testLegacyAccountWithoutBodyGoalsDecodesWithEmptyDefault() throws {
+        let legacy = Data(#"""
+        {
+            "targets": [],
+            "checkIns": [],
+            "apiKey": ""
+        }
+        """#.utf8)
+
+        let decoded = try Json.decoder.decode(AccountStoreData.self, from: legacy)
+
+        XCTAssertTrue(decoded.bodyGoals.isEmpty)
+    }
+
+    func testBodyGoalCategoryAndCadenceRoundTripThroughAccountStore() async throws {
+        let store = try AccountStore(accountID: "body-goal-test-\(UUID().uuidString)")
+        addTeardownBlock {
+            try await store.deleteAllData()
+        }
+        let goal = BodyGoalStore.create(
+            label: "  Improve my standing posture  \n",
+            category: .posture,
+            cadence: .everyTwoWeeks
+        )
+
+        try await BodyGoalStore.save(goal, in: store)
+        let loaded = try await BodyGoalStore.list(in: store)
+
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded.first?.id, goal.id)
+        XCTAssertEqual(loaded.first?.label, "Improve my standing posture")
+        XCTAssertEqual(loaded.first?.category, .posture)
+        XCTAssertEqual(loaded.first?.cadence, .everyTwoWeeks)
+        XCTAssertEqual(loaded.first?.cadence.days, 14)
+    }
+
     func testValidationGateRequiresEvidenceEvenWhenReleaseFlagIsForged() {
         let candidate = BodyMetricCandidateEstimate(
             value: 1.2,
@@ -436,5 +472,47 @@ final class BodyRoadmapTests: XCTestCase {
         let accountID: String
         let supportURL: URL
         let bodyURL: URL
+    }
+}
+
+final class AxisProfileHeightTests: XCTestCase {
+    func testLegacyProfileWithoutHeightDecodesSafely() throws {
+        let legacy = Data(#"""
+        {
+            "version": 1,
+            "displayName": "Alex",
+            "secondaryFocuses": [],
+            "unitSystem": "metric",
+            "routine": {"bodyCadenceDays": 14}
+        }
+        """#.utf8)
+
+        let decoded = try JSONDecoder().decode(AxisProfile.self, from: legacy)
+
+        XCTAssertNil(decoded.heightCentimeters)
+        XCTAssertEqual(decoded.normalized().version, AxisProfile.currentVersion)
+        XCTAssertEqual(decoded.displayName, "Alex")
+    }
+
+    func testConfiguredHeightRoundTripsInCanonicalCentimeters() throws {
+        let profile = AxisProfile(
+            displayName: "Alex",
+            unitSystem: .imperial,
+            heightCentimeters: 175.3
+        ).normalized()
+
+        let encoded = try JSONEncoder().encode(profile)
+        let decoded = try JSONDecoder().decode(AxisProfile.self, from: encoded).normalized()
+
+        XCTAssertEqual(decoded.version, 2)
+        XCTAssertEqual(decoded.unitSystem, .imperial)
+        XCTAssertEqual(try XCTUnwrap(decoded.heightCentimeters), 175.3, accuracy: 0.001)
+    }
+
+    func testInvalidProfileHeightNormalizesToUnset() {
+        XCTAssertNil(AxisProfile(heightCentimeters: 79.9).normalized().heightCentimeters)
+        XCTAssertNil(AxisProfile(heightCentimeters: 250.1).normalized().heightCentimeters)
+        XCTAssertNil(AxisProfile(heightCentimeters: .nan).normalized().heightCentimeters)
+        XCTAssertEqual(AxisProfile(heightCentimeters: 180).normalized().heightCentimeters, 180)
     }
 }
