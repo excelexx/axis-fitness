@@ -193,6 +193,62 @@ struct VerifySkin {
             "a label past the end of the layer is rejected"
         )
 
+        // --- the confidence floor -------------------------------------------
+        //
+        // Both of these were found by someone running the XCTest suite, which
+        // this harness could not: they live in the gap between "compiles" and
+        // "runs", so they belong here now.
+
+        // A sign whose own features were not measured must not be offered as
+        // something to act on, however sharp the photograph was. `firmness`
+        // inverts its driver, so with that driver missing it produces a
+        // mid-range severity out of no information at all.
+        var unsupported = SkinFeatureVector()
+        unsupported.markMissing(.jawlineDefinition)
+        unsupported.markMissing(.nasolabialDepth)
+        let unsupportedScores = SkinSigns.score(vector: unsupported, frameQuality: 0.1)
+        check.expect(
+            !SkinSigns.ranked(unsupportedScores).contains { $0.sign == .firmness },
+            "an unmeasured inverted sign is not offered as a priority"
+        )
+        check.expect(
+            (SkinSigns.score(unsupportedScores, .firmness)?.confidence ?? 1) < SkinSigns.minimumActionableConfidence,
+            "and its confidence is below the floor rather than just above it"
+        )
+
+        // A fully measured sign on a good frame still scores high, so the
+        // change above did not simply make everything uncertain.
+        var measured = SkinFeatureVector()
+        measured[.shineTZone] = 0.8
+        let measuredScores = SkinSigns.score(vector: measured, frameQuality: 0.9)
+        check.expect(
+            (SkinSigns.score(measuredScores, .oiliness)?.confidence ?? 0) > 0.85,
+            "a fully measured sign on a sharp frame is still confident"
+        )
+
+        // Patchy colour with visible vessels reads as reactive; evenly red skin
+        // does not. Reactivity is not a synonym for redness.
+        func vector(_ patch: [SkinFeature: Double]) -> SkinFeatureVector {
+            var vector = SkinFeatureVector()
+            vector[.jawlineDefinition] = 0.9
+            vector[.evenness] = 0.9
+            for (feature, value) in patch { vector[feature] = value }
+            return vector
+        }
+        let patchy = SkinSigns.score(
+            vector: vector([
+                .erythemaPatchiness: 0.9, .vesselDensity: 0.8, .erythemaSpread: 0.8, .evenness: 0.4
+            ]),
+            frameQuality: 0.9
+        )
+        let evenlyRed = SkinSigns.score(
+            vector: vector([.erythemaGlobal: 0.9, .erythemaCheek: 0.9, .erythemaNose: 0.8]),
+            frameQuality: 0.9
+        )
+        check.greater(SkinSigns.severity(patchy, .sensitivity), 50, "patchy colour reads as reactive")
+        check.greater(SkinSigns.severity(evenlyRed, .redness), 50, "evenly red reads as red")
+        check.less(SkinSigns.severity(evenlyRed, .sensitivity), 30, "but not as reactive")
+
         // --- report ---------------------------------------------------------
         print("\(check.passed) checks passed, \(check.failed.count) failed.")
         for failure in check.failed { print("  FAIL  \(failure)") }

@@ -272,9 +272,26 @@ enum SkinSigns {
             let landmark = needsLandmarks ? vector[.landmarkConfidence] : 1
             let cast = 1 - vector[.colourCast] * 0.4
 
-            let confidence = clamp01(
-                coverage * 0.45 + frameQuality * 0.30 + landmark * 0.15 + cast * 0.10
-            )
+            /*
+             * Coverage multiplies the rest rather than being one term among
+             * four, and the difference is not cosmetic.
+             *
+             * As a sum, the frame and landmark terms contributed a quarter of
+             * the total unconditionally — so a sign whose features were almost
+             * entirely unmeasurable still scored 0.38 and cleared the
+             * actionable floor. `firmness` with both its drivers missing did
+             * exactly that on a frame with 0.1 sharpness, which is the precise
+             * failure the floor exists to prevent: a mid-range severity
+             * derived from no information, offered as a priority above a real
+             * finding.
+             *
+             * Multiplied, the two halves say what they should. Coverage is
+             * whether there was a measurement at all; the rest is how good it
+             * was. Nothing measured is zero confidence, however sharp the
+             * photograph.
+             */
+            let quality = frameQuality * 0.55 + landmark * 0.25 + cast * 0.20
+            let confidence = clamp01(coverage * quality)
 
             return SkinSignScore(
                 sign: sign,

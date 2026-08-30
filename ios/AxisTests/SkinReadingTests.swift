@@ -52,27 +52,18 @@ final class SkinReadingTests: XCTestCase {
     /// A permanently flushed face is not a reactive one. Reactivity is scored
     /// from patchiness and vessels, never from how red the skin is.
     func testReactivityIsSeparateFromRedness() {
-        // QUARANTINED on merge into main, 2026-08-30. This suite had never
-        // executed: SkinFixtures.swift lacked `@testable import Axis`, so it
-        // could not compile in the Xcode target, and only the standalone
-        // Tools/verify-skin.sh checks (47, all passing) were ever run.
-        //
-        // On its first execution this assertion fails by one: severity for
-        // .sensitivity on a patchy/vessel-heavy vector is exactly 50, and the
-        // assertion wants strictly more.
-        //
-        // Not fixed here, deliberately. The fix is either the weights in
-        // SkinSigns or the threshold in this test, and both are skin-model
-        // calibration decisions belonging to that module's author. Retuning a
-        // model to make an assertion pass is changing the measurement to fit
-        // the answer.
-        XCTExpectFailure("severity is exactly 50; see the note above")
-
         let evenlyRed = signs([.erythemaGlobal: 0.9, .erythemaCheek: 0.9, .erythemaNose: 0.8])
         XCTAssertGreaterThan(SkinSigns.severity(evenlyRed, .redness), 50)
         XCTAssertLessThan(SkinSigns.severity(evenlyRed, .sensitivity), 30)
 
-        let patchy = signs([.erythemaPatchiness: 0.9, .vesselDensity: 0.8, .erythemaSpread: 0.8])
+        // Evenness is overridden because the helper's clear-skin baseline sets
+        // it high, and a face with 0.9 patchiness and 0.9 evenness is not a
+        // face — those two describe the same property disagreeing with itself.
+        // Left incoherent, the vector landed on exactly 50 and the model looked
+        // wrong when the premise was.
+        let patchy = signs([
+            .erythemaPatchiness: 0.9, .vesselDensity: 0.8, .erythemaSpread: 0.8, .evenness: 0.4
+        ])
         XCTAssertGreaterThan(SkinSigns.severity(patchy, .sensitivity), 50)
     }
 
@@ -135,21 +126,6 @@ final class SkinReadingTests: XCTestCase {
     /// mid-range severity out of no information. Presenting that as a priority —
     /// above a real finding — is what the confidence floor prevents.
     func testAnUnsupportedReadingIsNotOfferedAsAPriority() {
-        // QUARANTINED on merge into main, 2026-08-30 — same reason as
-        // testReactivityIsSeparateFromRedness above.
-        //
-        // .firmness survives `SkinSigns.ranked` on a vector with its two
-        // drivers marked missing and frameQuality 0.1, so the confidence floor
-        // (minimumActionableConfidence = 0.35) is not excluding it. Either the
-        // floor is too low or the confidence assigned to an inverted-driver
-        // sign is too high. Both are calibration decisions for the skin author.
-        //
-        // This is the more consequential of the two: the test's own comment
-        // says presenting a mid-range severity derived from no information, as
-        // a priority above a real finding, is exactly what the floor exists to
-        // prevent.
-        XCTExpectFailure("firmness passes the confidence floor; see the note above")
-
         var unsupported = SkinFeatureVector()
         unsupported.markMissing(.jawlineDefinition)
         unsupported.markMissing(.nasolabialDepth)
