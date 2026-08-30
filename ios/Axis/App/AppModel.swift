@@ -1,51 +1,209 @@
+import AuthenticationServices
 import Foundation
 import SwiftUI
 
-enum AppPhase {
-    case loading, setup, locked, ready
+enum AppPhase: Equatable {
+    case restoring
+    case signedOut
+    case signedIn(AuthenticatedUser)
 }
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var phase: AppPhase = .loading
-    @Published var vault: Vault?
+    @Published private(set) var phase: AppPhase = .restoring
+    @Published private(set) var authenticationConfiguration: AuthenticationConfiguration = .checking
+    @Published private(set) var activeSignInProvider: SignInProvider?
+    @Published private(set) var accountOperationInProgress = false
+    @Published var store: AccountStore?
     @Published var lastError: String?
 
-    func boot() {
-        phase = Vault.exists() ? .locked : .setup
+    private let authentication: AuthenticationService
+    private var hasBooted = false
+
+    init(authentication: AuthenticationService? = nil) {
+        // Default arguments are evaluated outside the caller's actor context.
+        // Construct the main-actor service inside this main-actor initializer.
+        self.authentication = authentication ?? FirebaseAuthenticationService()
     }
 
-    func createVault(passphrase: String) async {
+    func boot() async {
+        guard !hasBooted else { return }
+        hasBooted = true
+        phase = .restoring
+        AccountStore.retryPendingDeletions()
+
+        authenticationConfiguration = authentication.prepare()
+        guard authenticationConfiguration.appleSignInReady else {
+            phase = .signedOut
+            return
+        }
+
+        if let user = await authentication.restoreSession() {
+            do {
+                try activate(user)
+            } catch {
+                lastError = error.localizedDescription
+                try? authentication.signOut()
+                phase = .signedOut
+            }
+        } else {
+            phase = .signedOut
+        }
+    }
+
+    func signIn(with provider: SignInProvider) async {
+        guard provider == .google else { return }
+        guard activeSignInProvider == nil, !accountOperationInProgress else { return }
+        activeSignInProvider = provider
+        lastError = nil
+        defer { activeSignInProvider = nil }
+
+        var signedInUser: AuthenticatedUser?
         do {
-            let vault = try Vault.create(passphrase: passphrase)
-            self.vault = vault
-            phase = .ready
+            let user = try await authentication.signInWithGoogle()
+            signedInUser = user
+            try activate(user)
+        } catch {
+            if isUserCancellation(error) { return }
+            if signedInUser != nil {
+                try? authentication.signOut()
+                store?.invalidate()
+                store = nil
+                phase = .signedOut
+            }
+            lastError = error.localizedDescription
+        }
+    }
+
+    func prepareAppleRequest(_ request: ASAuthorizationAppleIDRequest) {
+        lastError = nil
+        do {
+            try authentication.prepareAppleRequest(request)
         } catch {
             lastError = error.localizedDescription
         }
     }
 
-    func unlock(passphrase: String) async {
+    func completeAppleSignIn(_ result: Result<ASAuthorization, Error>) async {
+        guard activeSignInProvider == nil, !accountOperationInProgress else { return }
+        activeSignInProvider = .apple
+        defer { activeSignInProvider = nil }
+
+        var signedInUser: AuthenticatedUser?
         do {
-            let vault = try Vault.unlock(passphrase: passphrase)
-            self.vault = vault
-            phase = .ready
+            let user = try await authentication.completeAppleSignIn(result)
+            signedInUser = user
+            try activate(user)
+        } catch {
+            if isUserCancellation(error) { return }
+            if signedInUser != nil {
+                try? authentication.signOut()
+                store?.invalidate()
+                store = nil
+                phase = .signedOut
+            }
+            lastError = error.localizedDescription
+        }
+    }
+
+    func signOut() {
+        guard !accountOperationInProgress else { return }
+        accountOperationInProgress = true
+        defer { accountOperationInProgress = false }
+
+        let signedInUser = currentUser
+        store?.invalidate()
+        do {
+            try authentication.signOut()
+            store = nil
             lastError = nil
+            phase = .signedOut
         } catch {
-            lastError = error.localizedDescription
+            if let signedInUser {
+                do {
+                    store = try AccountStore(accountID: signedInUser.id)
+                } catch {
+                    try? authentication.signOut()
+                    store = nil
+                    phase = .signedOut
+                }
+            }
+            lastError = "Axis could not sign out. Try again."
         }
     }
 
-    func lock() {
-        Task { await vault?.lock() }
-        vault = nil
-        phase = .locked
+    func deleteAccount() async -> Bool {
+        guard !accountOperationInProgress,
+              let accountStore = store,
+              let signedInUser = currentUser else { return false }
+        accountOperationInProgress = true
+        defer { accountOperationInProgress = false }
+        lastError = nil
+
+        // Fail every previously captured reference before provider reauth can
+        // suspend. A completed Face comparison must not write after deletion
+        // starts, even if its view has already disappeared.
+        accountStore.invalidate()
+
+        do {
+            try await authentication.deleteAccount()
+        } catch {
+            do {
+                store = try AccountStore(accountID: signedInUser.id)
+            } catch {
+                try? authentication.signOut()
+                store = nil
+                phase = .signedOut
+                lastError = "Axis could not reopen this account's local record. Please sign in again."
+                return false
+            }
+            if isUserCancellation(error) { return false }
+            let nsError = error as NSError
+            if nsError.domain == "FIRAuthErrorDomain" && nsError.code == 17014 {
+                lastError = "Axis needs a fresh Apple or Google sign-in before deleting this account. Try again."
+            } else {
+                lastError = "Axis could not delete this account. \(error.localizedDescription)"
+            }
+            return false
+        }
+
+        // Remote deletion is committed at this point. Always leave the signed-
+        // in UI even if protected local files need a later cleanup retry.
+        do {
+            try await accountStore.deleteAllData()
+            store = nil
+            phase = .signedOut
+            return true
+        } catch {
+            await accountStore.scheduleDeletionRetry()
+            store = nil
+            phase = .signedOut
+            lastError = "Your account was deleted, but some local files could not be removed. Axis will retry when the app next opens."
+            return true
+        }
     }
 
-    func wipe() async {
-        await vault?.lock()
-        vault = nil
-        try? Vault.destroy()
-        phase = .setup
+    func handleOpenURL(_ url: URL) {
+        _ = authentication.handleOpenURL(url)
+    }
+
+    var currentUser: AuthenticatedUser? {
+        if case .signedIn(let user) = phase { return user }
+        return nil
+    }
+
+    private func activate(_ user: AuthenticatedUser) throws {
+        // Opening an account never touches the old global vault. A sign-out
+        // simply detaches this store; it does not delete the account directory.
+        store = try AccountStore(accountID: user.id)
+        lastError = nil
+        phase = .signedIn(user)
+    }
+
+    private func isUserCancellation(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return (nsError.domain == ASAuthorizationError.errorDomain &&
+            nsError.code == ASAuthorizationError.canceled.rawValue) ||
+            (nsError.domain == "com.google.GIDSignIn" && nsError.code == -5)
     }
 }

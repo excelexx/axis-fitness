@@ -8,7 +8,7 @@
  * rather than a smooth curve. The seed is fixed, so the demo looks the same on
  * every device and the tests can assert on it.
  *
- * Loading it is always an explicit choice at setup — nothing is ever seeded
+ * Loading it is always an explicit development choice — nothing is ever seeded
  * behind the user's back.
  */
 
@@ -19,7 +19,7 @@ import { parseGoal } from '../goals/parser';
 import { hashSeed, mulberry32 } from '../lib/prng';
 import { saveGoal, saveModule, saveScan } from '../storage/repository';
 import { defaultModuleState } from '../storage/repository';
-import type { Vault } from '../storage/vault';
+import type { DataStore } from '../storage/dataStore';
 
 export const SAMPLE_GOAL_TEXT =
   'I want bigger calves without increasing my waist, and I want to clear up my acne.';
@@ -90,7 +90,7 @@ function buildScans(module: ModuleId, tracks: readonly Track[], now: number): Sc
       confidence: Math.round((0.9 + random() * 0.07) * 100) / 100,
       lightDelta: Math.round((random() - 0.5) * 20),
       // Cheeks carry most of it, the nose least — a common enough pattern, and
-      // this is sample data, which the setup screen says plainly.
+      // this is sample data, so it must never appear without an explicit action.
       ...(lesions === undefined ? {} : { zones: splitZones(lesions) }),
     });
   }
@@ -138,8 +138,8 @@ export function sampleGoals(now: number): Goal[] {
   }));
 }
 
-/** Writes the sample history into an open vault. */
-export async function seedSampleHistory(vault: Vault, now: number): Promise<void> {
+/** Writes the sample history into an open account store. */
+export async function seedSampleHistory(vault: DataStore, now: number): Promise<void> {
   for (const goal of sampleGoals(now)) await saveGoal(vault, goal);
   for (const scan of sampleScans(now)) await saveScan(vault, scan);
   for (const module of ['body', 'face'] as const) {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { __resetDatabaseHandleForTests, createVault } from '../storage/vault';
+import { openAccountStore } from '../storage/accountStore';
 import {
   createTarget,
   deleteTarget,
@@ -13,7 +13,6 @@ import {
 } from './store';
 import type { Verdict } from '../judge';
 
-const PASSPHRASE = 'nine violet kettles orbit';
 const PIXELS = new Uint8Array([1, 2, 3, 4]);
 
 const improved: Verdict = {
@@ -26,12 +25,11 @@ const improved: Verdict = {
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
-  __resetDatabaseHandleForTests();
 });
 
 describe('face store', () => {
-  it('round-trips a target and its check-ins through the encrypted vault', async () => {
-    const vault = await createVault(PASSPHRASE);
+  it('round-trips a target and its check-ins through the account store', async () => {
+    const vault = openAccountStore('face-store-test');
     const target = createTarget('  my acne  ', 'decrease');
     await saveTarget(vault, target);
 
@@ -70,7 +68,7 @@ describe('face store', () => {
     // and a tie sorts arbitrarily — which can promote a later photo to index 0
     // and silently compare everything against the wrong baseline. Caught as an
     // intermittent failure that only appeared under full-suite load.
-    const vault = await createVault(PASSPHRASE);
+    const vault = openAccountStore('face-store-test');
     const target = createTarget('my acne', 'decrease');
     await saveTarget(vault, target);
 
@@ -97,7 +95,7 @@ describe('face store', () => {
   });
 
   it('keeps one target’s check-ins out of another’s history', async () => {
-    const vault = await createVault(PASSPHRASE);
+    const vault = openAccountStore('face-store-test');
     const acne = createTarget('my acne', 'decrease');
     const eyes = createTarget('under-eye puffiness', 'decrease');
     await saveTarget(vault, acne);
@@ -118,7 +116,7 @@ describe('face store', () => {
   });
 
   it('deleting a target takes its photographs with it', async () => {
-    const vault = await createVault(PASSPHRASE);
+    const vault = openAccountStore('face-store-test');
     const target = createTarget('my acne', 'decrease');
     await saveTarget(vault, target);
     const checkIn = await recordCheckIn(vault, {
@@ -143,7 +141,7 @@ describe('face store', () => {
 
 describe('setCadence', () => {
   it('changes the interval without disturbing anything else', async () => {
-    const vault = await createVault(PASSPHRASE);
+    const vault = openAccountStore('face-store-test');
     const target = createTarget('my acne', 'decrease', 1);
     await saveTarget(vault, target);
 
@@ -161,7 +159,7 @@ describe('setCadence', () => {
   });
 
   it('does not create a second target', async () => {
-    const vault = await createVault(PASSPHRASE);
+    const vault = openAccountStore('face-store-test');
     const target = createTarget('my acne', 'decrease', 1);
     await saveTarget(vault, target);
     await setCadence(vault, target, 3);

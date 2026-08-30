@@ -4,7 +4,8 @@
  * Axis sends a check-in photograph to one model provider and nothing else
  * anywhere. A promise in a README is not a control, so this module makes it
  * structural: at startup it replaces every network primitive on the global
- * object with a wrapper that refuses every destination except that one.
+ * object with a wrapper that refuses every destination except the model API
+ * and the small Firebase Authentication surface used for sign-in.
  *
  * Same-origin requests are allowed because the app itself is served from the
  * origin (module loading, the service worker, the dev server's HMR socket).
@@ -20,7 +21,7 @@ export class EgressBlockedError extends Error {
 
   constructor(destination: string) {
     super(
-      `Axis blocked a request to ${destination}. Only the model provider is reachable from this app.`,
+      `Axis blocked a request to ${destination}. That destination is not approved for this app.`,
     );
     this.name = 'EgressBlockedError';
     this.destination = destination;
@@ -55,7 +56,7 @@ function isSameOrigin(target: string | URL, scope: typeof globalThis): boolean {
 }
 
 /**
- * The one destination photographs are allowed to reach.
+ * The destinations the app is allowed to reach.
  *
  * Axis used to promise that nothing left the device at all. It now sends the
  * photograph you are checking in to a model provider, because judging visible
@@ -63,21 +64,54 @@ function isSameOrigin(target: string | URL, scope: typeof globalThis): boolean {
  * change to what this app is, so the exception is written down here as a
  * single named origin rather than by weakening the guard:
  *
- *   - only `fetch`, and only to this origin;
- *   - XHR, WebSocket, EventSource and sendBeacon stay refused outright;
+ *   - Gemini remains fetch-only;
+ *   - Firebase Auth may use fetch or XHR for its two API origins and the
+ *     configured redirect origin;
+ *   - WebSocket, EventSource and sendBeacon stay refused outright;
  *   - every other origin is still refused, and still counted.
  *
- * If this list ever grows past one entry, that is a product decision and it
- * should be argued for, not merged quietly.
+ * Authentication hosts are identity transport only. Scan data is never sent
+ * to Firebase.
  */
-const ALLOWED_ORIGINS: readonly string[] = ['https://generativelanguage.googleapis.com'];
+export const MODEL_ORIGIN = 'https://generativelanguage.googleapis.com';
+export const FIREBASE_AUTH_API_ORIGINS = [
+  'https://identitytoolkit.googleapis.com',
+  'https://securetoken.googleapis.com',
+] as const;
 
-function isAllowedDestination(target: string | URL, scope: typeof globalThis): boolean {
+function configuredFirebaseAuthOrigin(): string | null {
+  const environment = import.meta.env as unknown as Record<string, unknown>;
+  const raw = environment.VITE_FIREBASE_AUTH_DOMAIN;
+  const domain = typeof raw === 'string' ? raw.trim() : '';
+  if (!domain || domain.includes('/') || domain.includes(':')) return null;
+  try {
+    const url = new URL(`https://${domain}`);
+    return url.hostname === domain ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function fetchOrigins(): readonly string[] {
+  const authOrigin = configuredFirebaseAuthOrigin();
+  return [MODEL_ORIGIN, ...(authOrigin ? [...FIREBASE_AUTH_API_ORIGINS, authOrigin] : [])];
+}
+
+function xhrOrigins(): readonly string[] {
+  const authOrigin = configuredFirebaseAuthOrigin();
+  return authOrigin ? [...FIREBASE_AUTH_API_ORIGINS, authOrigin] : [];
+}
+
+function isAllowedDestination(
+  target: string | URL,
+  scope: typeof globalThis,
+  origins: readonly string[],
+): boolean {
   if (isSameOrigin(target, scope)) return true;
   try {
     const base = scope.location?.href;
     const url = base === undefined ? new URL(String(target)) : new URL(String(target), base);
-    return ALLOWED_ORIGINS.includes(url.origin);
+    return origins.includes(url.origin);
   } catch {
     return false;
   }
@@ -111,7 +145,7 @@ export function installEgressGuard(scope: typeof globalThis = globalThis): void 
   if (realFetch) {
     scope.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const target = urlOf(input);
-      if (!isAllowedDestination(target, scope)) refuse(target);
+      if (!isAllowedDestination(target, scope, fetchOrigins())) refuse(target);
       return realFetch(input, init);
     }) as typeof fetch;
   }
@@ -129,7 +163,7 @@ export function installEgressGuard(scope: typeof globalThis = globalThis): void 
       password?: string | null,
     ): void {
       const target = urlOf(url);
-      if (!isSameOrigin(target, scope)) refuse(target);
+      if (!isAllowedDestination(target, scope, xhrOrigins())) refuse(target);
       open.call(this, method, url, isAsync, username, password);
     }
     RealXhr.prototype.open = patchedOpen as XMLHttpRequest['open'];

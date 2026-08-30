@@ -1,86 +1,68 @@
 # Security
 
-Axis stores daily photographs of someone's body and a long record of
-measurements taken from them. That is the most sensitive category of data a
-consumer app handles, so the security posture is part of the product rather than
-a layer on top of it.
+Axis stores intimate photographs and long-running measurements. Security and
+privacy claims must therefore describe the implementation exactly.
 
 ## Reporting a vulnerability
 
-Open a private security advisory on the repository
-(**Security → Advisories → Report a vulnerability**). Please do not open a
-public issue for anything exploitable.
+Open a private security advisory in the repository under **Security →
+Advisories → Report a vulnerability**. Do not open a public issue for an
+exploitable problem. Include reproduction steps, observed behavior, expected
+behavior, and a local proof of concept when possible. There is no bug bounty.
 
-Include what you did, what happened, and what you expected. A proof of concept
-against a local build is ideal. There is no bug bounty.
+## Current security model
 
-Expect an acknowledgement within a week. Fixes for anything that exposes stored
-data land before anything else.
+- **Identity:** Firebase Authentication handles Apple and Google sign-in. Axis
+  never handles a password or passphrase.
+- **Account isolation:** every Firebase UID has a separate local data partition.
+  The app opens no scan store until authentication has restored a user.
+- **Sign-out:** closes the active partition but retains it for that account's
+  next valid session.
+- **Account deletion:** requires fresh provider authentication. The remote
+  identity is deleted before Axis erases only that UID's local history. Bounded
+  retries cover a temporarily open IndexedDB handle.
+- **Web storage:** IndexedDB records are not application-level encrypted. They
+  rely on the browser, operating system, and device access controls.
+- **iOS storage:** account files use complete file protection, making them
+  unavailable while the device is locked. Body capture files are excluded from
+  backups by the capture store.
+- **Network:** the web egress guard wraps `fetch`, XHR, WebSocket, EventSource,
+  and `sendBeacon`. Configured builds allow Firebase Authentication API/redirect
+  origins and the Gemini model endpoint; other cross-origin destinations are
+  rejected. The CSP and production bundle checks enforce the same boundary.
+- **Web injection controls:** production uses a strict CSP and Trusted Types;
+  lint rules forbid unsafe DOM sinks and direct network primitives elsewhere.
+- **Images and exports:** browser image ingestion re-encodes images to remove
+  EXIF/GPS metadata, and CSV export neutralizes spreadsheet formulas.
+- **Backups:** a backup contains scans and photographs in plaintext. The UI
+  states this; users must protect exported files themselves.
 
-## Scope
+The main implementations are in `src/auth/`, `src/storage/accountStore.ts`,
+`src/security/egress.ts`, `src/security/trustedTypes.ts`,
+`ios/Axis/Vault/AccountStore.swift`, and `ios/Axis/Body/BodyScanStore.swift`.
 
-In scope:
+## In scope
 
-- Recovering plaintext measurements or photographs without the passphrase
-- Bypassing the unlock throttle, the auto-lock, or the vault's AAD binding
-- Getting data off the device — any path that defeats the egress guard or the CSP
-- Script execution in the page (XSS, Trusted Types bypass, sink injection)
-- CSV or export payloads that execute in a spreadsheet or shell
-- Supply-chain issues in the dependency tree or the CI workflows
+- Accessing one signed-in account's local data through another account
+- Opening scan data before authentication restoration completes
+- Deleting or exposing the wrong account partition during sign-out or deletion
+- Authentication/session-restoration bypasses and deletion reauthentication
+  flaws
+- Unapproved data egress or a bypass of the CSP/Trusted Types boundary
+- XSS, unsafe DOM sinks, malicious imports, and CSV formula injection
+- Incorrect iOS file-protection or backup-exclusion behavior
+- Supply-chain problems in dependencies or CI
 
-Out of scope:
+## Out of scope or outside the guarantee
 
-- Anything requiring an already-unlocked device in the attacker's hands
-- Brute-forcing a weak passphrase the user chose (see the strength policy)
-- Denial of service against the user's own browser storage
-- Missing headers on a deployment that ignores the shipped `_headers` file
+- An attacker controlling an unlocked device, browser profile, operating system,
+  or extension with host permissions
+- Recovery of plaintext IndexedDB through access already granted by the browser
+  or operating system; web data is not application-level encrypted
+- Denial of service against local browser storage
+- Headers omitted by a deployment that ignores the checked-in hosting config
+- Provider outages or security properties of Apple, Google, Firebase, or Gemini
+  outside Axis's integration
 
-## Controls, in short
-
-| Control                                                                             | Where                                             |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------- |
-| PBKDF2-HMAC-SHA-256, 600 000 iterations, non-extractable AES-256-GCM key            | `src/security/crypto.ts`                          |
-| Per-record fresh IV, AAD bound to collection and id                                 | `src/storage/vault.ts`                            |
-| Escalating unlock throttle, persisted                                               | `src/storage/vault.ts`                            |
-| Idle auto-lock, lock on hide, key dropped on lock                                   | `src/state/useAutoLock.ts`, `src/state/store.tsx` |
-| Egress guard over fetch/XHR/WebSocket/EventSource/sendBeacon                        | `src/security/egress.ts`                          |
-| Build-time proof the bundle names no other origin                                   | `tools/check-no-egress.mjs`                       |
-| CSP `default-src 'none'` + Trusted Types, one definition, three outputs             | `tools/csp.ts`                                    |
-| Runtime validation of everything decrypted or imported                              | `src/domain/schema.ts`                            |
-| EXIF and GPS stripped by canvas re-encode                                           | `src/media/image.ts`                              |
-| CSV formula-injection neutralisation                                                | `src/domain/csv.ts`                               |
-| Lint bans eval, innerHTML, dangerouslySetInnerHTML, network primitives, Math.random | `eslint.config.js`                                |
-| SHA-pinned actions, least-privilege workflows, CodeQL, npm audit                    | `.github/workflows/`                              |
-
-### A note on CodeQL
-
-The CodeQL workflow analyses every push and pull request, and weekly on a
-schedule. Uploading its results needs code scanning enabled on the repository —
-free on public repositories, part of GitHub Advanced Security on private ones.
-While this repository is private without GHAS, the analysis runs and the upload
-step fails. That is deliberate: a security job that reports success while
-recording nothing is worse than one that says it could not finish.
-
-## Cryptographic details
-
-- **KDF**: PBKDF2-HMAC-SHA-256, 600 000 iterations, 16-byte CSPRNG salt.
-  Argon2id would resist GPU cracking better, but needs WebAssembly that the CSP
-  would have to permit; 600 000 is the OWASP 2023 figure for PBKDF2-SHA-256.
-- **Cipher**: AES-256-GCM, 96-bit IV from `crypto.getRandomValues` per seal,
-  128-bit tag. An IV is never reused under a key — GCM leaks the key stream if
-  one is.
-- **Key handling**: derived with `extractable: false`, held only in memory,
-  dropped on lock. JavaScript cannot guarantee the engine has not copied buffers
-  it no longer references; that residual is in the threat model.
-- **Verifier**: unlocking decrypts a known constant. A wrong passphrase fails the
-  GCM tag check, so there is no separate comparison to get wrong.
-- **Passphrase policy**: minimum 10 characters, an embedded blocklist, and a
-  structural entropy estimate. Scores below "fair" are refused at setup.
-
-## What this does not protect against
-
-Written out in full in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md). The short
-list: an attacker who controls the browser or the device while the vault is
-unlocked, a malicious extension with host access, and a passphrase the user
-chose badly or wrote down. There is no key escrow and no recovery — a forgotten
-passphrase means the record is gone, which is stated plainly at setup.
+See [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) for trust boundaries and
+residual risks.

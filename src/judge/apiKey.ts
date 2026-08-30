@@ -8,15 +8,13 @@
  *
  * Treating the key as user data removes the problem rather than mitigating it:
  * there is no shared secret in the artefact to leak, each person brings their
- * own, and it is encrypted at rest under their passphrase like every
- * photograph. Locking the app makes the key unreadable along with the rest of
- * the record.
+ * own and it stays in the signed-in account's local browser partition.
  *
  * The trade is that someone has to go and get a key before the app can judge
  * anything, so the UI has to explain that well rather than failing quietly.
  */
 
-import type { Vault } from '../storage/vault';
+import type { DataStore } from '../storage/dataStore';
 
 export const KEY_COLLECTION = 'settings';
 const KEY_ID = 'geminiApiKey';
@@ -25,14 +23,14 @@ interface StoredKey {
   readonly apiKey: string;
 }
 
-export async function loadApiKey(vault: Vault): Promise<string> {
+export async function loadApiKey(vault: DataStore): Promise<string> {
   const raw = await vault.get(KEY_COLLECTION, KEY_ID).catch(() => undefined);
   if (typeof raw !== 'object' || raw === null) return '';
   const value = (raw as Partial<StoredKey>).apiKey;
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export async function saveApiKey(vault: Vault, apiKey: string): Promise<void> {
+export async function saveApiKey(vault: DataStore, apiKey: string): Promise<void> {
   const trimmed = apiKey.trim();
   if (trimmed.length === 0) {
     await clearApiKey(vault);
@@ -41,7 +39,7 @@ export async function saveApiKey(vault: Vault, apiKey: string): Promise<void> {
   await vault.put(KEY_COLLECTION, KEY_ID, { apiKey: trimmed } satisfies StoredKey);
 }
 
-export async function clearApiKey(vault: Vault): Promise<void> {
+export async function clearApiKey(vault: DataStore): Promise<void> {
   await vault.delete(KEY_COLLECTION, KEY_ID).catch(() => undefined);
 }
 

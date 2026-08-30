@@ -50,7 +50,7 @@ export interface FrameRef {
   readonly id: string;
   /** Which shot in the module's capture set this is. */
   readonly pose: string;
-  /** Key of the encrypted blob holding the photograph. */
+  /** Key of the account-scoped local blob holding the photograph. */
   readonly blobId: string;
   readonly width: number;
   readonly height: number;
@@ -114,12 +114,6 @@ export interface Settings {
   readonly captureWindowEnd: string; // "23:00"
   readonly reminderAt: string; // "21:00"
   readonly reminderEnabled: boolean;
-  /** Minutes of inactivity before the vault re-locks. */
-  readonly autoLockMinutes: number;
-  /** Lock the moment the app is backgrounded. */
-  readonly lockOnHide: boolean;
-  /** Destroy the vault after this many consecutive failed unlocks. 0 = never. */
-  readonly wipeAfterFailedAttempts: number;
   readonly keepPhotos: boolean;
 }
 
@@ -133,8 +127,5 @@ export const DEFAULT_SETTINGS: Settings = {
   captureWindowEnd: '23:00',
   reminderAt: '21:00',
   reminderEnabled: true,
-  autoLockMinutes: 5,
-  lockOnHide: true,
-  wipeAfterFailedAttempts: 0,
   keepPhotos: true,
 };

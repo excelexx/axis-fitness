@@ -1,0 +1,5 @@
+// Copy to Signing.local.xcconfig (gitignored) and set your own team.
+// Find it in Xcode under Signing & Capabilities, or at
+// https://developer.apple.com/account -> Membership.
+
+DEVELOPMENT_TEAM = ABCDE12345

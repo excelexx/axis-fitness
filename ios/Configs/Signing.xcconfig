@@ -1,0 +1,13 @@
+// Code signing for the Axis app target.
+//
+// DEVELOPMENT_TEAM is per-developer: the team that used to live in
+// project.yml belonged to whoever generated the project last, so every other
+// machine had to hand-edit it back after each regeneration.
+//
+// Set yours in Signing.local.xcconfig, which is gitignored. The include is
+// optional, so CI and a fresh clone still generate and build a project; an
+// empty team just means Xcode asks you to pick one before it can sign.
+
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"

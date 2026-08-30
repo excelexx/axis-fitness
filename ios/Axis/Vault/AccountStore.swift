@@ -1,0 +1,403 @@
+import CryptoKit
+import Foundation
+
+/// Retains a profile payload written by a newer app without letting that
+/// optional payload make Face or Body history unreadable. It is intentionally
+/// private to the account-file compatibility boundary.
+private enum PreservedJSONValue: Codable {
+    case object([String: PreservedJSONValue])
+    case array([PreservedJSONValue])
+    case string(String)
+    case number(Double)
+    case boolean(Bool)
+    case null
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() { self = .null }
+        else if let decoded = try? value.decode(Bool.self) { self = .boolean(decoded) }
+        else if let decoded = try? value.decode(Double.self) { self = .number(decoded) }
+        else if let decoded = try? value.decode(String.self) { self = .string(decoded) }
+        else if let decoded = try? value.decode([PreservedJSONValue].self) { self = .array(decoded) }
+        else if let decoded = try? value.decode([String: PreservedJSONValue].self) { self = .object(decoded) }
+        else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unsupported JSON value")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .object(let object): try value.encode(object)
+        case .array(let array): try value.encode(array)
+        case .string(let string): try value.encode(string)
+        case .number(let number): try value.encode(number)
+        case .boolean(let boolean): try value.encode(boolean)
+        case .null: try value.encodeNil()
+        }
+    }
+}
+
+struct AccountStoreData: Codable {
+    var targets: [FaceTarget] = []
+    var checkIns: [FaceCheckIn] = []
+    var apiKey: String = ""
+    /// Optional so account records written before the You profile existed
+    /// continue to decode. `AxisProfile` carries its own schema version.
+    private(set) var profile: AxisProfile?
+    private var preservedProfile: PreservedJSONValue?
+
+    private enum CodingKeys: String, CodingKey {
+        case targets, checkIns, apiKey, profile
+    }
+
+    init(
+        targets: [FaceTarget] = [],
+        checkIns: [FaceCheckIn] = [],
+        apiKey: String = "",
+        profile: AxisProfile? = nil
+    ) {
+        self.targets = targets
+        self.checkIns = checkIns
+        self.apiKey = apiKey
+        self.profile = profile
+        preservedProfile = nil
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        targets = try values.decodeIfPresent([FaceTarget].self, forKey: .targets) ?? []
+        checkIns = try values.decodeIfPresent([FaceCheckIn].self, forKey: .checkIns) ?? []
+        apiKey = try values.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+
+        profile = nil
+        preservedProfile = nil
+        guard values.contains(.profile), try !values.decodeNil(forKey: .profile) else { return }
+
+        let raw = try values.decode(PreservedJSONValue.self, forKey: .profile)
+        if let decoded = try? values.decode(AxisProfile.self, forKey: .profile),
+           decoded.version <= AxisProfile.currentVersion {
+            profile = decoded
+        } else {
+            preservedProfile = raw
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(targets, forKey: .targets)
+        try values.encode(checkIns, forKey: .checkIns)
+        try values.encode(apiKey, forKey: .apiKey)
+        if let profile {
+            try values.encode(profile, forKey: .profile)
+        } else if let preservedProfile {
+            try values.encode(preservedProfile, forKey: .profile)
+        }
+    }
+
+    mutating func setProfile(_ profile: AxisProfile) {
+        self.profile = profile
+        preservedProfile = nil
+    }
+}
+
+enum AccountStoreError: Error, LocalizedError {
+    case corrupt
+    case invalidBlobIdentifier
+    case inactive
+
+    var errorDescription: String? {
+        switch self {
+        case .corrupt:
+            return "This account's local record could not be read."
+        case .invalidBlobIdentifier:
+            return "A photo identifier in this record is not safe to use."
+        case .inactive:
+            return "This account's local record is no longer active."
+        }
+    }
+}
+
+/// Sign-out must invalidate captured store references synchronously. Actor
+/// messages alone are not enough because a long-running comparison can enqueue
+/// a write after the model has already switched accounts.
+final class AccountStoreAccessGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = true
+
+    func invalidate() {
+        lock.lock()
+        active = false
+        lock.unlock()
+    }
+
+    func ensureActive() throws {
+        lock.lock()
+        let currentlyActive = active
+        lock.unlock()
+        if !currentlyActive { throw AccountStoreError.inactive }
+    }
+
+    var isActive: Bool {
+        lock.lock()
+        let currentlyActive = active
+        lock.unlock()
+        return currentlyActive
+    }
+}
+
+/// AccountStore and BodyScanStore share one gate for a signed-in session. Once
+/// invalidated, that exact gate is never reused: a later sign-in receives a new
+/// instance, so work captured by an older UI tree stays unable to write.
+private enum AccountStoreAccessRegistry {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var gates: [String: AccountStoreAccessGate] = [:]
+
+    static func gate(for accountKey: String) -> AccountStoreAccessGate {
+        lock.lock()
+        defer { lock.unlock() }
+        if let current = gates[accountKey] { return current }
+        let replacement = AccountStoreAccessGate()
+        gates[accountKey] = replacement
+        return replacement
+    }
+
+    static func invalidate(_ gate: AccountStoreAccessGate, for accountKey: String) {
+        lock.lock()
+        if gates[accountKey] === gate { gates.removeValue(forKey: accountKey) }
+        lock.unlock()
+        gate.invalidate()
+    }
+}
+
+/// A signed-in user's local record. The Firebase UID is hashed before it is
+/// used as a directory name, and every directory and write uses iOS complete
+/// file protection. There is intentionally no app-level passphrase or key.
+///
+/// This lives under `Accounts/`; it never reads, moves, or deletes the old
+/// global `axis.vault` or legacy `Photos/` directory.
+actor AccountStore {
+    static let protection: Data.WritingOptions = [.atomic, .completeFileProtection]
+    private static let pendingDeletionDefaultsKey = "Axis.PendingAccountDirectoryDeletions"
+
+    private let directoryURL: URL
+    private let dataURL: URL
+    private let photosDirectoryURL: URL
+    nonisolated private let accountKey: String
+    nonisolated private let accessGate: AccountStoreAccessGate
+
+    init(accountID: String) throws {
+        let support = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        )[0]
+        let accounts = support.appendingPathComponent("Accounts", isDirectory: true)
+        let key = Self.accountKey(for: accountID)
+        let account = accounts.appendingPathComponent(key, isDirectory: true)
+        let photos = account.appendingPathComponent("Photos", isDirectory: true)
+
+        try Self.createProtectedDirectory(accounts)
+        try Self.createProtectedDirectory(account)
+        try Self.createProtectedDirectory(photos)
+
+        directoryURL = account
+        dataURL = account.appendingPathComponent("axis.json")
+        photosDirectoryURL = photos
+        accountKey = key
+        accessGate = AccountStoreAccessRegistry.gate(for: key)
+    }
+
+    static func accountKey(for accountID: String) -> String {
+        SHA256.hash(data: Data(accountID.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+
+    nonisolated static func accessGate(for accountID: String) -> AccountStoreAccessGate {
+        AccountStoreAccessRegistry.gate(for: accountKey(for: accountID))
+    }
+
+    /// Retries local cleanup that could not finish after a remote account was
+    /// already deleted. Only validated SHA-256 directory names under Accounts
+    /// can ever be removed by this sweep.
+    static func retryPendingDeletions() {
+        let defaults = UserDefaults.standard
+        let pending = defaults.stringArray(forKey: pendingDeletionDefaultsKey) ?? []
+        guard !pending.isEmpty else { return }
+
+        let support = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        )[0]
+        let accounts = support.appendingPathComponent("Accounts", isDirectory: true)
+        var remaining: [String] = []
+
+        for key in Set(pending) where isValidAccountKey(key) {
+            let directory = accounts.appendingPathComponent(key, isDirectory: true)
+            guard FileManager.default.fileExists(atPath: directory.path) else { continue }
+            do {
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                remaining.append(key)
+            }
+        }
+
+        defaults.set(remaining, forKey: pendingDeletionDefaultsKey)
+    }
+
+    /// Makes every previously captured reference fail closed immediately.
+    /// Account deletion can still remove the directory after invalidation.
+    nonisolated func invalidate() {
+        AccountStoreAccessRegistry.invalidate(accessGate, for: accountKey)
+        BodyExportPackageService.removeAllArtifacts(accountKey: accountKey)
+    }
+
+    func loadData() throws -> AccountStoreData {
+        try accessGate.ensureActive()
+        guard FileManager.default.fileExists(atPath: dataURL.path) else {
+            return AccountStoreData()
+        }
+        do {
+            return try Json.decoder.decode(AccountStoreData.self, from: Data(contentsOf: dataURL))
+        } catch {
+            throw AccountStoreError.corrupt
+        }
+    }
+
+    func saveData(_ data: AccountStoreData) throws {
+        try accessGate.ensureActive()
+        try Json.encoder.encode(data).write(to: dataURL, options: Self.protection)
+    }
+
+    /// Keeps a read-modify-write inside one actor turn. Without this, a Face
+    /// write and a You preference write can each save an older snapshot over
+    /// the other's change.
+    @discardableResult
+    func updateData<Result>(_ update: (inout AccountStoreData) throws -> Result) throws -> Result {
+        try accessGate.ensureActive()
+        var data = try loadData()
+        let result = try update(&data)
+        try saveData(data)
+        return result
+    }
+
+    /// Stages missing photo bytes before committing the metadata that points at
+    /// them, while keeping the entire merge inside one actor turn. Existing
+    /// photos are never overwritten by an imported file. A failed metadata
+    /// write can leave an invisible orphan photo, never a visible broken row.
+    @discardableResult
+    func updateDataAndPutBlobs<Result>(
+        _ update: (inout AccountStoreData) throws -> (result: Result, blobs: [String: Data])
+    ) throws -> Result {
+        try accessGate.ensureActive()
+        var data = try loadData()
+        let change = try update(&data)
+        let writes = try change.blobs.map { identifier, bytes in
+            (try photoURL(identifier), bytes)
+        }
+        for (url, bytes) in writes {
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try bytes.write(to: url, options: Self.protection)
+            }
+        }
+        try saveData(data)
+        return change.result
+    }
+
+    func putBlob(id: String, jpegData: Data) throws {
+        try accessGate.ensureActive()
+        try jpegData.write(to: photoURL(id), options: Self.protection)
+    }
+
+    func getBlob(id: String) throws -> Data? {
+        try accessGate.ensureActive()
+        let url = try photoURL(id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
+    }
+
+    func deleteBlob(id: String) {
+        guard accessGate.isActive else { return }
+        guard let url = try? photoURL(id) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func diskUsage() -> Int64 {
+        guard accessGate.isActive else { return 0 }
+        var total: Int64 = 0
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+        guard let files = FileManager.default.enumerator(
+            at: directoryURL,
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+
+        for case let fileURL as URL in files {
+            if let values = try? fileURL.resourceValues(forKeys: keys),
+               values.isRegularFile == true,
+               let size = values.fileSize {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    /// Removes only the current signed-in account's directory. The legacy
+    /// global vault and every other account directory remain untouched.
+    func deleteAllData() throws {
+        if FileManager.default.fileExists(atPath: directoryURL.path) {
+            try FileManager.default.removeItem(at: directoryURL)
+        }
+        Self.removePendingDeletion(directoryURL.lastPathComponent)
+    }
+
+    func scheduleDeletionRetry() {
+        let key = directoryURL.lastPathComponent
+        guard Self.isValidAccountKey(key) else { return }
+        let defaults = UserDefaults.standard
+        var pending = Set(defaults.stringArray(forKey: Self.pendingDeletionDefaultsKey) ?? [])
+        pending.insert(key)
+        defaults.set(Array(pending).sorted(), forKey: Self.pendingDeletionDefaultsKey)
+    }
+
+    static func isValidBlobIdentifier(_ blobID: String) -> Bool {
+        guard (1...128).contains(blobID.utf8.count) else { return false }
+        return blobID.utf8.allSatisfy { byte in
+            (48...57).contains(byte) ||
+            (65...90).contains(byte) ||
+            (97...122).contains(byte) ||
+            byte == 45 || byte == 95
+        }
+    }
+
+    private static func isValidAccountKey(_ key: String) -> Bool {
+        key.utf8.count == 64 && key.utf8.allSatisfy { byte in
+            (48...57).contains(byte) || (97...102).contains(byte)
+        }
+    }
+
+    private static func removePendingDeletion(_ key: String) {
+        let defaults = UserDefaults.standard
+        let pending = defaults.stringArray(forKey: pendingDeletionDefaultsKey) ?? []
+        defaults.set(pending.filter { $0 != key }, forKey: pendingDeletionDefaultsKey)
+    }
+
+    private func photoURL(_ blobID: String) throws -> URL {
+        guard Self.isValidBlobIdentifier(blobID) else {
+            throw AccountStoreError.invalidBlobIdentifier
+        }
+        return photosDirectoryURL.appendingPathComponent(blobID + ".jpg")
+    }
+
+    private static func createProtectedDirectory(_ url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.complete]
+        )
+        try FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.complete],
+            ofItemAtPath: url.path
+        )
+    }
+}

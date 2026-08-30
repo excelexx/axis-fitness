@@ -1,7 +1,7 @@
 /**
  * Where the app gets its judge. One place, so swapping providers is one edit.
  *
- * The key is supplied by the user and lives in the encrypted vault, not in the
+ * The key is supplied by the user and lives in their local account store, not in the
  * bundle. `VITE_GEMINI_API_KEY` is still honoured as a development
  * convenience, but Vite inlines that into the client bundle where anyone who
  * loads the app can read it — so it must never be how a real deployment gets
@@ -9,8 +9,7 @@
  *
  * Keeping the key as user data rather than a build-time secret is what makes
  * this shippable as a static site with no backend: each person brings their
- * own key, it is sealed with their passphrase like everything else, and there
- * is no shared secret to leak.
+ * own key, and there is no shared secret to leak.
  */
 
 import { createGeminiJudge } from './gemini';
@@ -65,7 +64,7 @@ export function maskKey(apiKey: string): string {
   return `${key.slice(0, 4)}…${key.slice(-4)}`;
 }
 
-/** Bytes from the vault to the base64 data URL the provider wants. */
+/** Bytes from local storage to the base64 data URL the provider wants. */
 export function toDataUrl(bytes: Uint8Array, mimeType: string): string {
   let binary = '';
   // Chunked: a spread over a multi-megabyte array blows the call stack.

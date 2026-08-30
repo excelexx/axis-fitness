@@ -1,12 +1,12 @@
 /**
  * A tiny validator combinator library.
  *
- * Everything that comes out of the vault, off the clipboard or out of an
- * imported file is `unknown` until it has been through one of these. Decrypting
- * a record proves it was written by this app with this key; it does not prove
- * the shape is still what today's code expects (an older version, a corrupted
- * write, a tampered import). Parsing rather than trusting is what keeps a bad
- * record from becoming a NaN that quietly poisons a chart.
+ * Everything that comes out of local storage, off the clipboard or out of an
+ * imported file is `unknown` until it has been through one of these. Reading a
+ * record from the app's local partition does not prove its shape is still what
+ * today's code expects (an older version, a corrupted write, or a tampered
+ * import). Parsing rather than trusting keeps a bad record from becoming a NaN
+ * that quietly poisons a chart.
  */
 
 export class ValidationError extends Error {

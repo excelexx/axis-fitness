@@ -18,9 +18,11 @@ enum Tokens {
     static let hairline = Color(hex: 0xECECF1)
 
     // Text
-    static let textMuted = Color(hex: 0x8E8E96)
-    static let textMuted2 = Color(hex: 0x6E6E76)
-    static let textFaint = Color(hex: 0xA6A6AE)
+    // These functional text colours all clear WCAG AA for normal text on the
+    // surfaces where they are used. Keep lighter greys for decoration only.
+    static let textMuted = Color(hex: 0x686870)
+    static let textMuted2 = Color(hex: 0x54545C)
+    static let textFaint = Color(hex: 0x75757D)
     static let tabInactive = Color(hex: 0xC4C4CC)
     static let onInk = Color(hex: 0xE8E8EA)
 
@@ -40,6 +42,8 @@ enum Tokens {
 
     // Layout
     static let screenPad: CGFloat = 18
+    static let readableMaxWidth: CGFloat = 680
+    static let actionMaxWidth: CGFloat = 320
 }
 
 /// Which module a screen belongs to. Drives the accent, nothing else.
@@ -112,7 +116,7 @@ extension View {
 /// and adding `UIAppFonts` makes every call site pick them up with no code
 /// change.
 enum AxisFont {
-    static let displayFamily = "BricolageGrotesque-Regular"
+    static let displayFamily = "BricolageGrotesque-ExtraBold"
     static let textFamily = "InstrumentSans-Regular"
 
     private static let hasDisplay = UIFont(name: displayFamily, size: 12) != nil
@@ -120,16 +124,52 @@ enum AxisFont {
 
     /// Bricolage Grotesque in the design; tight, heavy, for headings.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
-        hasDisplay
-            ? .custom(displayFamily, fixedSize: size).weight(weight)
-            : .system(size: size, weight: weight, design: .default)
+        let style = displayStyle(for: size)
+        return hasDisplay
+            ? .custom(displayFamily, size: size, relativeTo: style)
+            : .system(style, design: .default, weight: weight)
     }
 
     /// Instrument Sans in the design; everything that is not a heading.
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        hasText
-            ? .custom(textFamily, fixedSize: size).weight(weight)
-            : .system(size: size, weight: weight)
+        let style = textStyle(for: size)
+        return hasText
+            ? .custom(textFace(for: weight), size: size, relativeTo: style)
+            : .system(style, design: .default, weight: weight)
+    }
+
+    private static func displayStyle(for size: CGFloat) -> Font.TextStyle {
+        switch size {
+        case 34...: return .largeTitle
+        case 28...: return .title
+        case 22...: return .title2
+        case 20...: return .title3
+        case 17...: return .headline
+        default: return .subheadline
+        }
+    }
+
+    private static func textStyle(for size: CGFloat) -> Font.TextStyle {
+        switch size {
+        case 20...: return .title3
+        case 17...: return .body
+        case 15...: return .callout
+        case 13...: return .footnote
+        default: return .caption
+        }
+    }
+
+    private static func textFace(for weight: Font.Weight) -> String {
+        if weight == .bold || weight == .heavy || weight == .black {
+            return "InstrumentSans-Bold"
+        }
+        if weight == .semibold {
+            return "InstrumentSans-SemiBold"
+        }
+        if weight == .medium {
+            return "InstrumentSans-Medium"
+        }
+        return textFamily
     }
 
     /// True when the real faces are present, so a diagnostic can say so rather

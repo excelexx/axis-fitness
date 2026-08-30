@@ -91,13 +91,13 @@ describe('settings validation', () => {
     );
   });
 
-  it('rejects an auto-lock timeout outside the allowed range', () => {
-    expect(() => settingsValidator({ ...DEFAULT_SETTINGS, autoLockMinutes: 0 })).toThrow(
-      ValidationError,
-    );
-    expect(() => settingsValidator({ ...DEFAULT_SETTINGS, autoLockMinutes: 9999 })).toThrow(
-      ValidationError,
-    );
+  it('fills optional settings from older records with current defaults', () => {
+    const olderRecord = {
+      captureWindowStart: DEFAULT_SETTINGS.captureWindowStart,
+      captureWindowEnd: DEFAULT_SETTINGS.captureWindowEnd,
+      reminderAt: DEFAULT_SETTINGS.reminderAt,
+    };
+    expect(settingsValidator(olderRecord)).toEqual(DEFAULT_SETTINGS);
   });
 });
 

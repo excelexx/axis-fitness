@@ -1,8 +1,8 @@
 /**
  * Navigation. Ten screens, one stack, and the module-aware tab rule from the
  * handoff: the Body and Face tabs land on the dashboard or the empty state
- * depending on whether that module has been started, and the capture, readout
- * and timeline screens all keep the Body tab lit.
+ * depending on whether that module has been started. Capture and readout keep
+ * their owning module selected; the Body-only timeline keeps Body selected.
  */
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
@@ -26,7 +26,7 @@ export type ScreenId = (typeof SCREENS)[number];
 
 export type TabId = 'today' | 'body' | 'face' | 'profile';
 
-/** Which tab a screen belongs to. */
+/** Which tab a screen belongs to. Capture/readout are refined by captureModule in the shell. */
 export const SCREEN_TAB: Record<ScreenId, TabId | null> = {
   today: 'today',
   chat: null,

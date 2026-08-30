@@ -1,5 +1,5 @@
 /**
- * Validators for everything the vault stores. Each one is the boundary between
+ * Validators for everything the account store keeps. Each one is the boundary between
  * "bytes we decrypted" and "a value the app is allowed to believe".
  */
 
@@ -83,9 +83,6 @@ export const settingsValidator = v.object({
   captureWindowEnd: v.string({ pattern: clockPattern }),
   reminderAt: v.string({ pattern: clockPattern }),
   reminderEnabled: v.withDefault(v.boolean(), true),
-  autoLockMinutes: v.number({ min: 1, max: 120, int: true }),
-  lockOnHide: v.withDefault(v.boolean(), true),
-  wipeAfterFailedAttempts: v.withDefault(v.number({ min: 0, max: 50, int: true }), 0),
   keepPhotos: v.withDefault(v.boolean(), true),
 }) as v.Validator<Settings>;
 

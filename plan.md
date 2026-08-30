@@ -21,6 +21,18 @@ wins and this document is the bug.
 > accuracy the central goal. All three are wrong, and §11 records why, so the same
 > mistakes are not re-derived.
 
+> **Implementation update — 2026-08-30.** The entrance is now Apple/Google
+> authentication through Firebase on web and iOS. The passphrase, lock, unlock,
+> and relogin flows have been removed. Sessions restore before an account-scoped
+> local store opens; sign-out retains that account's local data, while account
+> deletion requires provider reauthentication and removes only that account's
+> partition. Navigation is four equal tabs — Today, Body, Face, You — with new
+> scans initiated inside Body or Face. The centre plus and first-scan coach are
+> gone. The guided tutorial is explicitly deferred. Primary actions and the app
+> frame are width-bounded for phone, landscape, and desktop layouts. Real
+> provider credentials and production-domain/device sign-in remain release
+> configuration and live-E2E work, not code gaps.
+
 ---
 
 ## 1. What Axis is
@@ -226,12 +238,13 @@ Icons in `src/ui/icons.tsx`: ArrowRight, Check, Play, Plus, ArrowUp, Trend, TabG
 ### 4.6 Navigation
 
 ```
-Today  ·  Body  ·  [ + ]  ·  Face  ·  You
+Today  ·  Body  ·  Face  ·  You
 ```
 
-Centre button opens the face check-in flow. Rules in `src/state/navigation.tsx`: capture,
-readout and timeline keep the **Body** tab lit; Body and Face tabs land on dashboard or
-empty state depending on whether the module has started.
+There is no global action in the tab bar. Body and Face expose their own bounded
+**New scan** actions, and capture/readout screens preserve the module that launched them.
+Body and Face tabs land on their dashboard or empty state depending on whether that module
+has started.
 
 Eleven screens: `today`, `chat`, `bodyEmpty`, `capture`, `readout`, `bodyDash`, `timeline`,
 `faceEmpty`, `faceDash`, `faceCheck`, `profile`. Each has a `.module.css` beside its `.tsx`.
@@ -501,24 +514,26 @@ opinion before a funding event or paid launch, not as a pre-engineering gate.
 
 ## 10. Security and privacy
 
-Keep the claim — no account, no backend, encrypted at rest — and simplify the mechanism.
+Keep the claim precise: Axis has an identity provider, but no scan-data backend or cloud
+sync.
 
-- **iOS Data Protection** `.completeFileProtection` for at-rest encryption.
-- **Passphrase layer** for protection from someone holding an unlocked device. The web app
-  used PBKDF2-SHA-256 at 600,000 iterations only because WebAssembly needed a CSP exception.
-  That constraint is gone: **prefer Argon2id**.
-- Bind ciphertext to record identity with AAD (`src/security/crypto.ts`), so a ciphertext
-  cannot be moved between records and still decrypt. Fresh 96-bit IV per seal, never static.
-- **Do not wire recovery to biometrics.** Biometric unlock regresses legal defensibility
-  against compelled access. Face ID may be an optional convenience layer _over_ the
-  passphrase, never the sole key source.
-- **Recovery code at vault creation with a forced "where did you save it" acknowledgement**,
-  not a bare checkbox. Only **14.8%** of E2EE users save a second copy, and ~12% falsely
-  believe the provider can restore access (Höltervennhoff et al., USENIX Security 2024,
-  n=281). No Shamir or social recovery in v1.
-- Auto-lock on background (`src/state/useAutoLock.ts`). Strip EXIF and GPS by re-encoding
-  (`src/media/image.ts`).
-- Assert **zero network requests** in a test once the judge is on-device.
+- **Apple and Google through Firebase Authentication** are the only entrance. Restore and
+  validate the session before opening local data; never collect an Axis password or
+  passphrase.
+- **Partition local data by Firebase UID.** Sign-out closes but retains the partition.
+  Account deletion requires fresh provider authentication, deletes the Firebase identity,
+  and then erases only the matching local partition.
+- **iOS Data Protection** `.completeFileProtection` protects account files while the device
+  is locked. Body capture data is excluded from device backups.
+- **Web IndexedDB is not application-encrypted.** State that limitation instead of implying
+  that authentication encrypts local records. Device, OS, browser-profile, and origin
+  protections are the relevant boundary.
+- Strip EXIF and GPS by browser re-encoding (`src/media/image.ts`). Treat JSON backups as
+  plaintext and neutralize formulas in CSV exports.
+- Keep network access structurally narrow: Firebase Authentication origins for identity and
+  Gemini only for an explicit configured Face comparison. Scan data never goes to Firebase.
+- Assert account isolation, deletion ordering, egress, CSP, Trusted Types, and no bundled
+  model key in automated tests.
 
 ### Two threats the current model omits
 
@@ -553,8 +568,9 @@ Recorded so they are not re-derived.
 **Phase 1 — Design system.** Theme, type ramp, components (§4.5), tab shell, navigation.
 SwiftUI previews, no data needed.
 
-**Phase 2 — Durability and provenance.** Encrypted store, export, recovery code, auto-lock.
-Provenance fields on every capture. **Before there is history to migrate.**
+**Phase 2 — Durability, identity, and provenance.** Apple/Google session restoration,
+account-scoped local stores, export/backup, account deletion, iOS file protection, and
+provenance fields on every capture. **Before there is history to migrate.**
 
 **Phase 3 — Quality gate.** Reject a bad capture _before_ it becomes a data point. Blur
 (Laplacian variance), exposure histogram, landmark-derived pose deviation. Acceptance
@@ -627,7 +643,8 @@ persist-vs-re-derive scale decision (see §13).
 | `src/ui/components.tsx`                                               | Component inventory                                              |
 | `src/state/navigation.tsx`                                            | Screen and tab rules                                             |
 | `src/screens/*.tsx` + `*.module.css`                                  | Per-screen layout                                                |
-| `src/security/crypto.ts`                                              | Crypto design and rationale                                      |
+| `src/auth/AuthContext.tsx`                                            | Provider sign-in, session restoration, and account lifecycle     |
+| `src/storage/accountStore.ts`                                         | Account-scoped local data boundary                               |
 | `src/analysis/`                                                       | **Obsolete on iOS** — read for intent, do not port               |
 
 The comments in the `src/` files and the provenance tags in `brownfield/` are load-bearing.

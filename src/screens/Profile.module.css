@@ -9,6 +9,11 @@
   align-items: center;
 }
 
+.identity > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .avatar {
   display: flex;
   flex: none;
@@ -28,11 +33,17 @@
 
 .nameInput {
   width: 100%;
+  min-width: 0;
   font: 800 24px var(--font-display);
   color: var(--ink);
+  text-overflow: ellipsis;
   background: none;
   border: 0;
   outline: none;
+}
+
+.nameInput:focus {
+  text-overflow: clip;
 }
 
 .meta {
@@ -95,16 +106,22 @@
 }
 
 .rowLabel {
+  min-width: 0;
   font: 700 14px var(--font-text);
+  overflow-wrap: anywhere;
 }
 
 .rowValue {
   display: flex;
   gap: 2px;
   align-items: baseline;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 58%;
   font: 600 13px var(--font-text);
   color: var(--text-muted);
-  white-space: nowrap;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .rowInput {
@@ -145,6 +162,14 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-tertiary, #8a8a93);
+}
+
+.accountError {
+  padding: 12px 14px;
+  font: 600 12.5px / 1.45 var(--font-text);
+  color: var(--body-deep);
+  background: var(--body-tint);
+  border-radius: var(--r-row);
 }
 
 /* Driven by the row above it; kept reachable for assistive tech rather than

@@ -1,0 +1,495 @@
+import CoreImage
+import Foundation
+import ImageIO
+import Vision
+
+enum BodyCaptureQualityIssueCode: String, Codable, Hashable, Sendable {
+    case noBody
+    case multiplePeople
+    case headNotVisible
+    case feetNotVisible
+    case torsoUnclear
+    case nearFrameEdge
+    case tooFarAway
+    case tooDark
+    case tooBright
+    case tooBlurry
+    case wrongOrientation
+    case notLevel
+    case deviceMoving
+    case depthCoverageLow
+    case trackingLimited
+
+    var guidance: String {
+        switch self {
+        case .noBody:
+            "Step fully into the guide, then retake."
+        case .multiplePeople:
+            "Keep only one person in the frame."
+        case .headNotVisible:
+            "Move back until your full head is visible."
+        case .feetNotVisible:
+            "Move back until both feet are inside the frame."
+        case .torsoUnclear:
+            "Keep your torso clear and your arms slightly away from it."
+        case .nearFrameEdge:
+            "Leave a little space above your head and below your feet."
+        case .tooFarAway:
+            "Move a little closer while keeping your whole body visible."
+        case .tooDark:
+            "Add more even light before retaking."
+        case .tooBright:
+            "Move away from harsh light before retaking."
+        case .tooBlurry:
+            "Hold still and clean the lens before retaking."
+        case .wrongOrientation:
+            "Match the requested front, side, or back guide."
+        case .notLevel:
+            "Level the phone before retaking."
+        case .deviceMoving:
+            "Keep the phone still through the countdown."
+        case .depthCoverageLow:
+            "Hold still and wait for depth to settle before retaking."
+        case .trackingLimited:
+            "Point at a well-lit, detailed area and wait for tracking."
+        }
+    }
+}
+
+enum BodyCaptureQualitySeverity: String, Codable, Hashable, Sendable {
+    case advisory
+    case blocking
+}
+
+struct BodyCaptureQualityIssue: Codable, Hashable, Identifiable, Sendable {
+    let code: BodyCaptureQualityIssueCode
+    let severity: BodyCaptureQualitySeverity
+
+    var id: String { code.rawValue }
+    var guidance: String { code.guidance }
+}
+
+/// A conservative framing check, not a measurement or a claim that the pose is
+/// anatomically correct. Analyzer versions are stored with each accepted frame
+/// so future capture rules can be compared without silently changing history.
+struct BodyCaptureQualityResult: Codable, Hashable, Sendable {
+    static let analyzerVersion = 2
+
+    let version: Int
+    let checkedAt: Date
+    let analysisSucceeded: Bool
+    let detectedPersonCount: Int
+    let detectedJointCount: Int
+    let meanLuminance: Double?
+    let issues: [BodyCaptureQualityIssue]
+    let sharpnessScore: Double?
+    let shadowClippingFraction: Double?
+    let highlightClippingFraction: Double?
+    let personMaskCoverage: Double?
+    let requestedOrientationMatched: Bool?
+    /// Input quality only; never measurement confidence or accuracy.
+    let qualityScore: Double?
+    let sensorEvidence: BodyCaptureSensorEvidence?
+
+    var blocksAcceptance: Bool {
+        issues.contains { $0.severity == .blocking }
+    }
+
+    var primaryIssue: BodyCaptureQualityIssue? {
+        issues.first { $0.severity == .blocking } ?? issues.first
+    }
+
+    var statusText: String {
+        if !analysisSucceeded {
+            return "Quality check unavailable · review this view manually"
+        }
+        return primaryIssue?.guidance ?? "Whole body detected · ready to save"
+    }
+}
+
+enum BodyCaptureQualityAnalyzer {
+    static func analyze(
+        jpegData: Data,
+        orientation: BodyOrientation,
+        sensorEvidence: BodyCaptureSensorEvidence = .unavailable
+    ) async -> BodyCaptureQualityResult {
+        await Task.detached(priority: .userInitiated) {
+            analyzeSynchronously(
+                jpegData: jpegData,
+                orientation: orientation,
+                sensorEvidence: sensorEvidence
+            )
+        }.value
+    }
+
+    private static func analyzeSynchronously(
+        jpegData: Data,
+        orientation: BodyOrientation,
+        sensorEvidence: BodyCaptureSensorEvidence
+    ) -> BodyCaptureQualityResult {
+        let imageStatistics = imageStatistics(of: jpegData)
+        let luminance = imageStatistics?.meanLuminance
+        let request = VNDetectHumanBodyPoseRequest()
+        let segmentationRequest = VNGeneratePersonSegmentationRequest()
+        segmentationRequest.qualityLevel = .balanced
+        segmentationRequest.outputPixelFormat = kCVPixelFormatType_OneComponent8
+
+        do {
+            guard let source = CGImageSourceCreateWithData(jpegData as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw BodyCaptureQualityAnalyzerError.invalidImage
+            }
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+                as? [CFString: Any]
+            let rawOrientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
+            let imageOrientation = CGImagePropertyOrientation(rawValue: rawOrientation) ?? .up
+            let handler = VNImageRequestHandler(
+                cgImage: image,
+                orientation: imageOrientation,
+                options: [:]
+            )
+            try handler.perform([request, segmentationRequest])
+            let observations = request.results ?? []
+            let maskCoverage = segmentationRequest.results?.first.flatMap {
+                personMaskCoverage(pixelBuffer: $0.pixelBuffer)
+            }
+            guard let observation = observations.max(by: { $0.confidence < $1.confidence }) else {
+                return result(
+                    analysisSucceeded: true,
+                    people: 0,
+                    joints: 0,
+                    luminance: luminance,
+                    issues: [blocking(.noBody)]
+                        + imageIssues(for: imageStatistics)
+                        + sensorIssues(for: sensorEvidence),
+                    statistics: imageStatistics,
+                    maskCoverage: maskCoverage,
+                    orientationMatched: nil,
+                    sensorEvidence: sensorEvidence
+                )
+            }
+
+            let confidentPoints = observation.availableJointNames.compactMap { name -> VNRecognizedPoint? in
+                guard let point = try? observation.recognizedPoint(name),
+                      point.confidence >= 0.18 else { return nil }
+                return point
+            }
+
+            func has(_ name: VNHumanBodyPoseObservation.JointName) -> Bool {
+                guard let point = try? observation.recognizedPoint(name) else { return false }
+                return point.confidence >= 0.18
+            }
+
+            func point(_ name: VNHumanBodyPoseObservation.JointName) -> VNRecognizedPoint? {
+                guard let recognized = try? observation.recognizedPoint(name),
+                      recognized.confidence >= 0.18 else { return nil }
+                return recognized
+            }
+
+            var issues: [BodyCaptureQualityIssue] = []
+            if observations.count > 1 {
+                issues.append(blocking(.multiplePeople))
+            }
+
+            let headPoint = point(.nose) ?? point(.neck)
+            if headPoint == nil {
+                issues.append(blocking(.headNotVisible))
+            }
+
+            let leftAnkle = point(.leftAnkle)
+            let rightAnkle = point(.rightAnkle)
+            let feetAreVisible = orientation == .side
+                ? (leftAnkle != nil || rightAnkle != nil)
+                : (leftAnkle != nil && rightAnkle != nil)
+            if !feetAreVisible {
+                issues.append(blocking(.feetNotVisible))
+            }
+
+            let torsoJointCount = [
+                VNHumanBodyPoseObservation.JointName.root,
+                .leftShoulder,
+                .rightShoulder,
+                .leftHip,
+                .rightHip
+            ].filter(has).count
+            if torsoJointCount < 3 {
+                issues.append(advisory(.torsoUnclear))
+            }
+
+            if let headPoint {
+                let lowestVisibleFoot = [leftAnkle, rightAnkle]
+                    .compactMap { $0?.location.y }
+                    .min()
+                if headPoint.location.y > 0.965 || (lowestVisibleFoot ?? 1) < 0.025 {
+                    issues.append(advisory(.nearFrameEdge))
+                }
+            }
+
+            if confidentPoints.count >= 5 {
+                let ys = confidentPoints.map(\.location.y)
+                if let minimumY = ys.min(), let maximumY = ys.max(), maximumY - minimumY < 0.42 {
+                    issues.append(advisory(.tooFarAway))
+                }
+            }
+
+            let orientationMatched = requestedOrientationMatch(
+                requested: orientation,
+                points: observation
+            )
+            if orientationMatched == false {
+                issues.append(advisory(.wrongOrientation))
+            }
+
+            issues.append(contentsOf: imageIssues(for: imageStatistics))
+            issues.append(contentsOf: sensorIssues(for: sensorEvidence))
+            issues = deduplicated(issues)
+
+            return result(
+                analysisSucceeded: true,
+                people: observations.count,
+                joints: confidentPoints.count,
+                luminance: luminance,
+                issues: issues,
+                statistics: imageStatistics,
+                maskCoverage: maskCoverage,
+                orientationMatched: orientationMatched,
+                sensorEvidence: sensorEvidence
+            )
+        } catch {
+            // Vision being temporarily unavailable should not trap a person in
+            // capture. The absence of issues means "not blocked"; the zero
+            // counts in the manifest make the unavailable check auditable.
+            return result(
+                analysisSucceeded: false,
+                people: 0,
+                joints: 0,
+                luminance: luminance,
+                issues: imageIssues(for: imageStatistics)
+                    + sensorIssues(for: sensorEvidence),
+                statistics: imageStatistics,
+                maskCoverage: nil,
+                orientationMatched: nil,
+                sensorEvidence: sensorEvidence
+            )
+        }
+    }
+
+    private static func result(
+        analysisSucceeded: Bool,
+        people: Int,
+        joints: Int,
+        luminance: Double?,
+        issues: [BodyCaptureQualityIssue],
+        statistics: BodyImageStatistics?,
+        maskCoverage: Double?,
+        orientationMatched: Bool?,
+        sensorEvidence: BodyCaptureSensorEvidence
+    ) -> BodyCaptureQualityResult {
+        let blockingCount = issues.filter { $0.severity == .blocking }.count
+        let advisoryCount = issues.count - blockingCount
+        let base = analysisSucceeded ? 1.0 : 0.5
+        let score = max(
+            0,
+            min(1, base - Double(blockingCount) * 0.22 - Double(advisoryCount) * 0.07)
+        )
+        return BodyCaptureQualityResult(
+            version: BodyCaptureQualityResult.analyzerVersion,
+            checkedAt: Date(),
+            analysisSucceeded: analysisSucceeded,
+            detectedPersonCount: people,
+            detectedJointCount: joints,
+            meanLuminance: luminance,
+            issues: deduplicated(issues),
+            sharpnessScore: statistics?.sharpnessScore,
+            shadowClippingFraction: statistics?.shadowClippingFraction,
+            highlightClippingFraction: statistics?.highlightClippingFraction,
+            personMaskCoverage: maskCoverage,
+            requestedOrientationMatched: orientationMatched,
+            qualityScore: score,
+            sensorEvidence: sensorEvidence
+        )
+    }
+
+    private static func blocking(_ code: BodyCaptureQualityIssueCode) -> BodyCaptureQualityIssue {
+        BodyCaptureQualityIssue(code: code, severity: .blocking)
+    }
+
+    private static func advisory(_ code: BodyCaptureQualityIssueCode) -> BodyCaptureQualityIssue {
+        BodyCaptureQualityIssue(code: code, severity: .advisory)
+    }
+
+    private static func imageIssues(
+        for statistics: BodyImageStatistics?
+    ) -> [BodyCaptureQualityIssue] {
+        guard let statistics else { return [] }
+        var issues: [BodyCaptureQualityIssue] = []
+        if statistics.meanLuminance < 0.075
+            || statistics.shadowClippingFraction > 0.42 {
+            issues.append(advisory(.tooDark))
+        }
+        if statistics.meanLuminance > 0.94
+            || statistics.highlightClippingFraction > 0.36 {
+            issues.append(advisory(.tooBright))
+        }
+        if statistics.sharpnessScore < 0.017 {
+            issues.append(blocking(.tooBlurry))
+        }
+        return issues
+    }
+
+    private static func sensorIssues(
+        for evidence: BodyCaptureSensorEvidence
+    ) -> [BodyCaptureQualityIssue] {
+        var issues: [BodyCaptureQualityIssue] = []
+        if let roll = evidence.deviceRollDegrees, abs(roll) > 8 {
+            issues.append(blocking(.notLevel))
+        }
+        if let motion = evidence.deviceMotionScore, motion > 0.45 {
+            issues.append(blocking(.deviceMoving))
+        }
+        if let tracking = evidence.trackingState,
+           tracking != "normal" {
+            issues.append(blocking(.trackingLimited))
+        }
+        if let coverage = evidence.depthFiniteFraction, coverage < 0.55 {
+            issues.append(blocking(.depthCoverageLow))
+        }
+        if let confidence = evidence.depthMediumOrHighConfidenceFraction,
+           confidence < 0.35 {
+            issues.append(blocking(.depthCoverageLow))
+        }
+        return issues
+    }
+
+    private static func requestedOrientationMatch(
+        requested: BodyOrientation,
+        points: VNHumanBodyPoseObservation
+    ) -> Bool? {
+        guard let leftShoulder = try? points.recognizedPoint(.leftShoulder),
+              let rightShoulder = try? points.recognizedPoint(.rightShoulder),
+              let leftHip = try? points.recognizedPoint(.leftHip),
+              let rightHip = try? points.recognizedPoint(.rightHip),
+              [leftShoulder, rightShoulder, leftHip, rightHip]
+                .allSatisfy({ $0.confidence >= 0.18 }) else { return nil }
+
+        let shoulderWidth = abs(leftShoulder.location.x - rightShoulder.location.x)
+        let hipWidth = abs(leftHip.location.x - rightHip.location.x)
+        let axialWidth = max(shoulderWidth, hipWidth)
+        switch requested {
+        case .side:
+            if axialWidth <= 0.16 { return true }
+            if axialWidth >= 0.26 { return false }
+        case .front, .back:
+            // Vision cannot reliably distinguish front from back. It can only
+            // check that the pose is axial rather than side-on.
+            if axialWidth >= 0.18 { return true }
+            if axialWidth <= 0.10 { return false }
+        }
+        return nil
+    }
+
+    private static func personMaskCoverage(pixelBuffer: CVPixelBuffer) -> Double? {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        guard width > 0, height > 0 else { return nil }
+
+        var personPixels = 0
+        for row in 0..<height {
+            let bytes = base.advanced(by: row * rowBytes).assumingMemoryBound(to: UInt8.self)
+            for column in 0..<width where bytes[column] >= 128 {
+                personPixels += 1
+            }
+        }
+        return Double(personPixels) / Double(width * height)
+    }
+
+    private static func deduplicated(
+        _ issues: [BodyCaptureQualityIssue]
+    ) -> [BodyCaptureQualityIssue] {
+        var seen: Set<BodyCaptureQualityIssueCode> = []
+        return issues.filter { seen.insert($0.code).inserted }
+    }
+
+    private static func imageStatistics(of data: Data) -> BodyImageStatistics? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 160
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(
+            source,
+            0,
+            options as CFDictionary
+        ) else { return nil }
+
+        let width = image.width
+        let height = image.height
+        let rowBytes = width * 4
+        var pixels = [UInt8](repeating: 0, count: rowBytes * height)
+        guard let context = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: rowBytes,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var luminance = [Double](repeating: 0, count: width * height)
+        var sum = 0.0
+        var shadows = 0
+        var highlights = 0
+        for index in 0..<(width * height) {
+            let offset = index * 4
+            let value = (
+                0.2126 * Double(pixels[offset])
+                    + 0.7152 * Double(pixels[offset + 1])
+                    + 0.0722 * Double(pixels[offset + 2])
+            ) / 255
+            luminance[index] = value
+            sum += value
+            if value <= 0.035 { shadows += 1 }
+            if value >= 0.965 { highlights += 1 }
+        }
+
+        var gradientSum = 0.0
+        var gradientCount = 0
+        if width > 1, height > 1 {
+            for y in 1..<height {
+                for x in 1..<width {
+                    let index = y * width + x
+                    gradientSum += abs(luminance[index] - luminance[index - 1])
+                    gradientSum += abs(luminance[index] - luminance[index - width])
+                    gradientCount += 2
+                }
+            }
+        }
+        let count = max(width * height, 1)
+        return BodyImageStatistics(
+            meanLuminance: sum / Double(count),
+            shadowClippingFraction: Double(shadows) / Double(count),
+            highlightClippingFraction: Double(highlights) / Double(count),
+            sharpnessScore: gradientCount > 0
+                ? gradientSum / Double(gradientCount)
+                : 0
+        )
+    }
+}
+
+private struct BodyImageStatistics {
+    let meanLuminance: Double
+    let shadowClippingFraction: Double
+    let highlightClippingFraction: Double
+    let sharpnessScore: Double
+}
+
+private enum BodyCaptureQualityAnalyzerError: Error {
+    case invalidImage
+}

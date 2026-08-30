@@ -1,7 +1,6 @@
 /**
- * You — identity, goal progress, and the settings that actually do something:
- * the capture window, the auto-lock timeout, whether photographs are kept at
- * all, and the two irreversible buttons.
+ * You — identity, goal progress, local storage controls, and the signed-in
+ * account boundary.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -30,11 +29,16 @@ import { Overline, ProgressBar, TextButton } from '../ui/components';
 import { Screen } from '../ui/Shell';
 import styles from './Profile.module.css';
 import { cx, moduleClass } from '../ui/cx';
+import { useAuthActions, useAuthState } from '../auth/AuthContext';
+import { destroyAccountData } from '../storage/accountStore';
 
 export function ProfileScreen() {
   const { data } = useAppState();
   const actions = useAppActions();
+  const auth = useAuthState();
+  const authActions = useAuthActions();
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const [backupNote, setBackupNote] = useState<string | null>(null);
   const [storedKey, setStoredKey] = useState<string>('');
@@ -43,7 +47,7 @@ export function ProfileScreen() {
 
   useEffect(() => {
     void (async () => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen) return;
       setStoredKey(await loadApiKey(vault));
     })();
@@ -63,7 +67,7 @@ export function ProfileScreen() {
   const active = data.goals.filter((goal) => !goal.archived);
 
   const exportBackup = async () => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!vault?.isOpen) return;
     setBackupNote(null);
     try {
@@ -78,7 +82,7 @@ export function ProfileScreen() {
   };
 
   const restoreBackup = async (file: File | undefined) => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!file || !vault?.isOpen) return;
     setBackupNote(null);
     try {
@@ -96,7 +100,7 @@ export function ProfileScreen() {
   };
 
   const commitKey = async () => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!vault?.isOpen) return;
     if (!looksLikeApiKey(keyDraft)) {
       setKeyNote('That does not look like a key. Paste the whole thing, with no spaces.');
@@ -106,11 +110,11 @@ export function ProfileScreen() {
     setStoredKey(keyDraft.trim());
     // Never keep the plaintext in component state longer than the save needs.
     setKeyDraft('');
-    setKeyNote('Key saved. It is encrypted on this device with your passphrase.');
+    setKeyNote('Key saved on this device for this Axis account.');
   };
 
   const removeKey = async () => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!vault?.isOpen) return;
     await clearApiKey(vault);
     setStoredKey('');
@@ -133,6 +137,19 @@ export function ProfileScreen() {
       : storage.usage === null
         ? describePersistence(storage.persistence)
         : `${formatBytes(storage.usage)} stored. ${describePersistence(storage.persistence)}`;
+
+  const providers =
+    auth.user?.providers.map((provider) => (provider === 'apple' ? 'Apple' : 'Google')) ?? [];
+  const providerLabel = providers.length > 0 ? providers.join(' + ') : null;
+
+  const deleteAccount = () => {
+    const accountId = auth.user?.id;
+    if (!accountId) return;
+    void authActions.deleteAccount(() => destroyAccountData(accountId));
+  };
+
+  const accountMutationInProgress =
+    auth.status === 'signingOut' || auth.status === 'deletingAccount';
 
   return (
     <Screen className={styles.profile} label="You">
@@ -159,7 +176,7 @@ export function ProfileScreen() {
           <Overline muted>Active goals</Overline>
         </div>
         {active.length === 0 ? (
-          <p className={styles.blank}>No goals yet. The + tab is where you state one.</p>
+          <p className={styles.blank}>No goals yet. Start one from the Body tab.</p>
         ) : (
           <div className={styles.goals}>
             {active.map((goal) => {
@@ -221,7 +238,7 @@ export function ProfileScreen() {
         >
           <span className={styles.rowLabel}>Photo storage</span>
           <span className={styles.rowValue}>
-            {data.settings.keepPhotos ? 'On device, encrypted' : 'Measurements only'}
+            {data.settings.keepPhotos ? 'On this device' : 'Measurements only'}
           </span>
         </button>
 
@@ -280,7 +297,7 @@ export function ProfileScreen() {
           <Overline muted>Comparing</Overline>
         </div>
 
-        {/* The key is the user's, held in the vault. Baking one into the bundle
+        {/* The key is the user's, held in their local account store. Baking one into the bundle
             would put a shared secret in every copy of the app, readable by
             anyone who opens the JavaScript. */}
         {storedKey.length > 0 ? (
@@ -301,7 +318,8 @@ export function ProfileScreen() {
           <>
             <p className={styles.storage}>
               Axis compares your photos with Google&rsquo;s Gemini. Bring your own key from
-              aistudio.google.com — it is stored encrypted here and sent only to Google.
+              aistudio.google.com — it is stored on this device for your account and sent only to
+              Google.
             </p>
             <input
               className={styles.keyInput}
@@ -335,32 +353,40 @@ export function ProfileScreen() {
 
       <div>
         <div className={styles.sectionGap}>
-          <Overline muted>Security</Overline>
+          <Overline muted>Account</Overline>
         </div>
         <div className={styles.rows}>
-          <button
-            type="button"
-            className={styles.row}
-            onClick={() => {
-              const next =
-                data.settings.autoLockMinutes >= 30 ? 1 : data.settings.autoLockMinutes * 2;
-              void actions.updateSettings({ autoLockMinutes: Math.max(1, next) });
-            }}
-          >
-            <span className={styles.rowLabel}>Auto-lock</span>
-            <span className={styles.rowValue}>After {data.settings.autoLockMinutes} min idle</span>
-          </button>
+          <div className={styles.row}>
+            <span className={styles.rowLabel}>Signed in</span>
+            <span className={styles.rowValue}>
+              {auth.user?.email ?? providerLabel ?? 'Account'}
+            </span>
+          </div>
+
+          {providerLabel ? (
+            <div className={styles.row}>
+              <span className={styles.rowLabel}>Sign-in method</span>
+              <span className={styles.rowValue}>{providerLabel}</span>
+            </div>
+          ) : null}
 
           <button
             type="button"
             className={styles.row}
             onClick={() => {
-              void actions.updateSettings({ lockOnHide: !data.settings.lockOnHide });
+              void authActions.signOut();
             }}
+            disabled={accountMutationInProgress}
           >
-            <span className={styles.rowLabel}>Lock when hidden</span>
-            <span className={styles.rowValue}>{data.settings.lockOnHide ? 'On' : 'Off'}</span>
+            <span className={styles.rowLabel}>Sign out</span>
+            <span className={styles.rowValue}>Keeps local history</span>
           </button>
+
+          {auth.error ? <p className={styles.accountError}>{auth.error}</p> : null}
+
+          <div className={styles.sectionGap}>
+            <Overline muted>Privacy &amp; local data</Overline>
+          </div>
 
           <div className={styles.row}>
             <span className={styles.rowLabel}>Blocked network attempts</span>
@@ -376,35 +402,47 @@ export function ProfileScreen() {
 
           <button
             type="button"
-            className={styles.row}
+            className={cx(styles.row, styles.rowDanger)}
             onClick={() => {
-              actions.lock();
+              if (confirmWipe) void actions.wipe();
+              else setConfirmWipe(true);
             }}
+            disabled={accountMutationInProgress}
           >
-            <span className={styles.rowLabel}>Lock now</span>
-            <span className={styles.rowValue}>Drops the key</span>
+            <span className={styles.rowLabel}>
+              {confirmWipe ? 'Tap again to erase local history' : 'Erase local history'}
+            </span>
+            <span className={styles.rowValue}>
+              {confirmWipe ? 'Cannot be undone' : 'This account only'}
+            </span>
           </button>
 
           <button
             type="button"
             className={cx(styles.row, styles.rowDanger)}
             onClick={() => {
-              if (confirmWipe) void actions.wipe();
-              else setConfirmWipe(true);
+              if (confirmDeleteAccount) deleteAccount();
+              else setConfirmDeleteAccount(true);
             }}
+            disabled={accountMutationInProgress}
           >
             <span className={styles.rowLabel}>
-              {confirmWipe ? 'Tap again to erase everything' : 'Erase this device'}
+              {auth.status === 'deletingAccount'
+                ? 'Deleting your account…'
+                : confirmDeleteAccount
+                  ? 'Tap again to delete your account'
+                  : 'Delete Axis account'}
             </span>
-            <span className={styles.rowValue}>{confirmWipe ? 'Cannot be undone' : ''}</span>
+            <span className={styles.rowValue}>
+              {confirmDeleteAccount ? 'Account + local data' : ''}
+            </span>
           </button>
         </div>
       </div>
 
       <p className={styles.note}>
-        Measurements and photographs are encrypted with your passphrase and stored only in this
-        browser. Axis has no account, no server and no analytics — the network guard above counts
-        anything that tried to leave.
+        Measurements and photographs stay in this browser, separated by your signed-in account.
+        Firebase handles identity; your scan history is not uploaded with it.
       </p>
 
       {confirmWipe ? (
@@ -414,6 +452,17 @@ export function ProfileScreen() {
           }}
         >
           Cancel
+        </TextButton>
+      ) : null}
+
+      {confirmDeleteAccount ? (
+        <TextButton
+          onClick={() => {
+            setConfirmDeleteAccount(false);
+            authActions.clearError();
+          }}
+        >
+          Keep my account
         </TextButton>
       ) : null}
     </Screen>

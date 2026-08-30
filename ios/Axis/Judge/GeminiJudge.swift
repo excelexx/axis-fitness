@@ -128,7 +128,7 @@ struct GeminiJudge: VisualJudge {
                 }
                 try await Task.sleep(nanoseconds: UInt64(0.4 * pow(2.0, Double(attempt - 1)) * 1_000_000_000))
             } catch is CancellationError {
-                throw JudgeError.network(.init(message: "Cancelled"))
+                throw CancellationError()
             } catch let error as JudgeError {
                 throw error
             } catch {

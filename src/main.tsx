@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { installEgressGuard } from './security/egress';
+import { installFirebaseTrustedTypesPolicy } from './security/trustedTypes';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/global.css';
@@ -7,6 +8,7 @@ import './styles/global.css';
 // Before anything else: neutralise every network primitive. Installing this
 // first means no later import — however it arrives — gets an unguarded fetch.
 installEgressGuard();
+installFirebaseTrustedTypesPolicy();
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container missing');
@@ -17,10 +19,10 @@ createRoot(container).render(
   </StrictMode>,
 );
 
-// The shell must work offline even though judging does not. Everything except
-// the comparison itself — unlocking, browsing history, taking and storing a
-// photo — runs with no network, so a check-in taken on a train is kept and
-// simply carries no verdict yet.
+// Once a session has been restored, browsing history and taking/storing a photo
+// continue to work offline even though authentication refresh and judging need
+// the network. A check-in taken on a train is kept and simply carries no verdict
+// yet.
 //
 // Registering a worker is a script-URL sink, and the CSP requires Trusted Types
 // for those. Rather than install a permissive default policy — which would
