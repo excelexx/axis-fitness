@@ -123,6 +123,8 @@ These survived the red team intact.
 | Area | Path | Note |
 | --- | --- | --- |
 | Capability dossiers | `capabilities/{capture,body,face,skin,hair,hands,feet,posture,segmentation,depth,registration,statistics,compiler}/` | Wave 1. Taxonomy-organised. |
+| Judge leverage map | `reports/JUDGE_LEVERAGE.md` | Added 2026-08-30. What to work on next in this surface, ranked with reasoning. Finding: the surface is over-built relative to what is known about it — every harness the top of the list needs is built, tested and unused. |
+| Prompt as instrument | `capabilities/judge/PROMPT_AS_INSTRUMENT.md` | Added 2026-08-30. **Read before editing `JudgePrompt.swift`.** Three tiers of edit, and why several small version bumps are worse than one large one. |
 | Judge bake-off protocol | `benchmarks/JUDGE_BAKEOFF_PROTOCOL.md` | Added 2026-08-30. Runnable protocol answering judge gaps 1 and 4. **NOT RUN** — no result exists. |
 | Judge decision record | `decisions/JUDGE_PROVIDER_SELECTION.md` | Added 2026-08-30. Nine decisions, each with the evidence that would reverse it. |
 | On-device judging | `capabilities/judge/ON_DEVICE_EVALUATION_FRAMEWORK.md` | Added 2026-08-30. Acceptance criteria for the branch `JUDGE.md` §6 holds. Names no model — the criteria are the durable part. |

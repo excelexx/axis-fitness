@@ -1,6 +1,7 @@
 # State
 
-**Last updated:** 2026-08-28, after the consumer reframe.
+**Last updated:** 2026-08-30, after the judge-surface pass.
+**Previously:** 2026-08-28, after the consumer reframe.
 **Phase:** research and ecosystem mapping — **complete**. Prioritisation — **reset for B2C**.
 **Product status: NOT BLOCKED. Build the MVP.**
 
@@ -20,6 +21,49 @@ Read [`reports/CONSUMER_REFRAME.md`](reports/CONSUMER_REFRAME.md) first, then
 > 4. Widen to the 84 MVP-filter questions with bucket + direction + percentile outputs.
 > 5. Refusal list for the ~15% undetectable set, phrased as redirect not rejection.
 > 6. Instrument occasional duplicate captures to harvest per-user noise for free.
+
+---
+
+## 2026-08-30 — judge surface added
+
+**What changed in the product since this corpus ran:** the web app in `src/` was
+archived at tag `web-final` and the product is iOS-only. The adjudication
+surface — a multimodal LLM deciding whether a person's appearance changed — now
+ships in `ios/Axis/Judge/` with three providers behind one protocol. That
+capability did not exist when this corpus was written, so it had no dossier.
+
+**Added:**
+
+| Document | What it settles |
+| --- | --- |
+| `capabilities/judge/JUDGE.md` | The dossier. Introduces the `[implementation]` provenance tag. |
+| `capabilities/judge/CONFOUND_TAXONOMY.md` | C1–C9 and a coverage table across the three defence layers. |
+| `capabilities/judge/PROMPT_AS_INSTRUMENT.md` | Why editing the prompt is an instrument change, and the three tiers of edit. |
+| `capabilities/judge/ON_DEVICE_EVALUATION_FRAMEWORK.md` | Acceptance criteria for the held on-device branch. |
+| `benchmarks/JUDGE_BAKEOFF_PROTOCOL.md` | A runnable protocol. **NOT RUN.** |
+| `decisions/JUDGE_PROVIDER_SELECTION.md` | Nine decisions, each with its reversal condition. |
+| `reports/JUDGE_LEVERAGE.md` | What to do next in this surface, ranked. |
+
+**The finding worth carrying forward.** This surface is over-built relative to
+what is known about it. Three providers, a cache, a budget ledger, diagnostics,
+an agreement harness, a bake-off harness and a prompt-variant harness all exist
+and are tested. **Not one number has been produced by any of them.** The default
+model is chosen on a hand-run comparison whose sample was never preserved; no
+agreement-with-human-rater study exists; run-to-run determinism is assumed by
+the verdict cache and unverified; and the comparability gate properly covers one
+confound out of nine.
+
+That is not a criticism of the build — the harnesses had to exist before
+anything could be measured. It is the statement of where the next effort goes.
+
+**Next action for this surface:** run `benchmarks/JUDGE_BAKEOFF_PROTOCOL.md`.
+Ranks 1, 5 and 6 of `reports/JUDGE_LEVERAGE.md` are one afternoon and produce
+the evidence three other ranked items are waiting on.
+
+**Note on the ordering above.** The "Current next actions" list at the top of
+this file is written against the web app — `navigator.storage.persist()`,
+OpenCV.js — and predates the archive. Its reasoning about durability and capture
+quality still holds; its implementations do not.
 
 ---
 
