@@ -27,6 +27,7 @@ struct ComparisonSettingsView: View {
     @State private var cachedCount = 0
     @State private var health: JudgeDiagnostics.Summary?
     @State private var recentActivity: [JudgeDiagnosticEntry] = []
+    @State private var bundleURL: URL?
 
     #if AXIS_MOCK_AUTH
     @State private var useScripted = JudgeSettings.useScriptedJudge
@@ -58,6 +59,7 @@ struct ComparisonSettingsView: View {
             transparencyLink
             evaluationLink
             agreementLink
+            supportBundleCard
             footnote
         }
         .navigationTitle("Model comparisons")
@@ -503,6 +505,44 @@ struct ComparisonSettingsView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// There is no server, no crash reporter and no telemetry -- deliberately.
+    /// The cost is that a "comparisons stopped working" report has nothing
+    /// behind it. This is the version that respects the constraint: the person
+    /// generates it, reads it, and decides whether to send it.
+    private var supportBundleCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Diagnostics")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(
+                        """
+                        If comparisons stop working, this collects the settings and \
+                        recent outcomes into a text file you can read before sharing. \
+                        It contains no photos and no keys.
+                        """
+                    )
+                    .font(AxisFont.text(13, .regular))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    DarkButton(title: "Create support file") {
+                        Task { await makeBundle() }
+                    }
+                }
+            }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { bundleURL != nil },
+                set: { if !$0 { bundleURL = nil } }
+            )
+        ) {
+            if let bundleURL {
+                JudgeShareSheet(items: [bundleURL])
+            }
+        }
+    }
+
     private var footnote: some View {
         Text(
             """
@@ -623,6 +663,35 @@ struct ComparisonSettingsView: View {
                 note = Note(text: error.localizedDescription, tone: .bad)
             }
             await refreshCounters()
+        }
+    }
+
+    @MainActor
+    private func makeBundle() async {
+        let log = await JudgeDiagnostics.shared(for: accountID)
+        let bundle = JudgeSupportBundle.build(
+            selectedModel: JudgeSettings.selectedModel,
+            configuredProviders: JudgeCredentials.configuredProviders(accountID: accountID),
+            usage: await JudgeLedgers.shared(for: accountID).snapshot(),
+            diagnostics: await log.recent(),
+            health: await log.summary(),
+            agreement: await JudgeLabelStore.shared(for: accountID).report(),
+            cachedVerdicts: await JudgeCache.shared(for: accountID).count(),
+            appVersion: Bundle.main.shortVersion,
+            systemVersion: UIDevice.current.systemVersion,
+            deviceModel: UIDevice.current.model
+        )
+
+        // Written to a temporary file rather than shared as a String, so the
+        // share sheet offers "Save to Files" and Mail attachment rather than
+        // pasting a wall of text into a message body.
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(bundle.suggestedFilename)
+        do {
+            try bundle.text.write(to: url, atomically: true, encoding: .utf8)
+            bundleURL = url
+        } catch {
+            note = Note(text: "The support file could not be written.", tone: .bad)
         }
     }
 
