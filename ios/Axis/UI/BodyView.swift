@@ -13,24 +13,9 @@ struct BodyRootView: View {
     @State private var pendingCapture: BodyCaptureDraft?
     @State private var latestSavedSession: BodyScanSession?
     @StateObject private var library: BodyLibrary
-    @Binding private var usesDarkSurface: Bool
 
-    init(accountID: String, usesDarkSurface: Binding<Bool>) {
+    init(accountID: String) {
         _library = StateObject(wrappedValue: BodyLibrary(accountID: accountID))
-        _usesDarkSurface = usesDarkSurface
-    }
-
-    private var screenUsesDarkSurface: Bool {
-        switch route {
-        case .capture, .processing:
-            return true
-        case .dashboard, .measurement, .dataManagement:
-            return false
-        case .preparation, .readout, .bodyChanges, .timeline:
-            return false
-        case .photoViewer:
-            return true
-        }
     }
 
     var body: some View {
@@ -152,9 +137,6 @@ struct BodyRootView: View {
         .animation(.easeInOut(duration: 0.22), value: route)
         .module(.body)
         .environmentObject(library)
-        .onChange(of: screenUsesDarkSurface, initial: true) { _, isDark in
-            usesDarkSurface = isDark
-        }
         .task {
             await library.load()
         }

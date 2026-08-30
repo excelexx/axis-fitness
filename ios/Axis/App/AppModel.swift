@@ -23,7 +23,11 @@ final class AppModel: ObservableObject {
     init(authentication: AuthenticationService? = nil) {
         // Default arguments are evaluated outside the caller's actor context.
         // Construct the main-actor service inside this main-actor initializer.
+        #if AXIS_MOCK_AUTH
+        self.authentication = authentication ?? DebugAuthenticationSelector.make()
+        #else
         self.authentication = authentication ?? FirebaseAuthenticationService()
+        #endif
     }
 
     func boot() async {

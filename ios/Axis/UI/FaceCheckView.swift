@@ -467,31 +467,23 @@ struct FaceCheckView: View {
             let gate = Comparability.compare(baseline: referenceUIImage, current: image)
             if let warning = gate.warning { noticeText = warning }
 
-            var verdict: Verdict?
-            var judgeId: String?
-            var judgeError: String?
-
-            if !gate.ok {
-                judgeError = gate.reason
-            } else if apiKey.isEmpty {
-                judgeError = "No model key set yet, so this photo was saved without a verdict. Add one under You."
+            // The pair is gated before a call is spent on it; everything past
+            // that gate is the judge's business and lives behind the runner.
+            let outcome: FaceJudgeOutcome
+            if gate.ok {
+                outcome = await FaceJudgeRunner.run(
+                    baselineJPEG: referenceData,
+                    currentJPEG: jpeg,
+                    target: target,
+                    daysApart: daysBetween(reference.at, Date()),
+                    in: vault
+                )
             } else {
-                let judge = GeminiJudge(apiKey: apiKey)
-                do {
-                    verdict = try await judge.compare(.init(
-                        baselineJPEG: referenceData, currentJPEG: jpeg,
-                        target: target.label, goal: target.goal,
-                        daysApart: daysBetween(reference.at, Date())
-                    ))
-                    judgeId = judge.id
-                } catch is CancellationError {
-                    return
-                } catch let error as JudgeError {
-                    judgeError = error.localizedDescription
-                } catch {
-                    judgeError = error.localizedDescription
-                }
+                outcome = FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: gate.reason)
             }
+            let verdict = outcome.verdict
+            let judgeId = outcome.judgeId
+            let judgeError = outcome.errorText
 
             try Task.checkCancellation()
             let created = try await FaceStore.recordCheckIn(

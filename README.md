@@ -16,26 +16,46 @@ an account requires fresh provider authentication, deletes the Firebase
 identity, and then attempts to remove only that account's local partition. Axis
 reports and retries a local cleanup that is temporarily blocked.
 
-## Run the web app
+## Run the iOS app
+
+Requires Xcode 26 or newer. The Xcode project is generated, not committed, so
+generate it first:
 
 ```bash
-npm install
-npm run dev
+brew install xcodegen
+make verify
 ```
 
-Open <http://127.0.0.1:5173>. Without Firebase client configuration, the
-entrance renders normally and explains that sign-in is unavailable for that
-build. Copy `.env.example` to an untracked local environment file to enable the
-providers; [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md) has the complete
-Apple, Google, web, and iOS setup.
+`make verify` regenerates the project, builds for the simulator and runs the
+test suite. There is no CI — this is the only gate, so run it before you push.
+
+To open the app in Xcode:
 
 ```bash
-npm run verify   # formatting, lint, types, tests, build, egress and key checks
-npm run test
-npm run build
+cd ios && xcodegen generate && open Axis.xcodeproj
 ```
 
-Node 20.11 or newer is required.
+Set your own signing team once, in a file git ignores:
+
+```bash
+cp ios/Configs/Signing.local.xcconfig.example ios/Configs/Signing.local.xcconfig
+```
+
+Without Firebase configuration the app signs in to a local development account
+so every tab is reachable. Drop a real `GoogleService-Info.plist` into
+`ios/Axis/Resources/` and it switches to real Apple and Google sign-in with no
+code change; [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md) has the full
+setup. The development account is compiled out of release builds.
+
+## The archived web app
+
+Axis began as a React web app that reached feature parity with the native app.
+It was retired so there is one implementation rather than two drifting copies.
+It remains at the `web-final` tag:
+
+```bash
+git show web-final:src/judge/gemini.ts
+```
 
 ## Product behavior
 

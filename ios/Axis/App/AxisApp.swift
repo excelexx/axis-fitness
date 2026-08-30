@@ -42,7 +42,7 @@ struct RootView: View {
     }
 }
 
-enum Tab: String, CaseIterable, Identifiable {
+enum AxisTab: String, CaseIterable, Identifiable {
     case today, body, face, you
     var id: String { rawValue }
 
@@ -79,69 +79,27 @@ enum Tab: String, CaseIterable, Identifiable {
 /// owning module rather than competing with navigation in the tab bar.
 struct MainTabView: View {
     let user: AuthenticatedUser
-    @State private var tab: Tab = .today
-    @State private var bodyUsesDarkSurface = false
-
-    private var tabBarSurface: TabBarSurface {
-        tab == .body && bodyUsesDarkSurface ? .dark : .light
-    }
+    @State private var tab: AxisTab = .today
 
     var body: some View {
         TabView(selection: $tab) {
-            TodayDashboardView { tab = .body }
-                .tabItem {
-                    Label(Tab.today.label, systemImage: Tab.today.glyph)
-                }
-                .tag(Tab.today)
+            Tab(AxisTab.today.label, systemImage: AxisTab.today.glyph, value: AxisTab.today) {
+                TodayDashboardView { tab = .body }
+            }
 
-            BodyRootView(
-                accountID: user.id,
-                usesDarkSurface: $bodyUsesDarkSurface
-            )
-                .tabItem {
-                    Label(Tab.body.label, systemImage: Tab.body.glyph)
-                }
-                .tag(Tab.body)
+            Tab(AxisTab.body.label, systemImage: AxisTab.body.glyph, value: AxisTab.body) {
+                BodyRootView(accountID: user.id)
+            }
 
-            TrackerListView(scope: .all)
-                .tabItem {
-                    Label(Tab.face.label, systemImage: Tab.face.glyph)
-                }
-                .tag(Tab.face)
+            Tab(AxisTab.face.label, systemImage: AxisTab.face.glyph, value: AxisTab.face) {
+                TrackerListView(scope: .all)
+            }
 
-            ProfileView()
-                .tabItem {
-                    Label(Tab.you.label, systemImage: Tab.you.glyph)
-                }
-                .tag(Tab.you)
+            Tab(AxisTab.you.label, systemImage: AxisTab.you.glyph, value: AxisTab.you) {
+                ProfileView()
+            }
         }
         .tint(tab.tint)
-        .background(Tokens.bg)
-        // The system's translucent tab bar samples whatever is behind it. A
-        // dark Body route could therefore leave the bar dark after moving to
-        // a light tab. Give it the selected screen's surface explicitly so
-        // both the fill and the system icon treatment update with the screen.
-        .toolbarBackground(tabBarSurface.color, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
-        .toolbarColorScheme(tabBarSurface.colorScheme, for: .tabBar)
-    }
-}
-
-private enum TabBarSurface {
-    case light
-    case dark
-
-    var color: Color {
-        switch self {
-        case .light: Tokens.bg
-        case .dark: Tokens.cameraBg
-        }
-    }
-
-    var colorScheme: ColorScheme {
-        switch self {
-        case .light: .light
-        case .dark: .dark
-        }
+        .tabBarMinimizeBehavior(.onScrollDown)
     }
 }
