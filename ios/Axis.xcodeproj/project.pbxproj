@@ -85,6 +85,7 @@
 		A21000000000000000000001 /* Authentication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Authentication.swift; sourceTree = "<group>"; };
 		A21000000000000000000002 /* AccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStore.swift; sourceTree = "<group>"; };
 		A21000000000000000000003 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
+		A21000000000000000000004 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		AF9B2CE7A3F7B406EF8BA7BC /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		B0D100000000000000000002 /* BodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyView.swift; sourceTree = "<group>"; };
 		C1B100000000000000000001 /* BodyModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyModels.swift; sourceTree = "<group>"; };
@@ -250,6 +251,7 @@
 				1EAED25C33070E35BB6C1A8A /* Assets.xcassets */,
 				B72488EECD05DB75A57C495A /* Axis.entitlements */,
 				B0F300000000000000000001 /* Fonts */,
+				A21000000000000000000004 /* GoogleService-Info.plist */,
 				2545056FAA434BA9388A2B8F /* Info.plist */,
 			);
 			path = Resources;
@@ -317,6 +319,7 @@
 				4E4B20AA22895B79A44D4C2C /* Sources */,
 				A40000000000000000000001 /* Frameworks */,
 				1FF324A0DD18E72B29AE0701 /* Resources */,
+				A12000000000000000000004 /* Bundle Firebase configuration when available */,
 			);
 			buildRules = (
 			);
@@ -389,6 +392,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A12000000000000000000004 /* Bundle Firebase configuration when available */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle Firebase configuration when available";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "CONFIG_PATH=\"${PROJECT_DIR}/Axis/Resources/GoogleService-Info.plist\"\nif [ -f \"${CONFIG_PATH}\" ]; then\n    /bin/cp \"${CONFIG_PATH}\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist\"\nelse\n    echo \"warning: Firebase configuration not present; Google sign-in will be unavailable.\"\nfi\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		D1A100000000000000000005 /* Sources */ = {
