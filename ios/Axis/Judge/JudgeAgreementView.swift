@@ -17,6 +17,7 @@ struct JudgeAgreementView: View {
 
     @State private var report: JudgeAgreementReport?
     @State private var labels: [JudgeLabel] = []
+    @State private var progress: JudgeReviewQueue.Progress?
 
     private var accountID: String { model.currentUser?.id ?? "" }
 
@@ -27,6 +28,7 @@ struct JudgeAgreementView: View {
     var body: some View {
         Screen {
             header
+            reviewLink
 
             if let report {
                 summaryCard(report)
@@ -45,6 +47,63 @@ struct JudgeAgreementView: View {
         .navigationTitle("Agreement")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
+        // A reading given on the review screen changes both numbers here, and
+        // `.task` does not run again when that screen is popped.
+        .onAppear { Task { await reload() } }
+    }
+
+    /// The way in.
+    ///
+    /// This screen has been able to report an agreement rate since it shipped
+    /// and has never had one, because nothing in the app recorded a reading.
+    /// The entry point belongs here specifically: this is where a person finds
+    /// out the record is empty, so it is the only place the question "how do I
+    /// fill it in" is actually being asked.
+    private var reviewLink: some View {
+        NavigationLink {
+            JudgeReviewListView()
+        } label: {
+            Card {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Read verdicts yourself")
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text(reviewDetail)
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Tokens.ink.opacity(0.45))
+                    .frame(width: 3)
+                    .padding(.vertical, 14)
+                    .padding(.leading, 1)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var reviewDetail: String {
+        guard let progress, progress.judged > 0 else {
+            return "Axis shows you the photos and asks what you see, before saying what it saw."
+        }
+        guard progress.pending > 0 else {
+            return progress.summary
+        }
+        return "\(progress.pending) waiting. You answer first; Axis answers second."
     }
 
     // MARK: - Sections
@@ -269,6 +328,9 @@ struct JudgeAgreementView: View {
         let store = await JudgeLabelStore.shared(for: accountID)
         report = await store.report()
         labels = await store.all()
+        if let vault = model.store {
+            progress = await JudgeReviewQueue.progress(accountID: accountID, in: vault)
+        }
     }
 
     @MainActor
