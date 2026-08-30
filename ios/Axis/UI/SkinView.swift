@@ -31,6 +31,7 @@ struct SkinView: View {
     @State private var corrections: [SkinCorrection] = []
     @State private var loaded = false
     @State private var loadError: String?
+    @State private var showingScan = false
 
     var body: some View {
         Screen {
@@ -45,6 +46,11 @@ struct SkinView: View {
                 selection: $panel,
                 accessibilityLabel: "Section"
             )
+            .padding(.bottom, 2)
+
+            PrimaryButton(title: reading?.measured == true ? "New skin scan" : "Scan my skin") {
+                showingScan = true
+            }
             .padding(.bottom, 2)
 
             if !loaded {
@@ -76,6 +82,9 @@ struct SkinView: View {
         .module(.face)
         .task { await reload() }
         .refreshable { await reload() }
+        .fullScreenCover(isPresented: $showingScan) {
+            SkinScanView { Task { await reload() } }
+        }
     }
 
     // MARK: - Empty
