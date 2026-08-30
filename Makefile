@@ -43,6 +43,7 @@ verify: skin build test
 # targets above it.
 skin:
 	./ios/Tools/typecheck-skin.sh
+	./ios/Tools/check-skin-ui.sh
 	./ios/Tools/check-skin-tests.sh
 	./ios/Tools/verify-skin.sh
 

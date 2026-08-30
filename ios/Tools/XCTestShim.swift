@@ -73,4 +73,6 @@ func XCTAssertLessThanOrEqual<T: Comparable>(_ lhs: @autoclosure () throws -> T,
 
 // Void, matching the real signature: `return XCTFail("…")` inside a Void test
 // function is idiomatic and has to keep compiling.
+func XCTExpectFailure(_ message: @autoclosure () -> String = "", options: Any? = nil) {}
+
 func XCTFail(_ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {}
