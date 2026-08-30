@@ -20,6 +20,24 @@ import Foundation
 struct PanelOutcome: Codable, Identifiable, Equatable {
     let id: UUID
     let at: Date
+    /// Which pair this panel answered, as the verdict cache's key.
+    ///
+    /// **Not the check-in id**, because there isn't one yet: the check-in
+    /// record is created after the judge returns, so at the moment a panel
+    /// answers, the thing it answered about has no identity. The cache key is
+    /// derived deterministically from the two images plus the question and the
+    /// prompt version, so a screen holding the same pair can recompute it and
+    /// find this record.
+    ///
+    /// Optional because records written before this field existed have none,
+    /// and a stored record must keep decoding — the rule every other persisted
+    /// field here follows.
+    ///
+    /// Carried so the review screen can show a panel's working. A combined
+    /// verdict with the working discarded is a verdict nobody can check, and
+    /// "unclear" reads very differently when it means two models flatly
+    /// contradicted each other.
+    var pairFingerprint: String?
     /// The panel's identifier, so a record made by a two-model panel is never
     /// mixed into a three-model one's rate.
     let panelId: String
@@ -45,6 +63,7 @@ struct PanelOutcome: Codable, Identifiable, Equatable {
     init(
         id: UUID = UUID(),
         at: Date = Date(),
+        pairFingerprint: String? = nil,
         panelId: String,
         responded: Int,
         agreeing: Int,
@@ -53,6 +72,7 @@ struct PanelOutcome: Codable, Identifiable, Equatable {
     ) {
         self.id = id
         self.at = at
+        self.pairFingerprint = pairFingerprint
         self.panelId = panelId
         self.responded = responded
         self.agreeing = agreeing
@@ -60,7 +80,12 @@ struct PanelOutcome: Codable, Identifiable, Equatable {
         self.opinions = opinions
     }
 
-    init(_ consensus: EnsembleJudge.Consensus, panelId: String, at: Date = Date()) {
+    init(
+        _ consensus: EnsembleJudge.Consensus,
+        panelId: String,
+        pairFingerprint: String? = nil,
+        at: Date = Date()
+    ) {
         var opinions: [String: Direction] = [:]
         for opinion in consensus.opinions {
             guard let verdict = opinion.verdict else { continue }
@@ -69,6 +94,7 @@ struct PanelOutcome: Codable, Identifiable, Equatable {
         self.init(
             id: UUID(),
             at: at,
+            pairFingerprint: pairFingerprint,
             panelId: panelId,
             responded: consensus.responded,
             agreeing: consensus.agreeing,
@@ -195,6 +221,12 @@ actor JudgeDisagreementLog {
     /// Newest first.
     func recent(limit: Int = capacity) -> [PanelOutcome] {
         Array(outcomes.prefix(limit))
+    }
+
+    /// What a panel said about one pair, if a panel answered it and the record
+    /// has not aged out of the bounded log.
+    func outcome(forPair fingerprint: String) -> PanelOutcome? {
+        outcomes.first { $0.pairFingerprint == fingerprint }
     }
 
     func clear() {

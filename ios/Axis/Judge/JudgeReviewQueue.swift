@@ -145,6 +145,70 @@ enum JudgeReviewQueue {
         return (reference, current)
     }
 
+    /// What a panel said about this pair, if a panel answered it.
+    ///
+    /// Recomputes the verdict cache's key from the two photographs and looks
+    /// the record up by it — see `PanelOutcome.pairFingerprint` for why the
+    /// record is not keyed on a check-in id.
+    ///
+    /// Reconstructs an `EnsembleJudge.Consensus` from the stored directions so
+    /// the review screen can render the panel's working with the component that
+    /// already exists. The reconstruction is lossy on purpose: per-member
+    /// confidences and evidence are not persisted, because the panel's working
+    /// is a *record of disagreement* and the parts of it worth keeping are who
+    /// said what. Members are given the combined confidence so nothing on
+    /// screen claims a number that was never stored.
+    static func consensus(
+        for item: JudgeReviewItem,
+        images: (reference: Data?, current: Data),
+        accountID: String
+    ) async -> EnsembleJudge.Consensus? {
+        guard let judgeId = item.judgeId, judgeId.hasPrefix("ensemble("),
+            let reference = images.reference
+        else { return nil }
+
+        // Prepared exactly as the runner prepared it, or the fingerprint will
+        // not match.
+        let prepared = JudgeImagePipeline.prepare(
+            CompareRequest(
+                baselineJPEG: reference,
+                currentJPEG: images.current,
+                target: item.targetLabel,
+                goal: item.goal,
+                daysApart: item.daysApart
+            ),
+            for: JudgeSettings.providersInUse
+        ).request
+
+        let fingerprint = JudgeCache.key(
+            request: prepared, judgeId: judgeId, promptVersion: item.promptVersion)
+        let log = await JudgeDisagreementLog.shared(for: accountID)
+        guard let outcome = await log.outcome(forPair: fingerprint) else { return nil }
+
+        return EnsembleJudge.Consensus(
+            verdict: item.verdict,
+            opinions: outcome.opinions
+                .map { judge, direction in
+                    EnsembleJudge.Opinion(
+                        judgeId: judge,
+                        verdict: Verdict(
+                            direction: direction,
+                            magnitude: nil,
+                            confidence: item.verdict.confidence,
+                            evidence: [],
+                            confounds: []
+                        ),
+                        failure: nil
+                    )
+                }
+                // Sorted so the same panel renders the same way twice; a
+                // dictionary's order is a race.
+                .sorted { $0.judgeId < $1.judgeId },
+            responded: outcome.responded,
+            agreeing: outcome.agreeing
+        )
+    }
+
     /// Records a person's reading.
     ///
     /// `judgedDirection` is stored on the label rather than looked up later, so

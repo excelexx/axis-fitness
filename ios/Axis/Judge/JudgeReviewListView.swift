@@ -215,6 +215,7 @@ private struct ReviewLoader: View {
 
     @EnvironmentObject private var model: AppModel
     @State private var images: (reference: Data?, current: Data)?
+    @State private var consensus: EnsembleJudge.Consensus?
     @State private var failed = false
 
     var body: some View {
@@ -223,7 +224,8 @@ private struct ReviewLoader: View {
                 JudgeVerdictReviewView(
                     item: item,
                     referenceImage: images.reference,
-                    currentImage: images.current
+                    currentImage: images.current,
+                    consensus: consensus
                 ) { direction in
                     Task {
                         await JudgeReviewQueue.record(
@@ -257,6 +259,10 @@ private struct ReviewLoader: View {
                 return
             }
             images = loaded
+            // Looked up after the photographs, because it needs them: the
+            // panel's record is keyed on the pair, not on a check-in.
+            consensus = await JudgeReviewQueue.consensus(
+                for: item, images: loaded, accountID: accountID)
         }
     }
 }

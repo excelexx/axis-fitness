@@ -173,8 +173,12 @@ enum FaceJudgeRunner {
                 // Recorded here rather than at the surface, because the whole
                 // point is the rate across every comparison — including the
                 // ones nobody scrolled back to look at.
+                // Keyed on the pair rather than on a check-in, which does not
+                // exist yet — see `PanelOutcome.pairFingerprint`.
                 await JudgeDisagreementLog.shared(for: accountID)
-                    .record(PanelOutcome(reached, panelId: panel.id))
+                    .record(
+                        PanelOutcome(
+                            reached, panelId: panel.id, pairFingerprint: cacheKey))
             } else {
                 verdict = try await judge.compare(request)
             }

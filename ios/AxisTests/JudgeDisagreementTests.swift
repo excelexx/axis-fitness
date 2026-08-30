@@ -248,3 +248,117 @@ final class JudgeDisagreementTests: XCTestCase {
             JudgeAgreementReport.minimumUsefulSample)
     }
 }
+
+/// Keying a panel's record on the pair rather than on a check-in.
+///
+/// The check-in record is created *after* the judge returns, so at the moment
+/// a panel answers, the thing it answered about has no identity yet. The
+/// verdict cache's key is derived from the two images plus the question and the
+/// prompt version, so a screen holding the same pair can recompute it.
+final class PanelOutcomeKeyingTests: XCTestCase {
+
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        super.setUp()
+        suiteName = "panel-keying-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+        super.tearDown()
+    }
+
+    private var request: CompareRequest {
+        CompareRequest(
+            baselineJPEG: Data("baseline".utf8),
+            currentJPEG: Data("current".utf8),
+            target: "Left cheek",
+            goal: .decrease,
+            daysApart: 21
+        )
+    }
+
+    func testAnOutcomeIsFoundByTheFingerprintThatWasRecorded() async {
+        let log = JudgeDisagreementLog(accountID: "t", defaults: defaults)
+        let fingerprint = JudgeCache.key(request: request, judgeId: "ensemble(a+b)")
+
+        await log.record(
+            PanelOutcome(
+                pairFingerprint: fingerprint,
+                panelId: "ensemble(a+b)",
+                responded: 2,
+                agreeing: 1,
+                direction: .unclear,
+                opinions: ["a": .improved, "b": .worse]
+            )
+        )
+
+        let found = await log.outcome(forPair: fingerprint)
+        XCTAssertEqual(found?.opinions, ["a": .improved, "b": .worse])
+    }
+
+    /// The fingerprint has to be reproducible from the same inputs, or the
+    /// review screen looks up a key nothing was ever filed under.
+    func testTheFingerprintIsDeterministicForTheSamePair() {
+        XCTAssertEqual(
+            JudgeCache.key(request: request, judgeId: "ensemble(a+b)"),
+            JudgeCache.key(request: request, judgeId: "ensemble(a+b)")
+        )
+    }
+
+    /// And it has to separate what should stay separate, or one pair's working
+    /// is shown against another's.
+    func testDifferentPairsAndPanelsGetDifferentFingerprints() {
+        let base = JudgeCache.key(request: request, judgeId: "ensemble(a+b)")
+
+        var otherImages = request
+        otherImages.currentJPEG = Data("something else".utf8)
+
+        XCTAssertNotEqual(base, JudgeCache.key(request: otherImages, judgeId: "ensemble(a+b)"))
+        XCTAssertNotEqual(base, JudgeCache.key(request: request, judgeId: "ensemble(a+b+c)"))
+        XCTAssertNotEqual(
+            base,
+            JudgeCache.key(request: request, judgeId: "ensemble(a+b)", promptVersion: 99))
+    }
+
+    /// A record written before the field existed still decodes, and simply has
+    /// no working to show.
+    func testARecordWithNoFingerprintIsNotMatchedByAnything() async {
+        let log = JudgeDisagreementLog(accountID: "t", defaults: defaults)
+        await log.record(
+            PanelOutcome(
+                panelId: "ensemble(a+b)",
+                responded: 2,
+                agreeing: 2,
+                direction: .improved,
+                opinions: ["a": .improved, "b": .improved]
+            )
+        )
+
+        let report = await log.report()
+        XCTAssertEqual(report.total, 1, "it still counts toward the rate")
+
+        let found = await log.outcome(
+            forPair: JudgeCache.key(request: request, judgeId: "ensemble(a+b)"))
+        XCTAssertNil(found, "but it cannot be attributed to a pair")
+    }
+
+    /// Decoding a record written by a build that had no `pairFingerprint`.
+    func testAStoredRecordFromAnOlderBuildStillDecodes() throws {
+        let legacy = """
+            [{"id":"\(UUID().uuidString)","at":780000000,"panelId":"ensemble(a+b)",\
+            "responded":2,"agreeing":2,"direction":"improved",\
+            "opinions":{"a":"improved","b":"improved"}}]
+            """
+
+        let decoded = try JSONDecoder().decode(
+            [PanelOutcome].self, from: Data(legacy.utf8))
+
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertNil(decoded[0].pairFingerprint)
+        XCTAssertEqual(decoded[0].responded, 2)
+    }
+}
