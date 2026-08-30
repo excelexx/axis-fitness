@@ -163,34 +163,49 @@ struct TodayDashboardView: View {
             Button {
                 showingCreate = true
             } label: {
+                // A full-bleed accent plate the width of the screen shouts at
+                // someone who has not yet decided to do anything. The accent
+                // now carries the eye through the overline and the arrow
+                // instead of through a wall of colour, and the surround is the
+                // ordinary card surface.
                 VStack(alignment: .leading, spacing: 11) {
-                    Overline("Start here", tint: .white)
+                    Overline("Start here", tint: Module.body.accent.deep)
                     Text("Choose something\nworth noticing")
                         .font(AxisFont.display(28, .heavy))
                         .tracking(-0.6)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.ink)
                     Text("Your first photo becomes the reference. Axis will help you repeat the view and tell you when the evidence supports a direction.")
                         .font(AxisFont.text(13.5, .medium))
                         .lineSpacing(5)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.textMuted2)
                     HStack {
                         Text("Set my first focus")
                             .font(AxisFont.display(16, .heavy))
+                            .foregroundStyle(Tokens.ink)
                         Spacer()
                         Image(systemName: "arrow.right")
                             .font(.system(size: 16, weight: .bold))
                             .frame(width: 44, height: 44)
-                            .foregroundStyle(Module.body.accent.deep)
-                            .background(.white, in: Circle())
+                            .foregroundStyle(.white)
+                            .background(Module.body.accent.accent, in: Circle())
                     }
-                    .foregroundStyle(.white)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
                 .background(
-                    Module.body.accent.deep,
+                    Tokens.surface,
                     in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous)
                 )
+                // One accent rule rather than an accent field. Enough to mark
+                // this as the primary thing on the screen without owning it.
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(Module.body.accent.accent)
+                        .frame(width: 4)
+                        .padding(.vertical, 18)
+                        .padding(.leading, 1)
+                        .accessibilityHidden(true)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Set my first focus")

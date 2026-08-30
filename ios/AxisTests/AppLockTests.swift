@@ -288,21 +288,100 @@ final class AppLockTests: XCTestCase {
         lock.lockNow()
         await lock.authenticate()
 
-        lock.openBecauseUnavailable()
+        lock.escape()
 
         XCTAssertEqual(lock.state, .open)
     }
 
-    /// But that escape hatch must not be reachable from a plain locked state,
-    /// or it would be a way past the lock rather than out of a dead end.
-    func testTheEscapeHatchDoesNothingWhenMerelyLocked() {
+    /// The escape must not be reachable from a plain locked state, or it would
+    /// be a way past the lock rather than out of a dead end.
+    func testTheEscapeIsNotOfferedFromAPlainLockedState() {
         let (lock, _) = makeLock()
         lock.isEnabled = true
         lock.lockNow()
 
-        lock.openBecauseUnavailable()
+        XCTAssertFalse(lock.shouldOfferEscape)
+        lock.escape()
 
-        XCTAssertEqual(lock.state, .locked)
+        XCTAssertEqual(lock.state, .locked, "the escape must do nothing before it is offered")
+        XCTAssertTrue(lock.isEnabled)
+    }
+
+    /// The case the simulator surfaced: `canEvaluatePolicy` returns true, so
+    /// the lock is offered and enabled, but authentication can never actually
+    /// succeed — no enrolled biometry and no device passcode. Those attempts
+    /// come back as cancellations, not errors, so the `.unavailable` route
+    /// never fires and the person is shut out of their own photographs with
+    /// nothing but a button that re-prompts.
+    func testRepeatedFailuresEventuallyOfferTheEscape() async {
+        let context = StubContext()
+        context.evaluateResult = .failure(
+            NSError(domain: LAError.errorDomain, code: LAError.userCancel.rawValue)
+        )
+        let (lock, _) = makeLock(context: context)
+        lock.isEnabled = true
+
+        for attempt in 1...AppLock.attemptsBeforeEscape {
+            lock.lockNow()
+            await lock.authenticate()
+            XCTAssertEqual(lock.failedAttempts, attempt)
+        }
+
+        XCTAssertTrue(lock.shouldOfferEscape)
+    }
+
+    /// Taking it turns the lock **off**, not merely open. Opening it alone
+    /// would put the person straight back at the same wall next launch.
+    func testTakingTheEscapeDisablesTheLock() async {
+        let context = StubContext()
+        context.evaluateResult = .success(false)
+        let (lock, _) = makeLock(context: context)
+        lock.isEnabled = true
+
+        for _ in 1...AppLock.attemptsBeforeEscape {
+            lock.lockNow()
+            await lock.authenticate()
+        }
+        lock.escape()
+
+        XCTAssertEqual(lock.state, .open)
+        XCTAssertFalse(lock.isEnabled, "reopening alone would trap them again next launch")
+    }
+
+    func testASuccessfulUnlockResetsTheFailureCount() async {
+        let context = StubContext()
+        context.evaluateResult = .success(false)
+        let (lock, _) = makeLock(context: context)
+        lock.isEnabled = true
+
+        lock.lockNow()
+        await lock.authenticate()
+        XCTAssertEqual(lock.failedAttempts, 1)
+
+        context.evaluateResult = .success(true)
+        lock.lockNow()
+        await lock.authenticate()
+
+        XCTAssertEqual(lock.failedAttempts, 0)
+        XCTAssertFalse(lock.shouldOfferEscape)
+    }
+
+    /// An unavailable lock still offers it immediately, without waiting for
+    /// three attempts that cannot succeed.
+    func testAnUnavailableLockOffersTheEscapeAtOnce() async {
+        let context = StubContext()
+        context.evaluateResult = .failure(
+            NSError(domain: LAError.errorDomain, code: LAError.passcodeNotSet.rawValue)
+        )
+        let (lock, _) = makeLock(context: context)
+        lock.isEnabled = true
+        lock.lockNow()
+
+        await lock.authenticate()
+
+        XCTAssertTrue(lock.shouldOfferEscape)
+        lock.escape()
+        XCTAssertEqual(lock.state, .open)
     }
 
     // MARK: - Capability

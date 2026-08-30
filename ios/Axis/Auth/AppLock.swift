@@ -37,6 +37,25 @@ final class AppLock: ObservableObject {
 
     @Published private(set) var state: State = .open
 
+    /// Consecutive attempts that did not open the lock.
+    ///
+    /// `canEvaluatePolicy` can return true on a device where authentication can
+    /// never actually succeed — a simulator with no enrolled biometry and no
+    /// passcode is the reproducible case, and a device whose passcode was
+    /// removed after the lock was enabled is the real one. The `.unavailable`
+    /// escape hatch needs an *error* to trigger, and those situations produce a
+    /// cancellation instead, so without this the person is shut out of their own
+    /// photographs with nothing but a button that re-prompts.
+    @Published private(set) var failedAttempts = 0
+
+    /// After this many, offer the way out.
+    static let attemptsBeforeEscape = 3
+
+    var shouldOfferEscape: Bool {
+        if case .unavailable = state { return true }
+        return failedAttempts >= Self.attemptsBeforeEscape
+    }
+
     /// Whether the person has turned it on. Stored per account, so one person's
     /// choice does not lock another's account on the same device.
     private let accountID: String
@@ -67,6 +86,7 @@ final class AppLock: ObservableObject {
             // Turning it on must not lock the person out of the screen they
             // just used to turn it on.
             state = .open
+            failedAttempts = 0
         }
     }
 
@@ -173,6 +193,7 @@ final class AppLock: ObservableObject {
                 localizedReason: "Unlock Axis to see your check-ins."
             )
             state = ok ? .open : .locked
+            failedAttempts = ok ? 0 : failedAttempts + 1
         } catch {
             let nsError = error as NSError
             // A cancellation is the person choosing not to unlock right now,
@@ -180,18 +201,30 @@ final class AppLock: ObservableObject {
             // reporting an error would make an ordinary action look broken.
             if Self.isCancellation(nsError) {
                 state = .locked
+                // Counted. A cancellation is an ordinary choice, but a run of
+                // them on a device that cannot authenticate is indistinguishable
+                // from being stuck, and the way out has to appear either way.
+                failedAttempts += 1
             } else {
                 state = .unavailable(Self.describe(nsError) ?? "Axis could not verify it is you.")
             }
         }
     }
 
-    /// Escape hatch for the state where biometrics and passcode are both
-    /// unavailable — a device with no passcode set, most likely. Locking
-    /// someone out of their own photographs because the device has no passcode
-    /// would be a worse outcome than the exposure the lock prevents.
-    func openBecauseUnavailable() {
-        guard case .unavailable = state else { return }
+    /// The way out.
+    ///
+    /// Reachable either when authentication reported itself unavailable, or
+    /// after `attemptsBeforeEscape` consecutive attempts that did not open it.
+    /// Being shut out of your own photographs because the device cannot satisfy
+    /// a lock you enabled is a worse outcome than the exposure the lock
+    /// prevents, and it is not recoverable from inside the app.
+    ///
+    /// Turns the lock off rather than merely opening it, so the next launch does
+    /// not put the person straight back where they were.
+    func escape() {
+        guard shouldOfferEscape else { return }
+        isEnabled = false
+        failedAttempts = 0
         state = .open
     }
 

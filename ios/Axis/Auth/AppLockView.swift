@@ -30,21 +30,12 @@ struct AppLockView: View {
                     .accessibilityAddTraits(.isHeader)
 
                 if case .unavailable(let reason) = lock.state {
-                    VStack(spacing: 12) {
-                        Text(reason)
-                            .font(AxisFont.text(14, .regular))
-                            .foregroundStyle(Tokens.textMuted2)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        // Never trap someone outside their own history because
-                        // the device has no passcode set. That would be a worse
-                        // outcome than the exposure the lock prevents.
-                        TextButton(title: "Continue without unlocking") {
-                            lock.openBecauseUnavailable()
-                        }
-                    }
-                    .padding(.horizontal, Tokens.screenPad)
+                    Text(reason)
+                        .font(AxisFont.text(14, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Tokens.screenPad)
                 } else {
                     Text("Unlock with \(capability.label) to continue.")
                         .font(AxisFont.text(14, .regular))
@@ -58,6 +49,24 @@ struct AppLockView: View {
                         Task { await lock.authenticate() }
                     }
                     .disabled(lock.state == .authenticating)
+                    .padding(.horizontal, Tokens.screenPad)
+                }
+
+                // Appears once the lock has failed to open several times, or
+                // reported itself unavailable. Being shut out of your own
+                // photographs by a lock the device cannot satisfy is not
+                // recoverable from inside the app, so there has to be a door.
+                if lock.shouldOfferEscape {
+                    VStack(spacing: 6) {
+                        TextButton(title: "Turn off the lock and continue") {
+                            lock.escape()
+                        }
+                        Text("This switches the lock off. You can turn it back on under You.")
+                            .font(AxisFont.text(12, .regular))
+                            .foregroundStyle(Tokens.textFaint)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     .padding(.horizontal, Tokens.screenPad)
                 }
 

@@ -155,14 +155,19 @@ struct PrimaryButton: View {
                     .font(AxisFont.display(18, .heavy))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
             .padding(.horizontal, 18)
-            .foregroundStyle(.white)
-            .background(accent.accent, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        // Liquid Glass, prominent, tinted by the module accent. The system
+        // style carries its own contrast handling, reduce-transparency
+        // fallback and pressed state -- all of which the hand-rolled fill had
+        // to approximate and did not.
+        .buttonStyle(.glassProminent)
+        .tint(accent.accent)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rTile))
+        .opacity(isEnabled ? 1 : 0.45)
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
@@ -170,6 +175,12 @@ struct PrimaryButton: View {
     }
 }
 
+/// Deliberately **not** glass.
+///
+/// Its whole role is a near-black emphasis plate, and Liquid Glass is
+/// translucent by definition — glassing it would remove the one thing it is
+/// for. Apple's guidance is that glass belongs on controls floating above
+/// content, not on every control.
 struct DarkButton: View {
     let title: String
     let action: () -> Void
@@ -207,10 +218,13 @@ struct QuietButton: View {
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .padding(.horizontal, 18)
                 .foregroundStyle(Tokens.textMuted2)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-                .opacity(isEnabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        // Plain glass rather than prominent: this is the secondary action, and
+        // the distinction between the two is exactly what the two glass styles
+        // are for.
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
+        .opacity(isEnabled ? 1 : 0.45)
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
     }

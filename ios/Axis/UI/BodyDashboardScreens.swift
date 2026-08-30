@@ -108,11 +108,16 @@ struct BodyPrimaryButton: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 58)
             .padding(.horizontal, 16)
-            .background(Module.body.accent.deep, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.46)
         }
-        .buttonStyle(.plain)
+        // Prominent glass, and width-capped the way the shared PrimaryButton
+        // already was. A 58pt accent bar spanning the full screen is the
+        // heaviest object on the dashboard and it is not the content.
+        .buttonStyle(.glassProminent)
+        .tint(Module.body.accent.accent)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rTile))
+        .opacity(isEnabled ? 1 : 0.46)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
@@ -522,37 +527,46 @@ private struct BodyCheckInHistoryCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Saved check-ins")
                         .font(BodyFont.text(13, .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.textMuted2)
+                    // The count is the one thing on this card worth the accent.
                     Text("\(sessions.count)")
                         .font(BodyFont.display(44, .heavy))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Module.body.accent.deep)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("Latest")
                         .font(BodyFont.text(12, .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.textMuted2)
                     Text(sessions.first?.createdAt.formatted(date: .abbreviated, time: .omitted) ?? "—")
                         .font(BodyFont.text(13, .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.ink)
                 }
             }
 
             HStack(spacing: 7) {
                 ForEach(Array(sessions.prefix(12).reversed())) { session in
                     Circle()
-                        .fill(.white.opacity(session.id == sessions.first?.id ? 1 : 0.48))
+                        .fill(
+                            session.id == sessions.first?.id
+                                ? Module.body.accent.accent
+                                : Module.body.accent.track
+                        )
                         .frame(maxWidth: .infinity)
                         .aspectRatio(1, contentMode: .fit)
                 }
             }
             Text(sessions.count > 12 ? "Most recent 12 check-ins" : "Each dot is one saved check-in")
                 .font(BodyFont.text(11.5, .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Tokens.textFaint)
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 176, alignment: .leading)
-        .background(Module.body.accent.deep, in: RoundedRectangle(cornerRadius: Tokens.rHero, style: .continuous))
+        // Was a full-bleed accent panel. The accent now marks the figures
+        // rather than the surround -- the numbers are the content, and a solid
+        // field of colour behind them competes with them for the same
+        // attention.
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rHero, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(sessions.count) saved Body check-ins. Latest \(sessions.first?.createdAt.formatted(date: .long, time: .omitted) ?? "unknown")")
     }
@@ -690,18 +704,21 @@ private struct BodyPhotoUnavailablePlaceholder: View {
 
 private struct BodyDashboardHeroSkeleton: View {
     var body: some View {
+        // A skeleton stands in for content that has not arrived. Rendering it
+        // as a full-bleed accent panel makes the emptiest state on the screen
+        // also the loudest -- and it is the first thing a new person sees.
         VStack(alignment: .leading, spacing: 16) {
-            Capsule().fill(.white.opacity(0.52)).frame(width: 130, height: 11)
-            RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.72)).frame(width: 92, height: 44)
+            Capsule().fill(Tokens.hairline).frame(width: 130, height: 11)
+            RoundedRectangle(cornerRadius: 5).fill(Tokens.hairline).frame(width: 92, height: 44)
             HStack(spacing: 7) {
                 ForEach(0..<8, id: \.self) { _ in
-                    Circle().fill(.white.opacity(0.38)).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                    Circle().fill(Tokens.hairline).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                 }
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
-        .background(Module.body.accent.deep, in: RoundedRectangle(cornerRadius: Tokens.rHero, style: .continuous))
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rHero, style: .continuous))
         .accessibilityHidden(true)
     }
 }
