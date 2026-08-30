@@ -125,6 +125,45 @@ enum JudgeInstruments {
         split(labels, by: \.instrument)
     }
 
+    /// Splits labels by instrument, counting re-judgements.
+    ///
+    /// A reading is about a *pair of photographs*, not about a model — so once
+    /// another instrument has answered the same pair, that reading pairs with
+    /// the new answer too. This is what stops a model change from resetting a
+    /// record built over months: the readings survive, and they attach to
+    /// whichever instruments have answered.
+    ///
+    /// The re-judged copy carries the new instrument's answer as
+    /// `judgedDirection`, so everything downstream — agreement, calibration,
+    /// the export — sees a normal label and needs no special case.
+    static func split(
+        labels: [JudgeLabel],
+        rejudgements: [Rejudgement]
+    ) -> JudgeInstrumentSplit<JudgeLabel> {
+        let readings = Dictionary(
+            labels.map { ($0.checkInID, $0) }, uniquingKeysWith: { first, _ in first })
+
+        let derived = rejudgements.compactMap { rejudgement -> JudgeLabel? in
+            guard let reading = readings[rejudgement.checkInID] else { return nil }
+            return JudgeLabel(
+                checkInID: reading.checkInID,
+                direction: reading.direction,
+                judgedDirection: rejudgement.verdict.direction,
+                judgeId: rejudgement.judgeId,
+                promptVersion: rejudgement.promptVersion,
+                // The reading's own date, not the re-judgement's. When the
+                // person looked is the fact worth keeping; when a model was
+                // asked again is bookkeeping.
+                at: reading.at
+            )
+        }
+
+        // A re-judgement of a pair the original instrument also answered
+        // produces two labels with the same check-in under two instruments,
+        // which is correct — they are two observations of two instruments.
+        return split(labels + derived, by: \.instrument)
+    }
+
     static func split(items: [JudgeReviewItem]) -> JudgeInstrumentSplit<JudgeReviewItem> {
         split(items, by: \.instrument)
     }

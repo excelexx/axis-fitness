@@ -200,11 +200,19 @@ struct JudgeCalibrationCurve: Equatable {
             uniquingKeysWith: { first, _ in first }
         )
 
-        let split = JudgeInstruments.split(labels: labels)
+        // A re-judged pair has a different confidence from the original, so
+        // the lookup is per instrument rather than per check-in.
+        let rejudgements = await JudgeRejudgeStore.shared(for: accountID).all()
+        let split = JudgeInstruments.split(labels: labels, rejudgements: rejudgements)
+
         var curves: [JudgeInstrument: JudgeCalibrationCurve] = [:]
         for instrument in split.instruments {
+            var scoped = confidences
+            for rejudgement in rejudgements where rejudgement.instrument == instrument {
+                scoped[rejudgement.checkInID] = rejudgement.verdict.confidence
+            }
             curves[instrument] = build(
-                from: split.elements(for: instrument), confidences: confidences)
+                from: split.elements(for: instrument), confidences: scoped)
         }
         return (split, curves)
     }

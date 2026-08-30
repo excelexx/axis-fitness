@@ -45,6 +45,7 @@ struct JudgeAgreementView: View {
             }
 
             if !labels.isEmpty {
+                if let split, !split.isSingleInstrument { rejudgeLink }
                 calibrationLink
                 recentCard
                 exportCard
@@ -138,6 +139,43 @@ struct JudgeAgreementView: View {
                 }
             }
         }
+    }
+
+    /// Offered only when the record is actually split.
+    ///
+    /// On a device that has used one model throughout there is nothing to bring
+    /// forward, and a row proposing to spend requests on that would be an
+    /// invitation to waste them.
+    private var rejudgeLink: some View {
+        NavigationLink {
+            JudgeRejudgeView()
+        } label: {
+            Card {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Bring the record forward")
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text(
+                            "Ask the model you use now about the pairs you already read, "
+                                + "so those readings count again."
+                        )
+                        .font(AxisFont.text(13, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
     }
 
     /// The sharper question, one level down.
@@ -482,7 +520,8 @@ struct JudgeAgreementView: View {
     private func reload() async {
         let store = await JudgeLabelStore.shared(for: accountID)
         let all = await store.all()
-        let grouped = JudgeInstruments.split(labels: all)
+        let rejudgements = await JudgeRejudgeStore.shared(for: accountID).all()
+        let grouped = JudgeInstruments.split(labels: all, rejudgements: rejudgements)
         split = grouped
 
         // Keep the current choice across a reload when it still exists, so

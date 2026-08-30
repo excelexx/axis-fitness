@@ -260,10 +260,6 @@ actor JudgeDisagreementLog {
 
     // MARK: - Persistence
 
-    private static func key(_ accountID: String) -> String {
-        "axis.judge.disagreement.\(accountID)"
-    }
-
     private func persist() {
         guard let data = try? JSONEncoder().encode(outcomes) else { return }
         defaults.set(data, forKey: Self.key(accountID))
@@ -284,10 +280,26 @@ actor JudgeDisagreementLogs {
         logs[accountID] = created
         return created
     }
+
+    func forget(_ accountID: String) {
+        logs.removeValue(forKey: accountID)
+    }
 }
 
 extension JudgeDisagreementLog {
     static func shared(for accountID: String) async -> JudgeDisagreementLog {
         await JudgeDisagreementLogs.shared.log(for: accountID)
+    }
+
+    static func forget(_ accountID: String) async {
+        await JudgeDisagreementLogs.shared.forget(accountID)
+    }
+
+    static func removeAll(accountID: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key(accountID))
+    }
+
+    static func key(_ accountID: String) -> String {
+        "axis.judge.disagreement.\(accountID)"
     }
 }

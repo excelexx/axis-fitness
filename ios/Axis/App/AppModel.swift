@@ -245,6 +245,14 @@ final class AppModel: ObservableObject {
             await JudgeLedgers.forget(signedInUser.id)
             JudgeDiagnostics.removeAll(accountID: signedInUser.id)
             JudgeLabelStore.removeAll(accountID: signedInUser.id)
+            await JudgeLabelStore.forget(signedInUser.id)
+            // Judge-side records added since this list was written. Clearing
+            // the defaults is not enough on its own — a live actor holds its
+            // records in memory and would persist them straight back.
+            JudgeRejudgeStore.removeAll(accountID: signedInUser.id)
+            await JudgeRejudgeStore.forget(signedInUser.id)
+            JudgeDisagreementLog.removeAll(accountID: signedInUser.id)
+            await JudgeDisagreementLog.forget(signedInUser.id)
             AppLock.removeAll(accountID: signedInUser.id)
             JudgeRunLog.removeAll(accountID: signedInUser.id)
             await JudgeRunLog.forget(signedInUser.id)
