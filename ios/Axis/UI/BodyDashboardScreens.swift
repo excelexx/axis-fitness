@@ -254,6 +254,7 @@ struct CreateBodyGoalView: View {
     @State private var label = ""
     @State private var category: BodyGoalCategory = .bodyComposition
     @State private var cadence: BodyGoalCadence = .everyTwoWeeks
+    @State private var categoryPickerIsExpanded = false
     @State private var isSaving = false
     @State private var errorMessage: String?
     @FocusState private var labelIsFocused: Bool
@@ -287,12 +288,7 @@ struct CreateBodyGoalView: View {
                     goalField
 
                     SectionLabel("How often")
-                    GlassSegmented(
-                        options: BodyGoalCadence.allCases,
-                        label: { $0.displayName },
-                        selection: $cadence,
-                        accessibilityLabel: "Body check-in cadence"
-                    )
+                    BodyCadenceGlassSelector(selection: $cadence)
                     Text("This is a reminder rhythm, not a promise that every scan will show a measurable change.")
                         .font(BodyFont.text(12, .medium))
                         .foregroundStyle(Tokens.textMuted)
@@ -332,36 +328,120 @@ struct CreateBodyGoalView: View {
                 .tracking(0.35)
                 .foregroundStyle(Tokens.textMuted)
 
-            Menu {
-                ForEach(BodyGoalCategory.allCases) { option in
-                    Button {
-                        category = option
-                    } label: {
-                        if option == category {
-                            Label(option.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(option.displayName)
-                        }
+            categoryPickerSurface
+                .overlay(alignment: .topLeading) {
+                    if categoryPickerIsExpanded {
+                        categoryOptionsSurface
+                            .offset(y: 54)
+                            .transition(.opacity)
+                            .zIndex(1)
                     }
                 }
-            } label: {
-                HStack(spacing: 10) {
-                    Text(category.displayName)
-                        .font(BodyFont.text(15, .bold))
-                        .foregroundStyle(Tokens.ink)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Module.body.accent.deep)
-                }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Type of Body goal")
-            .accessibilityValue(category.displayName)
         }
+        .zIndex(categoryPickerIsExpanded ? 20 : 0)
+    }
+
+    @ViewBuilder
+    private var categoryPickerSurface: some View {
+        if #available(iOS 26.0, *) {
+            categoryPickerTrigger
+                .glassEffect(
+                    .clear
+                        .tint(Module.body.accent.accent.opacity(0.07))
+                        .interactive(),
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                )
+        } else {
+            categoryPickerTrigger
+                .background(
+                    .ultraThinMaterial,
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                )
+        }
+    }
+
+    private var categoryPickerTrigger: some View {
+        Button {
+            finishLabelEditing()
+            withAnimation(.easeOut(duration: 0.14)) {
+                categoryPickerIsExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Text(category.displayName)
+                    .font(BodyFont.text(15, .bold))
+                    .foregroundStyle(Tokens.ink)
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Module.body.accent.deep)
+                    .rotationEffect(.degrees(categoryPickerIsExpanded ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Type of Body goal")
+        .accessibilityValue(category.displayName)
+        .accessibilityHint(categoryPickerIsExpanded ? "Collapses the choices" : "Shows the choices")
+    }
+
+    @ViewBuilder
+    private var categoryOptionsSurface: some View {
+        if #available(iOS 26.0, *) {
+            categoryOptions
+                .glassEffect(
+                    .clear.tint(Module.body.accent.accent.opacity(0.06)),
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                )
+        } else {
+            categoryOptions
+                .background(
+                    .ultraThinMaterial,
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                )
+        }
+    }
+
+    private var categoryOptions: some View {
+        VStack(spacing: 2) {
+            ForEach(BodyGoalCategory.allCases) { option in
+                Button {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        category = option
+                        categoryPickerIsExpanded = false
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(option.displayName)
+                            .font(BodyFont.text(14, .semibold))
+                        Spacer()
+                        if option == category {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Module.body.accent.deep)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .foregroundStyle(Tokens.ink)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(
+                        option == category ? Module.body.accent.tint.opacity(0.78) : .clear,
+                        in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == category ? .isSelected : [])
+            }
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity)
     }
 
     private var goalField: some View {
@@ -479,6 +559,132 @@ private struct BodyGoalEditButton: View {
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(isEditing ? "Finish editing Body goal" : "Edit Body goal")
+    }
+}
+
+private struct BodyCadenceGlassSelector: View {
+    @Binding var selection: BodyGoalCadence
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Namespace private var selectionTransition
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                verticalSelector
+            } else {
+                horizontalSelector
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Body check-in cadence")
+    }
+
+    @ViewBuilder
+    private var horizontalSelector: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 0) {
+                    cadenceButtons
+                }
+            }
+            .padding(4)
+            .glassEffect(
+                .clear
+                    .tint(Module.body.accent.accent.opacity(0.07))
+                    .interactive(),
+                in: Capsule()
+            )
+        } else {
+            HStack(spacing: 0) {
+                cadenceButtons
+            }
+            .padding(4)
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private var verticalSelector: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 4) {
+                VStack(spacing: 2) {
+                    cadenceButtons
+                }
+            }
+            .padding(4)
+            .glassEffect(
+                .clear
+                    .tint(Module.body.accent.accent.opacity(0.07))
+                    .interactive(),
+                in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous)
+            )
+        } else {
+            VStack(spacing: 2) {
+                cadenceButtons
+            }
+            .padding(4)
+            .background(
+                .ultraThinMaterial,
+                in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var cadenceButtons: some View {
+        ForEach(BodyGoalCadence.allCases) { option in
+            Button {
+                withAnimation(.snappy(duration: 0.28, extraBounce: 0.04)) {
+                    selection = option
+                }
+            } label: {
+                Text(option.displayName)
+                    .font(BodyFont.text(12, .bold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(selection == option ? Tokens.ink : Tokens.textMuted2)
+                    .padding(.horizontal, 9)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background {
+                        if selection == option {
+                            if #available(iOS 26.0, *) {
+                                BodyCadenceSelectionIndicator()
+                                    .glassEffectID(
+                                        "body-cadence-selection",
+                                        in: selectionTransition
+                                    )
+                            } else {
+                                BodyCadenceSelectionIndicator()
+                                    .matchedGeometryEffect(
+                                        id: "body-cadence-selection",
+                                        in: selectionTransition
+                                    )
+                            }
+                        }
+                    }
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityAddTraits(selection == option ? .isSelected : [])
+        }
+    }
+}
+
+private struct BodyCadenceSelectionIndicator: View {
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .glassEffect(
+                    .clear
+                        .tint(Module.body.accent.accent.opacity(0.15))
+                        .interactive(),
+                    in: Capsule()
+                )
+        } else {
+            Capsule().fill(Module.body.accent.tint)
+        }
     }
 }
 
