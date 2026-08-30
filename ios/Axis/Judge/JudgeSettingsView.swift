@@ -58,6 +58,8 @@ struct ComparisonSettingsView: View {
             #endif
             transparencyLink
             evaluationLink
+            promptLabLink
+            historyLink
             agreementLink
             supportBundleCard
             footnote
@@ -460,6 +462,53 @@ struct ComparisonSettingsView: View {
                             .font(AxisFont.text(15, .semibold))
                             .foregroundStyle(Tokens.ink)
                         Text("Ask every model you have a key for the same question.")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var promptLabLink: some View {
+        navigationCard(
+            title: "Prompt lab",
+            detail: "Ask one model the same pair five ways.",
+            destination: { JudgePromptLabView() }
+        )
+    }
+
+    private var historyLink: some View {
+        navigationCard(
+            title: "Comparison history",
+            detail: "Everything Compare models has found, kept.",
+            destination: { JudgeRunHistoryView() }
+        )
+    }
+
+    /// The four navigation cards were identical apart from their strings.
+    private func navigationCard<Destination: View>(
+        title: String,
+        detail: String,
+        @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination) {
+            Card {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text(detail)
                             .font(AxisFont.text(13, .regular))
                             .foregroundStyle(Tokens.textMuted2)
                             .fixedSize(horizontal: false, vertical: true)

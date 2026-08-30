@@ -221,7 +221,7 @@ enum JudgePromptEvaluation {
     /// produce failures that look like variant differences.
     static func compare(
         _ request: CompareRequest,
-        makeJudge: (@escaping @Sendable (CompareRequest) -> String) -> VisualJudge,
+        makeJudge: @escaping (@escaping @Sendable (CompareRequest) -> String) -> VisualJudge,
         variants: [JudgePromptVariant] = JudgePromptVariant.allCases
     ) async -> Comparison {
         var attempts: [Attempt] = []
