@@ -63,13 +63,13 @@ scale-free, 2D, capture friction ≤2, self-reachable. That is the product.
 
 ### 2.2 Lead with the contralateral pair
 
-*"Is my left calf bigger than my right?"* Every nuisance — lighting, distance, pose,
+_"Is my left calf bigger than my right?"_ Every nuisance — lighting, distance, pose,
 camera, ISP — cancels **inside a single frame**. No registration, no scale reference, no
 template, no cross-session correspondence. 18% of the corpus is bilateral. It is
 answerable today and visibly impressive.
 
 This also fixes a real defect in the current code: `analyseBody` in `src/analysis/scan.ts`
-assigns the *same* number to `calfLeft` and `calfRight`. Two metrics, one measurement,
+assigns the _same_ number to `calfLeft` and `calfRight`. Two metrics, one measurement,
 and asymmetry is exactly what the flagship question asks about.
 
 ### 2.3 Never use the baseline as the template
@@ -77,7 +77,7 @@ and asymmetry is exactly what the flagship question asks about.
 The current app compares every check-in against the first photograph. That architecture
 manufactures change.
 
-Reuter et al. 2012 (*NeuroImage* 61(4):1402–1418) measured it: initialising timepoint 2
+Reuter et al. 2012 (_NeuroImage_ 61(4):1402–1418) measured it: initialising timepoint 2
 from timepoint 1 versus the reverse produces **systematically different** change,
 significant at **p<0.001**. Removing interpolation asymmetries alone is explicitly not
 enough. Building a per-subject **unbiased median template** instead — co-register all
@@ -104,27 +104,27 @@ enough to be worth opening. Keep the judge, but not as the only evidence.
 ### 2.5 Ordinal buckets beat continuous metrics
 
 Dermatologist inter-rater agreement on the eczema IGA is **Kendall's W = 0.273**. A
-self-consistent automated bucket grader is *longitudinally more useful than a
-dermatologist* while being "less accurate" in absolute terms.
+self-consistent automated bucket grader is _longitudinally more useful than a
+dermatologist_ while being "less accurate" in absolute terms.
 
 This vindicates the existing `src/face/trend.ts` discipline — ordinal only, no decimals,
 percentile-of-own-history. **Port it as is.** Output shape: direction + bucket + confidence
-word. *"Trending better — clearer than 8 of your last 10 weeks."*
+word. _"Trending better — clearer than 8 of your last 10 weeks."_
 
 ---
 
 ## 3. Target and stack
 
-| | |
-|---|---|
-| Language | Swift 6, strict concurrency |
-| UI | SwiftUI |
-| Minimum OS | iOS 18.0 |
-| Persistence | SwiftData, `.completeFileProtection` |
-| Crypto | CryptoKit + Keychain |
-| Charts | Swift Charts |
-| Vision | Vision, AVFoundation, ARKit (LiDAR subset only) |
-| ML | Core ML |
+|             |                                                 |
+| ----------- | ----------------------------------------------- |
+| Language    | Swift 6, strict concurrency                     |
+| UI          | SwiftUI                                         |
+| Minimum OS  | iOS 18.0                                        |
+| Persistence | SwiftData, `.completeFileProtection`            |
+| Crypto      | CryptoKit + Keychain                            |
+| Charts      | Swift Charts                                    |
+| Vision      | Vision, AVFoundation, ARKit (LiDAR subset only) |
+| ML          | Core ML                                         |
 
 ### What native genuinely buys, and what it does not
 
@@ -142,7 +142,7 @@ From `brownfield/reports/RECOMMENDED_STACK.md` §12, Tier 2:
 - Use a **single physical `AVCaptureDevice`**. Never `.builtInTripleCamera` — Apple
   documents that configuration locks break on camera hand-off.
 - `lockForConfiguration`, `.custom` exposure, and critically
-  **`photoQualityPrioritization = .speed`**, which Apple's own header says is *required*
+  **`photoQualityPrioritization = .speed`**, which Apple's own header says is _required_
   for ISO and `exposureDuration` to be honoured.
 - **Constant Color** (iOS 18+, iPhone 14+) **or** Bayer RAW — mutually exclusive. Record
   which path produced each sample and **never mix paths in one trend line**.
@@ -191,16 +191,16 @@ Two families, self-hosted in `public/fonts/`, both SIL OFL. Bundle the same file
 - **Display** — Bricolage Grotesque, 200–800
 - **Text** — Instrument Sans, 400–700
 
-| Role | Spec |
-|---|---|
-| Screen title | Display 800, 30pt, tracking −0.02em |
-| Primary button | Display 800, 18pt |
-| Dark / quiet button | Display 800, 16pt |
-| Section label | Text 700, 12pt, uppercase, tracking 0.06em, muted |
-| Overline | Text 700, 11.5pt, uppercase, tracking 0.07em, 80% opacity |
-| Paragraph | Text 500, 14pt, line-height 1.55, muted2 |
-| Chip / segment | Text 600–700, 12pt |
-| Text button | Text 700, 13.5pt, muted |
+| Role                | Spec                                                      |
+| ------------------- | --------------------------------------------------------- |
+| Screen title        | Display 800, 30pt, tracking −0.02em                       |
+| Primary button      | Display 800, 18pt                                         |
+| Dark / quiet button | Display 800, 16pt                                         |
+| Section label       | Text 700, 12pt, uppercase, tracking 0.06em, muted         |
+| Overline            | Text 700, 11.5pt, uppercase, tracking 0.07em, 80% opacity |
+| Paragraph           | Text 500, 14pt, line-height 1.55, muted2                  |
+| Chip / segment      | Text 600–700, 12pt                                        |
+| Text button         | Text 700, 13.5pt, muted                                   |
 
 Support Dynamic Type by scaling this as a custom ramp.
 
@@ -255,8 +255,8 @@ Consequences:
 - Given §2.1, this matters far less than it appears. Ship unitless. Gate any centimetre
   claim on the LiDAR path, and label it.
 
-MediaPipe's GHUM model card independently lists *"applications requiring metric accurate
-depth"* as out of scope. The pattern holds across vendors: **landmarks address, they do not
+MediaPipe's GHUM model card independently lists _"applications requiring metric accurate
+depth"_ as out of scope. The pattern holds across vendors: **landmarks address, they do not
 measure.**
 
 ### 5.2 Regress the measurement, not the geometry
@@ -267,8 +267,8 @@ network gives **77–108 mm MAE**. Regressing the measurement directly from silh
 (arXiv:2210.05667 Tables 2 & 7)
 
 A 2–5× accuracy gap bought purely by choosing the output representation. The mechanism is
-named in the independent critique of SAM 3D Body (arXiv:2601.06035v2): *"regression to the
-mean"* from the low-dimensional parametric representation. That is **signal-dependent
+named in the independent critique of SAM 3D Body (arXiv:2601.06035v2): _"regression to the
+mean"_ from the low-dimensional parametric representation. That is **signal-dependent
 shrinkage that attenuates the trend toward zero as the user succeeds** — the worst possible
 failure mode for this product.
 
@@ -286,7 +286,7 @@ within 5 m, degrading to **≈10 mm in dynamic acquisition**.
 
 That dynamic figure is the relevant one: **the dominant error term is subject motion —
 breathing and sway — not sensor drift.** The sensor bias is fixed rather than drifting,
-which is the benign case, *conditional on the capture protocol controlling for motion*.
+which is the benign case, _conditional on the capture protocol controlling for motion_.
 Add a hold-still cue.
 
 No body-measurement-specific test-retest data exists for LiDAR. Nobody has published it.
@@ -316,7 +316,7 @@ hands and forearms hang.
 Site localisation dominates generally. Meißner 2023 measured the coupling: ±1 cm of
 translational misalignment maps into circumference change with **R² = 0.90–0.97**, nearly
 perfectly linear. Which of four standard waist sites you pick shifts apparent abdominal
-obesity prevalence by **11–24 percentage points**. Record *which* site was measured as a
+obesity prevalence by **11–24 percentage points**. Record _which_ site was measured as a
 first-class field.
 
 ### 5.6 Gryphon N=5 — the highest-leverage finding in the corpus
@@ -324,7 +324,7 @@ first-class field.
 Take **five** consecutive captures, discard the two most extreme, average the rest.
 
 This took a commercial 3D body scanner from meeting **1 of 121** ISO 20685 tolerances to
-**118 of 121**. (Parker et al. 2022, *Ergonomics* 65(1):39–59, PMID 34006206)
+**118 of 121**. (Parker et al. 2022, _Ergonomics_ 65(1):39–59, PMID 34006206)
 
 The arithmetic: TEM 0.50 cm → SDC₉₅ 1.39 cm, which cannot detect 1 cm. Five trimmed
 captures → TEM 0.22 cm → **SDC₉₅ 0.62 cm**, which detects it comfortably.
@@ -353,11 +353,11 @@ changed nothing.
 
 The discriminating variable was **framing, not brightness**:
 
-| | brightness delta | skin-fraction ratio |
-|---|---|---|
-| true improvement, left cheek | 5.91 | 1.02 |
-| true improvement, right cheek | 14.19 | 1.12 |
-| false verdict, same skin | 14.79 | **5.06** |
+|                               | brightness delta | skin-fraction ratio |
+| ----------------------------- | ---------------- | ------------------- |
+| true improvement, left cheek  | 5.91             | 1.02                |
+| true improvement, right cheek | 14.19            | 1.12                |
+| false verdict, same skin      | 14.79            | **5.06**            |
 
 A brightness cutoff tight enough to reject the false pair also rejects a genuine clinical
 improvement.
@@ -392,8 +392,8 @@ composite). Keep a do-not-implement list seeded with that chain.
 carry published MCIDs, and inherit a defensible ceiling.
 
 **Never use skin, an intra-face ratio, sclera, or teeth as a white reference.** Three
-granted patents describe AWB doing exactly that, and Google states Pixel's *"Frequent
-Faces"* **learns auto-white-balance from the user's most-photographed faces** — a per-user,
+granted patents describe AWB doing exactly that, and Google states Pixel's _"Frequent
+Faces"_ **learns auto-white-balance from the user's most-photographed faces** — a per-user,
 time-varying transform that partially cancels the signal being measured.
 
 Absolute skin colour is not a product. After a global in-frame CCM, expect residual ΔE00
@@ -416,18 +416,18 @@ questions are fake.
 
 Measured examples:
 
-- *"Do I look tired?"* — one night of **total** sleep deprivation produced **no significant
+- _"Do I look tired?"_ — one night of **total** sleep deprivation produced **no significant
   difference in objective facial measurements**. Only human raters could detect it.
   (PMID 31006920)
-- *"Is my under-eye hollowness worsening?"* — MRD1 declines ~0.2 mm per decade; best
+- _"Is my under-eye hollowness worsening?"_ — MRD1 declines ~0.2 mm per decade; best
   smartphone agreement limits are −0.51 to +0.43 mm. **The noise is 2.5 decades of signal.**
-- *"Are my pores smaller?"* — pore ostium size is essentially fixed; apparent change is
+- _"Are my pores smaller?"_ — pore ostium size is essentially fixed; apparent change is
   sebum and specular highlight.
 - Hydration, skin firmness, barrier recovery, diastasis, fat-vs-water — **not optical
   observables at all**. No camera resolves them, ever.
 
-Phrase as redirect, not rejection: *"we can't see this one reliably — here's what we can
-track instead"*, and offer the nearest answerable question. Never "below the detection
+Phrase as redirect, not rejection: _"we can't see this one reliably — here's what we can
+track instead"_, and offer the nearest answerable question. Never "below the detection
 threshold".
 
 ---
@@ -442,7 +442,7 @@ Sources: `src/face/trend.ts`, `cadence.ts`, `store.ts`.
 - **A direction must be earned.** Window of the last 5 judged check-ins; mean must exceed
   0.5 before it is `better` or `worse`. Fewer than 2 comparisons is always `flat`.
 - **`unclear` is a real answer**, excluded from scoring rather than treated as zero.
-- **Percentile needs ≥3 points.** Promote percentile-of-own-history to a *primary* output
+- **Percentile needs ≥3 points.** Promote percentile-of-own-history to a _primary_ output
   type — no units, no calibration, immune to every absolute-accuracy objection.
 - **Refusals are first class.**
 - **Cadence is signal-to-noise.** Default 3 days. Not enforced; the readout stays honest
@@ -482,11 +482,11 @@ opinion before a funding event or paid launch, not as a pre-engineering gate.
   transmission to a remote server. This is a second, independent cost alongside privacy.
 - **Hold the line on single-modality RGB in ambient light.** Cross-polarised filters,
   flash/no-flash pairs, IR/UV channels, **TrueDepth-alongside-RGB**, or a lighting accessory
-  each turn a dormant Canfield claim live (EP3286695B1 claim 1 requires images that *"differ
-  in imaging modality"*). This trades against the clinical finding that cross-polarisation is
+  each turn a dormant Canfield claim live (EP3286695B1 claim 1 requires images that _"differ
+  in imaging modality"_). This trades against the clinical finding that cross-polarisation is
   standard — make the trade explicitly.
 - **Do not display feature correspondence to the user.** US9996923B2 claim 1 requires
-  *displaying an indication of the correspondence*. Report a scalar and its trend only. This
+  _displaying an indication of the correspondence_. Report a scalar and its trend only. This
   is the one place the patent landscape argues for a worse UX.
 - **No CNN + 3D-model + refine-and-re-run loop** (Amazon US11861860B2). Already excluded
   by §5.2.
@@ -510,7 +510,7 @@ Keep the claim — no account, no backend, encrypted at rest — and simplify th
 - Bind ciphertext to record identity with AAD (`src/security/crypto.ts`), so a ciphertext
   cannot be moved between records and still decrypt. Fresh 96-bit IV per seal, never static.
 - **Do not wire recovery to biometrics.** Biometric unlock regresses legal defensibility
-  against compelled access. Face ID may be an optional convenience layer *over* the
+  against compelled access. Face ID may be an optional convenience layer _over_ the
   passphrase, never the sole key source.
 - **Recovery code at vault creation with a forced "where did you save it" acknowledgement**,
   not a bare checkbox. Only **14.8%** of E2EE users save a second copy, and ~12% falsely
@@ -527,7 +527,7 @@ Keep the claim — no account, no backend, encrypted at rest — and simplify th
 - **Compelled-passcode doctrine.**
 
 Biometric statutes (BIPA and successors, Washington My Health My Data, GDPR Art. 9) trigger
-on *derived geometry*, not just raw identifiers, so on-device processing does not
+on _derived geometry_, not just raw identifiers, so on-device processing does not
 automatically exempt the app. Also note: "on-device ML SDK" ≠ egress-free — model downloads
 and telemetry sit below the application-level guard.
 
@@ -537,14 +537,14 @@ and telemetry sit below the application-level guard.
 
 Recorded so they are not re-derived.
 
-| Earlier claim | Why it was wrong |
-|---|---|
-| "`VNDetectHumanBodyPose3DRequest` gives metric scale for free" | Fixed 1.8 m reference height unless `.measured`, which needs LiDAR. Fiction on non-Pro devices. §5.1 |
-| "Prototype Object Capture for whole-body" | On the kill list. Rigid-scene assumption, fatal under breathing and sway. §5.4 |
-| "Absolute centimetre accuracy is the goal" | Serves 2.3% of demand. Ship unitless. §2.1 |
-| "3DLOOK/Body Labs as accuracy exemplars" | 3DLOOK's widely-repeated "96–97% accuracy" **does not exist on their page** — fabricated upstream and laundered by repetition. Perfect Corp, Haut.AI, Revieve and Orbo publish no ICC, TEM or test-retest figure. Styku's ICC 0.997 is **within-day**. |
-| "Phase 0 lab validation as a hard gate" | Superseded. Harvest repeatability from production instead. §8 |
-| Baseline-as-template comparison | Manufactures change at p<0.001. §2.3 |
+| Earlier claim                                                  | Why it was wrong                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "`VNDetectHumanBodyPose3DRequest` gives metric scale for free" | Fixed 1.8 m reference height unless `.measured`, which needs LiDAR. Fiction on non-Pro devices. §5.1                                                                                                                                                   |
+| "Prototype Object Capture for whole-body"                      | On the kill list. Rigid-scene assumption, fatal under breathing and sway. §5.4                                                                                                                                                                         |
+| "Absolute centimetre accuracy is the goal"                     | Serves 2.3% of demand. Ship unitless. §2.1                                                                                                                                                                                                             |
+| "3DLOOK/Body Labs as accuracy exemplars"                       | 3DLOOK's widely-repeated "96–97% accuracy" **does not exist on their page** — fabricated upstream and laundered by repetition. Perfect Corp, Haut.AI, Revieve and Orbo publish no ICC, TEM or test-retest figure. Styku's ICC 0.997 is **within-day**. |
+| "Phase 0 lab validation as a hard gate"                        | Superseded. Harvest repeatability from production instead. §8                                                                                                                                                                                          |
+| Baseline-as-template comparison                                | Manufactures change at p<0.001. §2.3                                                                                                                                                                                                                   |
 
 ---
 
@@ -556,7 +556,7 @@ SwiftUI previews, no data needed.
 **Phase 2 — Durability and provenance.** Encrypted store, export, recovery code, auto-lock.
 Provenance fields on every capture. **Before there is history to migrate.**
 
-**Phase 3 — Quality gate.** Reject a bad capture *before* it becomes a data point. Blur
+**Phase 3 — Quality gate.** Reject a bad capture _before_ it becomes a data point. Blur
 (Laplacian variance), exposure histogram, landmark-derived pose deviation. Acceptance
 criterion, which is the whole point: **quality must predict measurement repeatability, not
 image prettiness.** Four unrelated fields converged on this primitive.
@@ -604,31 +604,31 @@ persist-vs-re-derive scale decision (see §13).
 
 ## 14. Reference map
 
-| Path | Why |
-|---|---|
-| `brownfield/reports/CONSUMER_REFRAME.md` | **Current normative prioritisation.** Supersedes other orderings |
-| `brownfield/STATE.md` | Programme handoff, next actions, known weaknesses |
-| `brownfield/reports/RECOMMENDED_STACK.md` | §0 and §12 especially — architecture calls, platform tiers |
-| `brownfield/reports/EXECUTIVE_SYNTHESIS.md` | Answers A–T, including what is marketing |
-| `brownfield/capabilities/depth/DEPTH_AND_GEOMETRY.md` | LiDAR, Object Capture, kill list |
-| `brownfield/capabilities/body/BODY.md` | Anthropometry, site localisation |
-| `brownfield/capabilities/registration/LONGITUDINAL_CORRESPONDENCE.md` | Where the accuracy budget lives |
-| `brownfield/reports/LONGITUDINAL_MEASUREMENT.md` | Trend and change estimation |
-| `brownfield/licenses/VERIFIED_LICENSES.md` | First-hand licence verification |
-| `brownfield/patents/FREEDOM_TO_OPERATE_SURVEY.md` | Patent map — read §9 first |
-| `README.md` | Product framing and the honesty argument |
-| `src/face/comparability.ts` | The measured failure, in full |
-| `src/face/trend.ts` | Trend rules — port behaviourally |
-| `src/face/cadence.ts` | Why 3 days |
-| `src/face/store.ts` | Data model, the `seq` bug |
-| `src/judge/types.ts` | The `VisualJudge` seam |
-| `src/styles/tokens.css` | Authoritative design tokens |
-| `src/ui/components.module.css` | Component specs |
-| `src/ui/components.tsx` | Component inventory |
-| `src/state/navigation.tsx` | Screen and tab rules |
-| `src/screens/*.tsx` + `*.module.css` | Per-screen layout |
-| `src/security/crypto.ts` | Crypto design and rationale |
-| `src/analysis/` | **Obsolete on iOS** — read for intent, do not port |
+| Path                                                                  | Why                                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `brownfield/reports/CONSUMER_REFRAME.md`                              | **Current normative prioritisation.** Supersedes other orderings |
+| `brownfield/STATE.md`                                                 | Programme handoff, next actions, known weaknesses                |
+| `brownfield/reports/RECOMMENDED_STACK.md`                             | §0 and §12 especially — architecture calls, platform tiers       |
+| `brownfield/reports/EXECUTIVE_SYNTHESIS.md`                           | Answers A–T, including what is marketing                         |
+| `brownfield/capabilities/depth/DEPTH_AND_GEOMETRY.md`                 | LiDAR, Object Capture, kill list                                 |
+| `brownfield/capabilities/body/BODY.md`                                | Anthropometry, site localisation                                 |
+| `brownfield/capabilities/registration/LONGITUDINAL_CORRESPONDENCE.md` | Where the accuracy budget lives                                  |
+| `brownfield/reports/LONGITUDINAL_MEASUREMENT.md`                      | Trend and change estimation                                      |
+| `brownfield/licenses/VERIFIED_LICENSES.md`                            | First-hand licence verification                                  |
+| `brownfield/patents/FREEDOM_TO_OPERATE_SURVEY.md`                     | Patent map — read §9 first                                       |
+| `README.md`                                                           | Product framing and the honesty argument                         |
+| `src/face/comparability.ts`                                           | The measured failure, in full                                    |
+| `src/face/trend.ts`                                                   | Trend rules — port behaviourally                                 |
+| `src/face/cadence.ts`                                                 | Why 3 days                                                       |
+| `src/face/store.ts`                                                   | Data model, the `seq` bug                                        |
+| `src/judge/types.ts`                                                  | The `VisualJudge` seam                                           |
+| `src/styles/tokens.css`                                               | Authoritative design tokens                                      |
+| `src/ui/components.module.css`                                        | Component specs                                                  |
+| `src/ui/components.tsx`                                               | Component inventory                                              |
+| `src/state/navigation.tsx`                                            | Screen and tab rules                                             |
+| `src/screens/*.tsx` + `*.module.css`                                  | Per-screen layout                                                |
+| `src/security/crypto.ts`                                              | Crypto design and rationale                                      |
+| `src/analysis/`                                                       | **Obsolete on iOS** — read for intent, do not port               |
 
 The comments in the `src/` files and the provenance tags in `brownfield/` are load-bearing.
 They record what was measured and what failed, not just what the code does.

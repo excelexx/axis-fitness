@@ -6,3 +6,8 @@ public/fonts
 
 # Research corpus — prose and generated tables, not source
 brownfield/
+
+# Xcode-managed files. The asset catalogues, pbxproj and XcodeGen spec are
+# written and rewritten by Xcode; reformatting them gains nothing and risks
+# a project Xcode will not open. Swift is not a language Prettier handles.
+ios/
