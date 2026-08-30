@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// The feature contract between pixels and the model.
@@ -234,28 +233,4 @@ struct SkinFeatureVector {
     }
 
     func isMissing(_ feature: SkinFeature) -> Bool { missing.contains(feature) }
-}
-
-/// Per-region readings, kept for the readout's face map.
-///
-/// The model does not see these — it sees the assembled vector — but a person
-/// looking at their own face wants to know *where*, and "shine 0.7 on the nose,
-/// 0.2 on the cheeks" is the answer to that question.
-struct SkinRegionReading: Equatable, Codable, Sendable {
-    var shine: Double
-    var roughness: Double
-    var flaking: Double
-    var erythema: Double
-    var melanin: Double
-    var poreDensity: Double
-    /// Lightness relative to the whole face; negative where it is darker.
-    var relativeLightness: Double
-}
-
-struct SkinFeatureExtraction {
-    var vector: SkinFeatureVector
-    var regionsUsed: [SkinRegion]
-    var readings: [SkinRegion: SkinRegionReading]
-    /// Interocular distance in working pixels — the scale everything is in.
-    var unit: Double
 }

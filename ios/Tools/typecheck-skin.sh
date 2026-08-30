@@ -27,7 +27,11 @@ PURE=(
   Axis/Skin/SkinFeatureExtractor.swift
   Axis/Skin/SkinModel.swift
   Axis/Skin/SkinWeights.swift
+  Axis/Skin/SkinCorpus.swift
+  Axis/Skin/SkinTraining.swift
+  Axis/Skin/SkinWeights.swift
   Axis/Skin/SkinSigns.swift
+  Axis/Skin/SkinPersonalisation.swift
   Axis/Skin/SkinTypeResult.swift
   Axis/Skin/SkinIngredients.swift
   Axis/Skin/SkinRoutine.swift
