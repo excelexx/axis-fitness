@@ -7,7 +7,6 @@ options:
 
 settings:
   base:
-    DEVELOPMENT_TEAM: 3WMTQSVG4N
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: '5.0'
     IPHONEOS_DEPLOYMENT_TARGET: '17.0'
@@ -26,6 +25,9 @@ targets:
   Axis:
     type: application
     platform: iOS
+    configFiles:
+      Debug: Configs/Signing.xcconfig
+      Release: Configs/Signing.xcconfig
     sources:
       - path: Axis
     dependencies:
@@ -76,6 +78,9 @@ targets:
   AxisTests:
     type: bundle.unit-test
     platform: iOS
+    configFiles:
+      Debug: Configs/Signing.xcconfig
+      Release: Configs/Signing.xcconfig
     sources:
       - path: AxisTests
     dependencies:
