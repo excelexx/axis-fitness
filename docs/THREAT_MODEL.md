@@ -1,107 +1,122 @@
 # Threat model
 
+Axis is a native iOS app. It was also a React web app until that implementation
+was archived at the `web-final` tag; this document describes only what ships.
+
 ## Protected data
 
 1. Body and face photographs captured over time.
 2. Measurements, comparisons, quality signals, and longitudinal history.
-3. Goals, profile details, preferences, and model credentials.
+3. Goals, profile details, preferences, and model provider keys.
 
-Photographs are the highest-value data: they identify a person, can be intimate,
-and cannot be rotated like a credential.
+Photographs are the highest-value item. They identify a person, they are often
+intimate, they cannot be rotated like a credential, and — because the product is
+a series — the loss of the series is itself a harm, not only its disclosure.
 
 ## Architecture and trust boundaries
 
 ```text
 Apple / Google
-      │ identity through Firebase Authentication
+      │  identity, via Firebase Authentication
       ▼
-authenticated app ── Firebase UID ── account-scoped local store
-      │                                  │
-      │                                  ├─ web: IndexedDB
-      │                                  └─ iOS: protected local files
+signed-in app ── Firebase uid ── account-scoped local files
+      │                             (Application Support/Accounts/<sha256(uid)>/)
+      │                             NSFileProtectionComplete
       │
-      └─ explicit face comparison ── Gemini API (when configured)
+      ├─ keychain ── one API key per (account, provider)
+      │              kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      │
+      └─ one explicit face comparison ── the chosen model provider, over TLS
+                                          (Gemini | OpenAI | Anthropic)
 ```
 
-Firebase is an identity boundary, not a scan-data backend. The app restores and
-validates the Firebase session before opening the corresponding UID's local
-partition. Signing out closes that partition. Account deletion reauthenticates,
-deletes the identity, and then removes only the matching local data.
+Firebase is an identity boundary, not a backend for scans. The session is
+restored and validated before the matching account directory is opened. Signing
+out closes that directory without deleting it. Account deletion reauthenticates
+with the provider, deletes the remote identity, then removes only that
+account's local files, keychain items, budget ledger and diagnostics.
 
-The browser runtime permits same-origin assets plus the narrowly listed Firebase
-Authentication and Gemini origins. WebSocket, EventSource, and `sendBeacon`
-remain cross-origin denied.
+Nothing is uploaded. There is no Axis server.
 
 ## Adversaries and coverage
 
-| Adversary                                          | Coverage                                                                                                 |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Another Axis user in the same browser/device       | Covered by UID-partitioned storage and auth-gated opening                                                |
-| Someone holding a locked iPhone                    | iOS account files use complete file protection                                                           |
-| Someone with an unlocked device or browser profile | Not covered; they can use the active app and local platform access                                       |
-| Malicious website                                  | Same-origin storage, CSP, Trusted Types, and frame restrictions reduce exposure                          |
-| Browser extension with host permissions            | Not covered; it can inspect an authenticated page and its storage                                        |
-| Network attacker                                   | TLS protects provider calls; a compromised host or provider remains outside this code's control          |
-| Compromised dependency                             | Partly covered by strict egress, CSP, dependency audit, and CI; bundled code executes with app authority |
-| Compromised operating system                       | Not covered                                                                                              |
+| Adversary | Coverage |
+|---|---|
+| Another Axis account on the same device | Covered. Files are partitioned by `sha256(uid)`, keychain items are scoped per account and provider, and no store opens before a session is restored. |
+| Someone holding a locked iPhone | Covered at rest. Account files are `NSFileProtectionComplete`; keychain items are `AfterFirstUnlockThisDeviceOnly`. |
+| Someone holding an unlocked, signed-in iPhone | **Not covered.** They can use the app. There is no second lock; the passphrase gate was removed with the web app. |
+| An attacker restoring an encrypted device backup elsewhere | Partly covered. Keychain items are `ThisDeviceOnly` and do not travel. Photographs do, unless excluded. |
+| Network attacker | TLS protects provider calls. A compromised provider is outside this code's control. |
+| A model provider | **In the trust boundary by design** for comparison images only. See below. |
+| Compromised dependency | Partly covered. Firebase and GoogleSignIn are pinned by `Package.resolved` and execute with app authority. There is no automated dependency audit since CI was removed. |
+| Compromised or jailbroken OS | Not covered. |
+| Someone reading the screen | Not covered. Screenshots, screen recording and observation are not prevented. |
 
 ## Residual risks
 
-**Web data at rest is plaintext to the browser.** Removing the passphrase also
-removed the application encryption key and lock boundary. IndexedDB isolation is
-per browser origin and UID, but anyone who can read that browser profile or run
-code with its authority can recover the records. Device encryption, OS login,
-and browser protections are the applicable controls.
+**Local data is not application-encrypted.** Removing the passphrase removed the
+app-level key. Protection is the platform's: file protection, device passcode,
+Secure Enclave. Anyone who can read the container on an unlocked device can read
+the records. This is a deliberate trade — an app-level key that the app itself
+must hold to function protects against a narrower set of attackers than it
+appears to, and it cost a lock screen on every launch.
 
-**Authentication does not create cloud backup.** A Firebase identity identifies
-the local partition; it does not upload or synchronize it. Browser eviction,
-site-data clearing, app deletion, or device loss can destroy history. Axis asks
-for persistent browser storage and exposes backup/export controls, but cannot
-guarantee either.
+**There is no cloud backup.** A Firebase identity names the local partition; it
+does not copy it. Deleting the app, losing the device, or a failed restore
+destroys the history. Face history has an export; **Body scans, profile
+preferences and model keys are not in it.** For an app whose value is a series
+that cannot be recreated, this is the largest practical risk to a user, and it
+is a gap rather than a decision.
 
-**Provider sessions persist.** Firebase local persistence is intentional so a
-returning person does not have to sign in every launch. Access to an unlocked
-browser profile can therefore be enough to resume the last session. Both apps
-force provider-token validation when restoring a session; the web app also
-revalidates periodically on foregrounding. A network failure falls back to the
-last cached valid identity.
+**Sessions persist across launches.** Firebase keeps a session so a returning
+person does not sign in every time. Access to an unlocked device is therefore
+enough to resume. The session is revalidated with the provider at launch and,
+since `SessionMonitor`, on foreground at most every five minutes — a revoked or
+deleted account stops working without waiting for a cold start. A network-only
+failure deliberately keeps the cached session rather than signing someone out
+mid-check-in.
 
-**Account deletion spans two systems.** Axis deletes the freshly
-reauthenticated Firebase identity before local data. If local deletion is
-temporarily blocked, the app reports it and retries; browser site-data controls
-remain the final recovery path, with an explicit warning that they erase every
-local Axis account partition in that browser. This ordering avoids erasing
-valid history when the identity provider refuses deletion.
+**Account deletion spans two systems.** The remote identity is deleted first,
+after fresh provider authentication, then local files. If local removal is
+blocked — typically a locked device — the app says so and retries at next
+launch. Deleting remote-first avoids destroying valid history when the provider
+refuses.
 
-**Images can leave the device for comparison.** A face check-in can send its
-baseline and current frame to Gemini over TLS. Google governs processing at that
-boundary. Firebase does not receive those images. The egress guard limits where
-the web app can send requests but cannot constrain code or infrastructure
-outside the shipped client.
+**Images leave the device for comparison, and only then.** A face check-in sends
+its reference and current frame to the provider the person chose, using the
+person's own key. That provider governs processing at that boundary. Firebase
+never receives images. Body scans are never sent anywhere — `ios/Axis/Body/`
+makes no network calls at all. The privacy manifest declares photographs as
+collected for this reason.
 
-**Model credentials are local but not secret from the runtime.** A user-supplied
-Gemini key is stored in that account's local partition and must be readable to
-make the request. A compromised browser, extension, or device can obtain it.
+**A model key is readable by the app that uses it.** It lives in the keychain
+rather than in `axis.json`, which removes it from the account directory, from
+anything that copies that directory, and from a device backup. It must still be
+readable in-process to sign a request, so a compromised app or OS can obtain it.
 
-**Backups are plaintext.** JSON backups include photographs. CSV exports and
-backup files leave the application's local-storage boundary and inherit the
-security of the destination chosen by the user.
+**Exports are plaintext.** Face backups and Body export packages contain
+photographs and leave the app's protection boundary entirely. Once written, they
+inherit whatever protects the destination. Raw depth is off by default in the
+Body export because it is both sensitive and useful only to specialist tools.
 
-**In-memory and on-screen data is exposed to the active platform.** Captured
-frames, decoded images, and measurements exist in memory while used. Screenshots,
-screen recording, accessibility inspection, process compromise, and physical
-observation are not prevented.
+**Diagnostics are local and bounded.** `JudgeDiagnostics` keeps at most 40
+entries per account: outcome, provider, duration. No images, no identifiers,
+nothing transmitted. It is a debugging aid, not analytics.
 
-**Account identifiers affect privacy.** Email, display name, provider identity,
-and Firebase UID are available to the authenticated client. Logs and diagnostics
-must not include tokens, photos, model keys, or scan payloads.
+**No automated gate.** CI was removed with the web app. `make verify` — build
+plus `AxisTests` — is the only check, and it runs only when someone runs it.
 
 ## Release checks
 
-- Exercise Apple and Google sign-in, cancellation, restoration, revocation,
-  sign-out, and account deletion on the production domain and a real iPhone.
-- Switch between two accounts and prove neither can read or delete the other's
-  local partition.
-- Verify iOS file protection and Body backup exclusion on a device.
-- Run the web egress, CSP, no-key, injection, import, and export tests.
-- Review provider privacy terms and public product copy before each release.
+- Apple and Google sign-in, cancellation, restoration, revocation, sign-out and
+  account deletion, on a real device against the production Firebase project.
+- Sign in as two accounts; prove neither can read or delete the other's files or
+  keychain items.
+- Revoke a session on a second device; confirm the first stops working on
+  foreground rather than at next launch.
+- Confirm file protection on device, and that Body capture files are excluded
+  from backup.
+- Delete an account; confirm the account directory, keychain items, ledger and
+  diagnostics are all gone.
+- Re-read the chosen providers' privacy terms, and the in-app copy that
+  describes where images go.
