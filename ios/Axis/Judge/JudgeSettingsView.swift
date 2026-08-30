@@ -28,6 +28,7 @@ struct ComparisonSettingsView: View {
     @State private var health: JudgeDiagnostics.Summary?
     @State private var recentActivity: [JudgeDiagnosticEntry] = []
     @State private var bundleURL: URL?
+    @State private var projection: JudgeCost.Projection?
 
     #if AXIS_MOCK_AUTH
     @State private var useScripted = JudgeSettings.useScriptedJudge
@@ -261,6 +262,23 @@ struct ComparisonSettingsView: View {
                         Text("Loading…")
                             .font(AxisFont.text(13, .regular))
                             .foregroundStyle(Tokens.textMuted2)
+                    }
+
+                    if let projection {
+                        Rectangle()
+                            .fill(Tokens.ink.opacity(0.06))
+                            .frame(height: 1)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(projection.summary)
+                                .font(AxisFont.text(13, .regular))
+                                .foregroundStyle(Tokens.textMuted2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(projection.method)
+                                .font(AxisFont.text(12, .regular))
+                                .foregroundStyle(Tokens.textFaint)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -659,6 +677,51 @@ struct ComparisonSettingsView: View {
         let log = await JudgeDiagnostics.shared(for: accountID)
         health = await log.summary()
         recentActivity = await log.recent(limit: 5)
+        projection = Self.projectCost()
+    }
+
+    /// What one comparison is expected to cost, in tokens.
+    ///
+    /// Built from a **representative prepared pair** rather than from a real
+    /// capture, because this screen runs before any check-in exists. The
+    /// dimensions come from the shipping image policy, so the figure moves if
+    /// the policy does — which is the only way a projection stays true rather
+    /// than becoming a number someone typed once.
+    private static func projectCost() -> JudgeCost.Projection? {
+        let providers = JudgeSettings.providersInUse
+        let policy = JudgeImagePipeline.Policy.satisfying(providers)
+
+        // Portrait at the policy ceiling: the shape a face check-in produces.
+        let long = policy.maxDimension
+        let short = Int(Double(long) * 0.75)
+        let image = JudgeImagePipeline.Prepared(
+            data: Data(),
+            pixelWidth: short,
+            pixelHeight: long,
+            originalByteCount: 0,
+            originalPixelWidth: short,
+            originalPixelHeight: long,
+            quality: policy.jpegQuality
+        )
+        let pair = JudgeImagePipeline.PreparedPair(
+            baseline: image, current: image, policy: policy)
+        let request = CompareRequest(
+            baselineJPEG: Data(),
+            currentJPEG: Data(),
+            target: "the thing you are tracking",
+            goal: .decrease,
+            daysApart: 14
+        )
+
+        guard JudgeSettings.usesPanel else {
+            guard let provider = providers.first else { return nil }
+            return JudgeCost.project(
+                JudgeCost.estimate(pair: pair, request: request, provider: provider),
+                provider: provider
+            )
+        }
+        return JudgeCost.project(
+            panel: JudgeSettings.panelMembers, pair: pair, request: request)
     }
 
     @MainActor
