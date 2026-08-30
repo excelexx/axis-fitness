@@ -117,11 +117,40 @@ actor JudgeBudgetLedger {
         return .allowed
     }
 
-    func recordCall(now: Date = Date()) {
+    /// Records one comparison costing `calls` provider requests.
+    ///
+    /// The count is not always one. A panel asks several models about the same
+    /// pair of photographs, and each of those is a separate billable request to
+    /// a separate provider. Charging the panel as a single call would let
+    /// someone triple their spend by turning on a feature described as
+    /// "ask more than one model", which is precisely the quiet, arrives-as-a-bill
+    /// failure this ledger exists to prevent.
+    func recordCall(now: Date = Date(), calls: Int = 1) {
         rollOverIfNeeded(now: now)
-        usage.count += 1
-        usage.lifetimeCount += 1
+        let charged = max(1, calls)
+        usage.count += charged
+        usage.lifetimeCount += charged
         persist()
+    }
+
+    /// Whether `calls` further requests fit under the ceiling.
+    ///
+    /// Distinct from `check()`: a panel of three with two calls left in the day
+    /// must not start, because stopping half way through leaves a partial
+    /// consensus that is neither the panel's answer nor a single model's.
+    func check(now: Date = Date(), calls: Int) -> Decision {
+        rollOverIfNeeded(now: now)
+
+        if let busyUntil = usage.busyUntil, busyUntil > now {
+            return .coolingDown(until: busyUntil)
+        }
+        if usage.count + max(1, calls) > budget.dailyLimit {
+            return .dailyLimitReached(
+                limit: budget.dailyLimit,
+                resetsAt: Calendar.current.startOfDay(for: now).addingTimeInterval(86_400)
+            )
+        }
+        return .allowed
     }
 
     func recordCacheHit() {

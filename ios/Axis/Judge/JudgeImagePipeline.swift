@@ -95,6 +95,27 @@ enum JudgeImagePipeline {
             case .openAI: .openAI
             }
         }
+
+        /// The policy that satisfies every provider in a set.
+        ///
+        /// A panel sends **one** prepared pair to several providers, so the
+        /// pair has to be acceptable to all of them — which means the tightest
+        /// ceiling wins on both terms. Preparing per provider instead would
+        /// send each model slightly different pixels, and the panel's answers
+        /// would then differ partly because its inputs did. Disagreement is the
+        /// signal a panel exists to read; manufacturing some of it in the
+        /// pipeline would poison exactly that.
+        static func satisfying(_ providers: [JudgeProvider]) -> Policy {
+            let policies = providers.map(Policy.forProvider)
+            guard let first = policies.first else { return .gemini }
+            return policies.dropFirst().reduce(first) { narrowest, next in
+                Policy(
+                    maxDimension: Swift.min(narrowest.maxDimension, next.maxDimension),
+                    jpegQuality: Swift.min(narrowest.jpegQuality, next.jpegQuality),
+                    maxBytes: [narrowest.maxBytes, next.maxBytes].compactMap { $0 }.min()
+                )
+            }
+        }
     }
 
     // MARK: - Results
@@ -322,11 +343,18 @@ enum JudgeImagePipeline {
         _ request: CompareRequest,
         for provider: JudgeProvider
     ) -> (request: CompareRequest, pair: PreparedPair?) {
+        prepare(request, for: [provider])
+    }
+
+    static func prepare(
+        _ request: CompareRequest,
+        for providers: [JudgeProvider]
+    ) -> (request: CompareRequest, pair: PreparedPair?) {
         guard
             let pair = try? prepare(
                 baseline: request.baselineJPEG,
                 current: request.currentJPEG,
-                policy: .forProvider(provider)
+                policy: .satisfying(providers)
             )
         else {
             return (request, nil)
@@ -654,6 +682,10 @@ extension JudgeImagePipeline {
     static let representativeCaptureSize = (width: 3024, height: 4032)
 
     static func demonstrate(for provider: JudgeProvider) -> Demonstration? {
+        demonstrate(for: [provider])
+    }
+
+    static func demonstrate(for providers: [JudgeProvider]) -> Demonstration? {
         let width = representativeCaptureSize.width
         let height = representativeCaptureSize.height
 
@@ -698,7 +730,7 @@ extension JudgeImagePipeline {
         }
 
         guard let original = image.jpegData(compressionQuality: 0.85) else { return nil }
-        let policy = Policy.forProvider(provider)
+        let policy = Policy.satisfying(providers)
         guard let prepared = try? prepare(original, policy: policy) else { return nil }
 
         return Demonstration(

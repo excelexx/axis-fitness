@@ -43,6 +43,15 @@ enum JudgeCredentials {
         return value
     }
 
+    /// Which providers this account has a key for.
+    ///
+    /// Reads rather than infers. The panel screen needs to know which models
+    /// can actually answer, and a list derived from what the person once typed
+    /// would go stale the moment a key was removed on another screen.
+    static func providersWithKeys(accountID: String) -> Set<JudgeProvider> {
+        Set(JudgeProvider.allCases.filter { key(for: $0, accountID: accountID) != nil })
+    }
+
     @discardableResult
     static func save(
         _ key: String,

@@ -57,6 +57,7 @@ struct ComparisonSettingsView: View {
             scriptedCard
             #endif
             transparencyLink
+            panelLink
             evaluationLink
             promptLabLink
             historyLink
@@ -477,6 +478,24 @@ struct ComparisonSettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// Next to the model picker, because "which one should I use" and "why not
+    /// several" are the same question asked twice.
+    private var panelLink: some View {
+        navigationCard(
+            title: "Panel",
+            detail: panelDetail,
+            destination: { JudgePanelView() }
+        )
+    }
+
+    private var panelDetail: String {
+        let members = JudgeSettings.panelMembers
+        guard members.count >= EnsembleJudge.minimumForConsensus else {
+            return "Ask several models and treat disagreement as information."
+        }
+        return "\(members.count) models, \(members.count) requests per check-in."
     }
 
     private var promptLabLink: some View {

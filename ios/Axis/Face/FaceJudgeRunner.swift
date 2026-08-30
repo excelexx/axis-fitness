@@ -18,6 +18,11 @@ struct FaceJudgeOutcome {
     /// Nothing renders this yet; it is what makes the settings screen able to
     /// say the cache is doing something.
     var servedFromCache = false
+    /// Set when a panel produced the verdict, carrying each member's own
+    /// answer. A combined verdict with the working thrown away is a verdict
+    /// nobody can check — "unclear" reads very differently when it means two
+    /// models flatly contradicted each other.
+    var consensus: EnsembleJudge.Consensus?
 
     static func failed(_ reason: String) -> FaceJudgeOutcome {
         FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: reason)
@@ -80,7 +85,7 @@ enum FaceJudgeRunner {
                 goal: target.goal,
                 daysApart: daysApart
             ),
-            for: JudgeSettings.selectedProvider
+            for: JudgeSettings.providersInUse
         )
         let request = preparation.request
 
@@ -138,7 +143,13 @@ enum FaceJudgeRunner {
         }
 
         // Checked only on the paying path, and only after the cache misses.
-        let decision = await ledger.check()
+        //
+        // A panel costs one request per member, and the whole panel is checked
+        // before any of it runs — stopping half way through the ceiling would
+        // leave a partial consensus, which is neither the panel's answer nor a
+        // single model's.
+        let cost = (judge as? EnsembleJudge)?.members.count ?? 1
+        let decision = await ledger.check(calls: cost)
         if let blocked = decision.message {
             await log.record(.init(judgeId: judge.id, outcome: .blockedByBudget))
             return .failed(blocked)
@@ -146,8 +157,22 @@ enum FaceJudgeRunner {
 
         let startedAt = Date()
         do {
-            await ledger.recordCall()
-            let verdict = try await judge.compare(request)
+            await ledger.recordCall(calls: cost)
+
+            // Asked for the full result when there is one, so the panel's
+            // working survives to the surface. `compare` would return only the
+            // combined verdict, and the per-member answers would be computed,
+            // paid for, and discarded.
+            var consensus: EnsembleJudge.Consensus?
+            let verdict: Verdict
+            if let panel = judge as? EnsembleJudge {
+                let reached = try await panel.consensus(request)
+                consensus = reached
+                verdict = reached.verdict
+            } else {
+                verdict = try await judge.compare(request)
+            }
+
             await cache.store(verdict, judgeId: judge.id, for: cacheKey)
             await log.record(
                 .init(
@@ -157,7 +182,11 @@ enum FaceJudgeRunner {
                 )
             )
             return FaceJudgeOutcome(
-                verdict: verdict, judgeId: judge.id, errorText: nil, advisory: advisory
+                verdict: verdict,
+                judgeId: judge.id,
+                errorText: nil,
+                advisory: advisory,
+                consensus: consensus
             )
         } catch is CancellationError {
             // The caller checks cancellation before saving, so an all-nil

@@ -239,9 +239,9 @@ struct WhatGetsSentView: View {
     /// it off the main actor keeps the honest number without paying for it in a
     /// hitch on appearance; the section simply arrives a moment later.
     private func measureResize() {
-        let provider = JudgeSettings.selectedProvider
+        let providers = JudgeSettings.providersInUse
         Task.detached(priority: .utility) {
-            let measured = JudgeImagePipeline.demonstrate(for: provider)
+            let measured = JudgeImagePipeline.demonstrate(for: providers)
             await MainActor.run { demonstration = measured }
         }
     }
