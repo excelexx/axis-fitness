@@ -65,7 +65,10 @@ photograph with reference epochs, for the same reason.
 
 **Temperature is 0 everywhere.** Not a style choice. The same pair of photos
 must not swing between check-ins because of sampling, and the verdict cache
-assumes it does not.
+assumes it does not. Measured once on Gemini: direction was stable across
+identical runs, confidence drifted by 0.05. The cache is sound for direction and
+approximate for confidence — see
+`brownfield/benchmarks/results/2026-08-30-judge-first-run.md`.
 
 **Magnitude is meaningless on `unchanged` and `unclear`.** `VerdictDecoder`
 drops it even when a model returns one, so no surface can render a small change

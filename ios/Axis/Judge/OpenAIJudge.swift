@@ -61,7 +61,7 @@ struct OpenAIJudge: VisualJudge {
                 "json_schema": [
                     "name": "verdict",
                     "strict": true,
-                    "schema": JudgePrompt.responseSchema,
+                    "schema": JudgePrompt.strictSchema,
                 ],
             ],
         ]

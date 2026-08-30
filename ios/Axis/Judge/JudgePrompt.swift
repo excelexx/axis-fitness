@@ -58,6 +58,13 @@ enum JudgePrompt {
     /// around it; Anthropic takes the same shape as a tool input schema. One
     /// definition keeps the three from drifting into accepting different
     /// answers.
+    ///
+    /// **No `additionalProperties` here.** Gemini's `responseSchema` rejects
+    /// the key outright with a 400 — it is not a JSON Schema validator, it is a
+    /// narrower subset. OpenAI's `strict: true` mode requires it, so that
+    /// adapter adds it (`strictSchema`). Putting it in the shared definition
+    /// broke every Gemini call, and no unit test caught it because they answer
+    /// from recorded fixtures rather than from the provider.
     static let responseSchema: [String: Any] = [
         "type": "object",
         "properties": [
@@ -68,8 +75,14 @@ enum JudgePrompt {
             "confounds": ["type": "array", "items": ["type": "string"]],
         ],
         "required": ["direction", "magnitude", "confidence", "evidence", "confounds"],
-        "additionalProperties": false,
     ]
+
+    /// The same schema with the key OpenAI's structured-output mode requires.
+    static var strictSchema: [String: Any] {
+        var schema = responseSchema
+        schema["additionalProperties"] = false
+        return schema
+    }
 }
 
 /// Turning a provider's JSON body into a `Verdict`.
