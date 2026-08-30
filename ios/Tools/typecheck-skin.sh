@@ -29,7 +29,6 @@ PURE=(
   Axis/Skin/SkinWeights.swift
   Axis/Skin/SkinCorpus.swift
   Axis/Skin/SkinTraining.swift
-  Axis/Skin/SkinWeights.swift
   Axis/Skin/SkinSigns.swift
   Axis/Skin/SkinPersonalisation.swift
   Axis/Skin/SkinTypeResult.swift
@@ -38,8 +37,10 @@ PURE=(
   Axis/Skin/SkinSafety.swift
 )
 
+# Deduplicated: swiftc rejects the same filename twice, and the list is edited
+# by hand as files land.
 EXISTING=()
-for file in "${PURE[@]}"; do
+for file in $(printf '%s\n' "${PURE[@]}" | awk '!seen[$0]++'); do
   [ -f "$file" ] && EXISTING+=("$file")
 done
 
