@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		D1A100000000000000000003 /* BodyRoadmapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A100000000000000000002 /* BodyRoadmapTests.swift */; };
+		E1A100000000000000000003 /* FaceTargetCompatibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A100000000000000000002 /* FaceTargetCompatibilityTests.swift */; };
 		089848119211D7F93D4F4A17 /* CameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E5824843C295E3BB53B7F1 /* CameraView.swift */; };
 		1B24281F869895E0089685E6 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64372FF4F138422092C85FFC /* Backup.swift */; };
 		306B0447F6CF363EB1CF14A9 /* Json.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA85D71DDDE67D8097C45108 /* Json.swift */; };
@@ -68,6 +69,7 @@
 /* Begin PBXFileReference section */
 		D1A100000000000000000001 /* AxisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AxisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D1A100000000000000000002 /* BodyRoadmapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyRoadmapTests.swift; sourceTree = "<group>"; };
+		E1A100000000000000000002 /* FaceTargetCompatibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceTargetCompatibilityTests.swift; sourceTree = "<group>"; };
 		0802E8B52DAEC049B52B2016 /* FaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceStore.swift; sourceTree = "<group>"; };
 		1EAED25C33070E35BB6C1A8A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2545056FAA434BA9388A2B8F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -158,6 +160,7 @@
 			isa = PBXGroup;
 			children = (
 				D1A100000000000000000002 /* BodyRoadmapTests.swift */,
+				E1A100000000000000000002 /* FaceTargetCompatibilityTests.swift */,
 			);
 			path = AxisTests;
 			sourceTree = "<group>";
@@ -393,6 +396,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D1A100000000000000000003 /* BodyRoadmapTests.swift in Sources */,
+				E1A100000000000000000003 /* FaceTargetCompatibilityTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -81,6 +81,15 @@ struct MainTabView: View {
     let user: AuthenticatedUser
     @State private var tab: Tab = .today
     @State private var bodyUsesDarkSurface = false
+    @AppStorage private var completedFirstFocusCoach: Bool
+
+    init(user: AuthenticatedUser) {
+        self.user = user
+        _completedFirstFocusCoach = AppStorage(
+            wrappedValue: false,
+            "axis.today.first-focus-coach.\(AccountStore.accountKey(for: user.id))"
+        )
+    }
 
     private var tabBarSurface: TabBarSurface {
         tab == .body && bodyUsesDarkSurface ? .dark : .light
@@ -88,7 +97,11 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            TodayDashboardView { tab = .body }
+            TodayDashboardView(
+                accountID: user.id,
+                openBody: { tab = .body },
+                openFace: { tab = .face }
+            )
                 .tabItem {
                     Label(Tab.today.label, systemImage: Tab.today.glyph)
                 }
@@ -124,6 +137,10 @@ struct MainTabView: View {
         .toolbarBackground(tabBarSurface.color, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .toolbarColorScheme(tabBarSurface.colorScheme, for: .tabBar)
+        .onChange(of: tab) { oldTab, newTab in
+            guard oldTab == .today, newTab == .body || newTab == .face else { return }
+            completedFirstFocusCoach = true
+        }
     }
 }
 

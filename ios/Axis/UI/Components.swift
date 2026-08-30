@@ -237,6 +237,32 @@ struct TextButton: View {
     }
 }
 
+/// A compact Liquid Glass control with a full-size, accessible hit target.
+///
+/// iOS 26 supplies the native refractive treatment and interaction response.
+/// Older supported releases keep the same geometry and use system material so
+/// callers do not need availability branches of their own.
+struct GlassIconButton: View {
+    let systemName: String
+    let accessibilityLabel: String
+    var tint: Color = Tokens.ink
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .modifier(GlassSurface(shape: Circle(), tint: nil, interactive: true))
+        }
+        .buttonStyle(.plain)
+        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
 // MARK: - Controls
 
 struct Segmented<T: Hashable & Identifiable>: View {
@@ -284,6 +310,116 @@ struct Segmented<T: Hashable & Identifiable>: View {
             .background(Tokens.surface, in: Capsule())
             .accessibilityElement(children: .contain)
             .accessibilityLabel(accessibilityLabel)
+        }
+    }
+}
+
+/// A material-backed segmented control that becomes native Liquid Glass on
+/// iOS 26 while retaining the app's iOS 17 deployment target.
+struct GlassSegmented<T: Hashable & Identifiable>: View {
+    let options: [T]
+    let label: (T) -> String
+    @Binding var selection: T
+    let accessibilityLabel: String
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Namespace private var selectionTransition
+
+    init(
+        options: [T],
+        label: @escaping (T) -> String,
+        selection: Binding<T>,
+        accessibilityLabel: String
+    ) {
+        self.options = options
+        self.label = label
+        _selection = selection
+        self.accessibilityLabel = accessibilityLabel
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            Picker(accessibilityLabel, selection: $selection) {
+                ForEach(options) { option in
+                    Text(label(option)).tag(option)
+                }
+            }
+            .pickerStyle(.menu)
+            .font(AxisFont.text(15, .bold))
+            .tint(Tokens.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 14)
+            .modifier(
+                GlassSurface(
+                    shape: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous),
+                    tint: nil,
+                    interactive: true
+                )
+            )
+        } else {
+            HStack(spacing: 0) {
+                ForEach(options) { option in
+                    Button {
+                        withAnimation(.snappy(duration: 0.28, extraBounce: 0.04)) {
+                            selection = option
+                        }
+                    } label: {
+                        Text(label(option))
+                            .font(AxisFont.text(12, .bold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(selection == option ? Color.white : Tokens.textMuted2)
+                            .background {
+                                if selection == option {
+                                    GlassSelectionIndicator()
+                                        .matchedGeometryEffect(id: "glass-segment-selection", in: selectionTransition)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                }
+            }
+            .padding(4)
+            .modifier(GlassSurface(shape: Capsule(), tint: nil, interactive: true))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel)
+        }
+    }
+}
+
+private struct GlassSelectionIndicator: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular.tint(Tokens.ink).interactive(true), in: Capsule())
+        } else {
+            Capsule().fill(Tokens.ink)
+        }
+    }
+}
+
+private struct GlassSurface<SurfaceShape: Shape>: ViewModifier {
+    let shape: SurfaceShape
+    let tint: Color?
+    let interactive: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay {
+                    shape.stroke(.white.opacity(0.28), lineWidth: 0.75)
+                }
         }
     }
 }
