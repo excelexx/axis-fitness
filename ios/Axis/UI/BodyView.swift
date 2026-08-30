@@ -3,19 +3,63 @@ import UIKit
 
 // MARK: - Body flow
 
-/// Body owns its complete navigation state and protected capture library so
-/// changes here do not affect the Today, Face, or You tabs.
+/// Body owns its complete navigation state. Its protected capture library is
+/// shared with Today so both screens always describe the same loaded record.
 struct BodyRootView: View {
+    @EnvironmentObject private var model: AppModel
     @State private var route: BodyRoute = .dashboard
     @State private var photoViewerReturnRoute: BodyRoute = .timeline
     @State private var showingScanChooser = false
+    @State private var activeCaptureKind: BodyCaptureKind?
     @State private var captureHeightCentimeters: Double?
     @State private var pendingCapture: BodyCaptureDraft?
     @State private var latestSavedSession: BodyScanSession?
-    @StateObject private var library: BodyLibrary
+    @State private var goals: [BodyGoal] = []
+    @State private var showingCreateGoal = false
+    @ObservedObject private var library: BodyLibrary
+    private let dashboardRequest: Int
+    @Binding private var usesDarkSurface: Bool
+    @Binding private var firstScanCoachVisible: Bool
+    @AppStorage private var hasDismissedFirstScanCoach: Bool
 
-    init(accountID: String) {
-        _library = StateObject(wrappedValue: BodyLibrary(accountID: accountID))
+    init(
+        accountID: String,
+        library: BodyLibrary,
+        dashboardRequest: Int,
+        usesDarkSurface: Binding<Bool>,
+        firstScanCoachVisible: Binding<Bool>
+    ) {
+        _library = ObservedObject(wrappedValue: library)
+        self.dashboardRequest = dashboardRequest
+        _usesDarkSurface = usesDarkSurface
+        _firstScanCoachVisible = firstScanCoachVisible
+        _hasDismissedFirstScanCoach = AppStorage(
+            wrappedValue: false,
+            "axis.body.firstScanCoach.v2.\(AccountStore.accountKey(for: accountID))"
+        )
+    }
+
+    private var screenUsesDarkSurface: Bool {
+        if activeCaptureKind != nil { return true }
+        switch route {
+        case .processing:
+            return true
+        case .dashboard, .measurement, .dataManagement:
+            return false
+        case .preparation, .readout, .bodyChanges, .timeline:
+            return false
+        case .photoViewer:
+            return true
+        }
+    }
+
+    private var shouldShowFirstScanTutorial: Bool {
+        route == .dashboard
+            && library.isLoaded
+            && !library.loadFailed
+            && library.sessions.isEmpty
+            && library.recoveryWarning == nil
+            && !hasDismissedFirstScanCoach
     }
 
     var body: some View {
@@ -29,11 +73,16 @@ struct BodyRootView: View {
                     isLoaded: library.isLoaded,
                     loadFailed: library.loadFailed,
                     recoveryWarning: library.recoveryWarning,
-                    onAdd: showScanChooser,
+                    goals: goals,
+                    onNewScan: showScanChooser,
+                    onSetGoal: {
+                        showingCreateGoal = true
+                    },
                     onRetryLoad: {
                         Task { await library.load(force: true) }
                     },
                     onDismissRecoveryWarning: {
+                        hasDismissedFirstScanCoach = true
                         Task { await library.acknowledgeRecoveryWarning() }
                     },
                     onTimeline: { route = .timeline },
@@ -50,24 +99,8 @@ struct BodyRootView: View {
                     onBack: {
                         route = .dashboard
                     },
-                    onStart: { height in
-                        captureHeightCentimeters = height
-                        route = .capture(kind)
-                    }
-                )
-            case let .capture(kind):
-                BodyCaptureView(
-                    kind: kind,
-                    onCancel: { route = .preparation(kind) },
-                    onComplete: { frames in
-                        let route = BodyCaptureCapabilities.intendedRoute(for: kind)
-                        pendingCapture = BodyCaptureDraft(
-                            kind: kind,
-                            route: route,
-                            heightCentimeters: captureHeightCentimeters,
-                            frames: frames
-                        )
-                        self.route = .processing
+                    onStart: {
+                        await beginCapture(kind)
                     }
                 )
             case .processing:
@@ -134,12 +167,38 @@ struct BodyRootView: View {
         // foreground here prevents adaptive Dark Mode text from becoming white
         // on those white cards; dark/camera surfaces set white explicitly.
         .foregroundStyle(Tokens.ink)
+        .allowsHitTesting(!shouldShowFirstScanTutorial)
+        .accessibilityHidden(shouldShowFirstScanTutorial)
         .axisAnimation(.easeInOut(duration: 0.22), value: route)
         .module(.body)
         .environmentObject(library)
+        .onChange(of: screenUsesDarkSurface, initial: true) { _, isDark in
+            usesDarkSurface = isDark
+        }
+        .onChange(of: shouldShowFirstScanTutorial, initial: true) { _, isVisible in
+            firstScanCoachVisible = isVisible
+        }
+        .onChange(of: dashboardRequest) { _, _ in
+            returnToDashboardIfSafe()
+        }
         .task {
             await library.load()
+            await loadGoals()
         }
+        .overlayPreferenceValue(BodyTutorialTargetPreferenceKey.self) { targets in
+            GeometryReader { geometry in
+                if shouldShowFirstScanTutorial {
+                    BodyFirstScanCoachOverlay(
+                        scanFrame: targets[.newScan].map { geometry[$0] },
+                        goalFrame: targets[.setGoal].map { geometry[$0] }
+                    ) {
+                        hasDismissedFirstScanCoach = true
+                    }
+                    .transition(.opacity)
+                }
+            }
+        }
+        .axisAnimation(.easeInOut(duration: 0.22), value: shouldShowFirstScanTutorial)
         .sheet(isPresented: $showingScanChooser) {
             BodyScanChooser { kind in
                 showingScanChooser = false
@@ -148,6 +207,32 @@ struct BodyRootView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(Tokens.bg)
+        }
+        .fullScreenCover(isPresented: $showingCreateGoal) {
+            CreateBodyGoalView { goal in
+                goals.removeAll { $0.id == goal.id }
+                goals.insert(goal, at: 0)
+            }
+        }
+        .fullScreenCover(item: $activeCaptureKind) { kind in
+            BodyCaptureView(
+                kind: kind,
+                onCancel: {
+                    activeCaptureKind = nil
+                },
+                onComplete: { frames in
+                    let captureRoute = BodyCaptureCapabilities.intendedRoute(for: kind)
+                    pendingCapture = BodyCaptureDraft(
+                        kind: kind,
+                        route: captureRoute,
+                        heightCentimeters: captureHeightCentimeters,
+                        frames: frames
+                    )
+                    activeCaptureKind = nil
+                    route = .processing
+                }
+            )
+            .interactiveDismissDisabled()
         }
         .alert(
             "Body needs attention",
@@ -180,6 +265,7 @@ struct BodyRootView: View {
             // view task was cancelled during a root teardown. Leaving it here
             // would run the processing task again and duplicate the check-in.
             latestSavedSession = saved
+            hasDismissedFirstScanCoach = true
             self.pendingCapture = nil
             route = .readout
         } catch is CancellationError {
@@ -193,12 +279,39 @@ struct BodyRootView: View {
     private func showScanChooser() {
         showingScanChooser = true
     }
+
+    private func returnToDashboardIfSafe() {
+        // A half-finished capture is user data. Preserve it instead of
+        // discarding it merely because Today asked to open the module.
+        guard activeCaptureKind == nil, pendingCapture == nil else { return }
+        showingScanChooser = false
+        route = .dashboard
+    }
+
+    @MainActor
+    private func loadGoals() async {
+        guard let store = model.store else { return }
+        do {
+            goals = try await BodyGoalStore.list(in: store)
+        } catch {
+            library.errorMessage = "Your Body goals could not be loaded. \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    private func beginCapture(_ kind: BodyCaptureKind) async {
+        if let store = model.store {
+            captureHeightCentimeters = (try? await AxisProfileStore.load(from: store))?.heightCentimeters
+        } else {
+            captureHeightCentimeters = nil
+        }
+        activeCaptureKind = kind
+    }
 }
 
 private enum BodyRoute: Hashable {
     case dashboard
     case preparation(BodyCaptureKind)
-    case capture(BodyCaptureKind)
     case processing, readout, bodyChanges, timeline, dataManagement
     case measurement(BodyDashboardMetric)
     case photoViewer(BodyPhotoSelection)
@@ -254,143 +367,60 @@ enum BodyDashboardMetric: String, CaseIterable, Hashable, Identifiable {
 private struct BodyPreparationView: View {
     let kind: BodyCaptureKind
     let onBack: () -> Void
-    let onStart: (Double?) -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var height = ""
-    @State private var heightValidationMessage: String?
-    @FocusState private var heightIsFocused: Bool
+    let onStart: () async -> Void
+    @State private var isStarting = false
 
     var body: some View {
         VStack(spacing: 0) {
             BodyTopBar(title: kind.preparationTitle, onBack: onBack)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Card(style: .tint) {
-                        VStack(alignment: .leading, spacing: 7) {
-                            BodyOverline(kind == .photos ? "Two guided photos" : "Three held views", tint: Tokens.ink)
-                            Text(kind == .photos ? "Front. Back." : "Front. Side. Back.")
-                                .font(BodyFont.display(24, .heavy))
-                                .foregroundStyle(Tokens.ink)
-                            Text(preparationCopy)
-                                .font(BodyFont.text(13.5, .medium))
-                                .foregroundStyle(Tokens.ink)
-                                .lineSpacing(5)
+            ZStack(alignment: .bottom) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Card(style: .tint) {
+                            VStack(alignment: .leading, spacing: 7) {
+                                BodyOverline(kind == .photos ? "Two guided photos" : "Three held views", tint: Tokens.ink)
+                                Text(kind == .photos ? "Front. Back." : "Front. Side. Back.")
+                                    .font(BodyFont.display(24, .heavy))
+                                    .foregroundStyle(Tokens.ink)
+                                Text(preparationCopy)
+                                    .font(BodyFont.text(13.5, .medium))
+                                    .foregroundStyle(Tokens.ink)
+                                    .lineSpacing(5)
+                            }
                         }
+
+                        BodySectionLabel("Before you start")
+                        BodyChecklistRow(icon: "tshirt", title: "Fitted clothing", detail: "Tie back long hair. Keep arms clear of your torso.")
+                        BodyChecklistRow(icon: "lightbulb", title: "Even light", detail: "Use a plain background without hard shadows.")
+                        BodyChecklistRow(icon: "figure.stand", title: "Same routine", detail: "Bare feet, normal exhale, ideally before eating.")
+
+                        BodyNotice(text: privacyAndCapabilityCopy)
                     }
-
-                    BodySectionLabel("Before you start")
-                    BodyChecklistRow(icon: "tshirt", title: "Fitted clothing", detail: "Tie back long hair. Keep arms clear of your torso.")
-                    BodyChecklistRow(icon: "lightbulb", title: "Even light", detail: "Use a plain background without hard shadows.")
-                    BodyChecklistRow(icon: "figure.stand", title: "Same routine", detail: "Bare feet, normal exhale, ideally before eating.")
-
-                    compactHeightField
-
-                    BodyNotice(text: privacyAndCapabilityCopy)
+                    .padding(.horizontal, Tokens.screenPad)
+                    .padding(.top, 8)
+                    // The start control floats above this content instead of
+                    // creating a separate opaque footer.
+                    .padding(.bottom, 124)
+                    .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, Tokens.screenPad)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
-                .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
 
-            BodyCircularStartButton {
-                submitHeight()
+                BodyCircularStartButton(isBusy: isStarting) {
+                    guard !isStarting else { return }
+                    isStarting = true
+                    Task { @MainActor in
+                        await onStart()
+                        isStarting = false
+                    }
+                }
+                .disabled(isStarting)
+                .padding(.bottom, 12)
             }
-            .padding(.top, 10)
-            .padding(.bottom, 12)
         }
         .background(Tokens.bg)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") {
-                    heightIsFocused = false
-                }
-                .font(BodyFont.text(15, .bold))
-            }
-        }
-        .alert(
-            "Check your height",
-            isPresented: Binding(
-                get: { heightValidationMessage != nil },
-                set: { if !$0 { heightValidationMessage = nil } }
-            )
-        ) {
-            Button("Edit height", role: .cancel) {
-                heightValidationMessage = nil
-                heightIsFocused = true
-            }
-        } message: {
-            Text(heightValidationMessage ?? "Enter a height from 80 to 250 centimeters.")
-        }
-    }
-
-    private var compactHeightField: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 12) {
-                    heightLabel
-                    heightEditor
-                }
-            } else {
-                HStack(spacing: 14) {
-                    heightLabel
-                    Spacer(minLength: 4)
-                    heightEditor
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 70)
-        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        .onTapGesture {
-            heightIsFocused = true
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityHint("Enter height in centimeters")
-    }
-
-    private var heightLabel: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            BodyOverline("Height · optional", muted: true)
-            Text("Helps scale camera-only scans")
-                .font(BodyFont.text(11.5, .medium))
-                .foregroundStyle(Tokens.textMuted2)
-        }
-    }
-
-    private var heightEditor: some View {
-        HStack(spacing: 5) {
-            TextField("175", text: $height)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .font(BodyFont.text(17, .semibold))
-                .foregroundStyle(Tokens.ink)
-                .focused($heightIsFocused)
-                .frame(
-                    minWidth: 54,
-                    maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 54
-                )
-                .accessibilityLabel("Height in centimeters")
-
-            Text("cm")
-                .font(BodyFont.text(12, .semibold))
-                .foregroundStyle(Tokens.textMuted2)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 12)
-        .frame(
-            minWidth: 108,
-            maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 108,
-            minHeight: 48
-        )
-        .background(Tokens.bg, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
     }
 
     private var preparationCopy: String {
@@ -400,21 +430,6 @@ private struct BodyPreparationView: View {
         case .fullScan:
             return "Axis will guide multiple angles. LiDAR-capable phones can use depth; other phones follow the camera-guided route."
         }
-    }
-
-    private func submitHeight() {
-        let trimmed = height.trimmingCharacters(in: .whitespacesAndNewlines)
-        heightIsFocused = false
-        guard !trimmed.isEmpty else {
-            onStart(nil)
-            return
-        }
-        let normalized = trimmed.replacingOccurrences(of: ",", with: ".")
-        guard let centimeters = Double(normalized), (80...250).contains(centimeters) else {
-            heightValidationMessage = "Enter a height from 80 to 250 centimeters, or leave the field empty."
-            return
-        }
-        onStart(centimeters)
     }
 
     private var privacyAndCapabilityCopy: String {
@@ -431,6 +446,7 @@ private struct BodyPreparationView: View {
 }
 
 private struct BodyCircularStartButton: View {
+    var isBusy = false
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -439,18 +455,48 @@ private struct BodyCircularStartButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Text("Start")
-                .font(BodyFont.display(15, .heavy))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .dynamicTypeSize(.xSmall ... .accessibility1)
-                .frame(width: diameter, height: diameter)
-                .background(Module.body.accent.deep, in: Circle())
-                .contentShape(Circle())
+        Group {
+            if #available(iOS 26.0, *) {
+                startButton
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.circle)
+                    .tint(Module.body.accent.accent)
+            } else {
+                startButton
+                    .buttonStyle(.plain)
+                    .background {
+                        Circle()
+                            .fill(Module.body.accent.deep.opacity(0.78))
+                            .padding(4)
+                    }
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay {
+                        Circle().stroke(.white.opacity(0.62), lineWidth: 1)
+                }
+            }
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Start capture")
+        .accessibilityValue(isBusy ? "Opening camera" : "")
+    }
+
+    private var startButton: some View {
+        Button(action: action) {
+            Group {
+                if isBusy {
+                    ProgressView()
+                        .tint(.white)
+                        .accessibilityHidden(true)
+                } else {
+                    Text("Start")
+                        .font(BodyFont.display(15, .heavy))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(.white)
+            .dynamicTypeSize(.xSmall ... .accessibility1)
+            .frame(width: diameter, height: diameter)
+            .contentShape(Circle())
+        }
     }
 }
 
@@ -537,226 +583,25 @@ private struct BodyCaptureView: View {
         return true
     }
 
+    private var isReviewing: Bool { reviewFrame != nil }
+
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                LinearGradient(
-                    colors: [Color(hex: 0x313136), Tokens.cameraChip],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                liveOrReviewPreview
-                    .accessibilityHidden(true)
-                cameraGrid
-                    .accessibilityHidden(true)
-
-                VStack {
-                    HStack(spacing: 8) {
-                        Button(action: requestClose) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .background(.black.opacity(0.55), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close capture")
-
-                        ViewThatFits(in: .horizontal) {
-                            Text("\(kind == .photos ? "Photo" : "View") \(viewIndex + 1) of \(orientations.count) · \(orientation.label)")
-                            Text("\(viewIndex + 1)/\(orientations.count) · \(orientation.label)")
-                        }
-                        .font(BodyFont.text(12, .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(.black.opacity(0.72), in: Capsule())
-
-                        Spacer()
-
-                        Text(statusLabel)
-                            .font(BodyFont.text(12, .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(isCaptureReady ? Module.body.accent.deep : .black.opacity(0.72), in: Capsule())
-                            .accessibilityLabel("Camera status")
-                            .accessibilityValue(statusLabel)
-                    }
-                    .padding(14)
-
-                    Spacer()
-
-                    if reviewFrame == nil {
-                        ViewThatFits(in: .vertical) {
-                            captureGuide(height: 360, figureSize: 180)
-                            captureGuide(height: 300, figureSize: 148)
-                            captureGuide(height: 240, figureSize: 116)
-                        }
-                        .id(orientation)
-                        .transition(.axis(.opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
-                    }
-
-                    Text(reviewFrame == nil ? cue : "Review your \(orientation.label) view")
-                        .font(BodyFont.display(20, .heavy))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 12)
-
-                    if let quality = reviewFrame?.quality {
-                        Label(
-                            quality.statusText,
-                            systemImage: quality.blocksAcceptance
-                                ? "exclamationmark.triangle.fill"
-                                : (quality.issues.isEmpty ? "checkmark.circle.fill" : "info.circle.fill")
-                        )
-                        .font(BodyFont.text(12.5, .bold))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(
-                            quality.blocksAcceptance
-                                ? Color(hex: 0x8E1B12)
-                                : Color.black.opacity(0.82),
-                            in: Capsule()
-                        )
-                        .padding(.horizontal, 18)
-                        .padding(.top, 8)
-                    }
-
-                    if reviewFrame == nil,
-                       kind == .fullScan,
-                       scanCamera.supportsDepth,
-                       scanCamera.usesDepth,
-                       depthWaitTimedOut,
-                       !scanCamera.hasDepthFrame {
-                        Button("Continue with camera only") {
-                            depthWaitTimedOut = false
-                            scanCamera.switchToCameraOnly()
-                        }
-                        .font(BodyFont.text(13, .bold))
-                        .foregroundStyle(Tokens.ink)
-                        .frame(minHeight: 46)
-                        .padding(.horizontal, 16)
-                        .background(Module.body.accent.tint, in: Capsule())
-                        .accessibilityHint("Saves calibrated views without claiming LiDAR depth")
-                    }
-
-                    Spacer()
-
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 7) {
-                            CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
-                            CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
-                            CaptureChip(text: captureModeLabel, accent: true)
-                        }
-                        VStack(spacing: 6) {
-                            HStack(spacing: 7) {
-                                CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
-                                CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
-                            }
-                            CaptureChip(text: captureModeLabel, accent: true)
-                        }
-                    }
-                    .padding(14)
+        GeometryReader { screen in
+            VStack(spacing: 0) {
+                GeometryReader { viewport in
+                    cameraSurface(viewportHeight: viewport.size.height)
+                        .frame(width: viewport.size.width, height: viewport.size.height)
                 }
-                .accessibilityHidden(cameraIsUnavailable)
-                .allowsHitTesting(!cameraIsUnavailable)
+                .layoutPriority(1)
 
-                if let countdown {
-                    Circle()
-                        .fill(.black.opacity(0.72))
-                        .frame(width: 118, height: 118)
-                        .overlay {
-                            Text("\(countdown)")
-                                .font(BodyFont.display(54, .heavy))
-                                .foregroundStyle(.white)
-                        }
-                        .transition(.axis(.scale.combined(with: .opacity), reduceMotion: reduceMotion))
-                        .accessibilityHidden(cameraIsUnavailable)
-                }
-
-                cameraUnavailableOverlay
+                captureControls
+                    // Live and review controls reserve the same space, so the
+                    // camera never jumps or resizes when a still is captured.
+                    .frame(height: 96)
             }
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.rHero, style: .continuous))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-
-            if reviewFrame == nil {
-                HStack {
-                    Button { ghostOn.toggle() } label: {
-                        Text(ghostOn ? "Guide\non" : "Guide\noff")
-                            .font(BodyFont.text(11, .bold))
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.white)
-                            .frame(width: 52, height: 52)
-                            .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Alignment guide")
-                    .accessibilityValue(ghostOn ? "On" : "Off")
-                    .accessibilityHint("Double-tap to toggle the on-screen body guide")
-
-                    Spacer()
-
-                    Button(action: startCountdown) {
-                        Circle()
-                            .fill(isCaptureReady ? Module.body.accent.accent : Tokens.textMuted)
-                            .frame(width: 68, height: 68)
-                            .overlay(Circle().stroke(.white, lineWidth: 5))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isCaptureReady || countdown != nil)
-                    .accessibilityLabel("Capture \(orientation.label) view after three seconds")
-
-                    Spacer()
-
-                    progressIndicator
-                }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 14)
-                .accessibilityHidden(cameraIsUnavailable)
-                .allowsHitTesting(!cameraIsUnavailable)
-            } else {
-                HStack(spacing: 12) {
-                    Button("Retake") {
-                        withAnimation(.easeInOut(duration: 0.2)) { reviewFrame = nil }
-                    }
-                    .font(BodyFont.text(15, .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                    Button(qualityBlocksAcceptance ? "Retake required" : (viewIndex == orientations.count - 1 ? "Save set" : "Use photo")) {
-                        acceptReview()
-                    }
-                    .font(BodyFont.text(15, .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(
-                        qualityBlocksAcceptance ? Tokens.textMuted : Module.body.accent.deep,
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    )
-                    .disabled(qualityBlocksAcceptance)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .accessibilityHidden(cameraIsUnavailable)
-                .allowsHitTesting(!cameraIsUnavailable)
-            }
+            .frame(width: screen.size.width, height: screen.size.height)
         }
-        // Respect the safe area supplied by the system TabView. A small visual
-        // inset is enough; fixed tab-bar guesses break across OS versions.
-        .safeAreaPadding(.top, 8)
-        .safeAreaPadding(.bottom, 8)
-        .background(Tokens.cameraBg)
-        .toolbar(.hidden, for: .tabBar)
+        .background(Tokens.cameraBg.ignoresSafeArea())
         // Camera overlays must remain usable on compact screens. Larger text
         // continues to scale through the first accessibility size, while
         // VoiceOver still exposes the complete labels and instructions.
@@ -770,7 +615,19 @@ private struct BodyCaptureView: View {
             stopCamera()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { startCamera() }
+            if phase == .active {
+                startCamera()
+                if !isReviewing { motionMonitor.start() }
+            } else {
+                motionMonitor.stop()
+            }
+        }
+        .onChange(of: isReviewing) { _, reviewing in
+            if reviewing {
+                motionMonitor.stop()
+            } else if scenePhase == .active {
+                motionMonitor.start()
+            }
         }
         .task(id: scanCamera.usesDepth) {
             guard kind == .fullScan, scanCamera.usesDepth else { return }
@@ -800,13 +657,251 @@ private struct BodyCaptureView: View {
         }
     }
 
+    private func cameraSurface(viewportHeight: CGFloat) -> some View {
+        let guideHeight = min(max(viewportHeight * 0.38, 120), 320)
+        let unavailable = cameraIsUnavailable && !isReviewing
+
+        return ZStack {
+            LinearGradient(
+                colors: [Color(hex: 0x313136), Tokens.cameraChip],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            liveOrReviewPreview
+                .accessibilityHidden(true)
+
+            if !isReviewing {
+                cameraGrid
+                    .accessibilityHidden(true)
+            }
+
+            VStack(spacing: 0) {
+                captureHeader
+
+                Spacer(minLength: 4)
+
+                if !isReviewing {
+                    captureGuide(height: guideHeight, figureSize: guideHeight * 0.5)
+                        .id(orientation)
+                        .transition(.axis(.opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
+                }
+
+                Text(isReviewing ? "Review your \(orientation.label) view" : cue)
+                    .font(BodyFont.display(20, .heavy))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+
+                reviewQuality
+                cameraOnlyFallback
+
+                Spacer(minLength: 4)
+
+                if !isReviewing {
+                    liveGuidance
+                }
+            }
+            .accessibilityHidden(unavailable)
+            .allowsHitTesting(!unavailable)
+
+            if let countdown, !isReviewing {
+                Circle()
+                    .fill(.black.opacity(0.72))
+                    .frame(width: 118, height: 118)
+                    .overlay {
+                        Text("\(countdown)")
+                            .font(BodyFont.display(54, .heavy))
+                            .foregroundStyle(.white)
+                    }
+                    .transition(.axis(.scale.combined(with: .opacity), reduceMotion: reduceMotion))
+                    .accessibilityHidden(unavailable)
+            }
+
+            if !isReviewing {
+                cameraUnavailableOverlay
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Tokens.rHero, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .clipped()
+    }
+
+    private var captureHeader: some View {
+        HStack(spacing: 8) {
+            Button(action: requestClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("Close capture")
+
+            ViewThatFits(in: .horizontal) {
+                Text("\(kind == .photos ? "Photo" : "View") \(viewIndex + 1) of \(orientations.count) · \(orientation.label)")
+                Text("\(viewIndex + 1)/\(orientations.count) · \(orientation.label)")
+            }
+            .font(BodyFont.text(12, .bold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(.black.opacity(0.72), in: Capsule())
+
+            Spacer(minLength: 0)
+
+            Text(isReviewing ? "REVIEW" : statusLabel)
+                .font(BodyFont.text(12, .heavy))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(!isReviewing && isCaptureReady ? Module.body.accent.deep : .black.opacity(0.72), in: Capsule())
+                .accessibilityLabel(isReviewing ? "Photo review" : "Camera status")
+                .accessibilityValue(isReviewing ? "Captured photo is frozen for review" : statusLabel)
+        }
+        .padding(14)
+    }
+
+    @ViewBuilder
+    private var reviewQuality: some View {
+        if let quality = reviewFrame?.quality {
+            Label(
+                quality.statusText,
+                systemImage: quality.blocksAcceptance
+                    ? "exclamationmark.triangle.fill"
+                    : (quality.issues.isEmpty ? "checkmark.circle.fill" : "info.circle.fill")
+            )
+            .font(BodyFont.text(12.5, .bold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                quality.blocksAcceptance ? Color(hex: 0x8E1B12) : Color.black.opacity(0.82),
+                in: Capsule()
+            )
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var cameraOnlyFallback: some View {
+        if !isReviewing,
+           kind == .fullScan,
+           scanCamera.supportsDepth,
+           scanCamera.usesDepth,
+           depthWaitTimedOut,
+           !scanCamera.hasDepthFrame {
+            Button("Continue with camera only") {
+                depthWaitTimedOut = false
+                scanCamera.switchToCameraOnly()
+            }
+            .font(BodyFont.text(13, .bold))
+            .foregroundStyle(.white)
+            .frame(minHeight: 46)
+            .padding(.horizontal, 16)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .accessibilityHint("Saves calibrated views without claiming LiDAR depth")
+        }
+    }
+
+    private var liveGuidance: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 7) {
+                CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
+                CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
+                CaptureChip(text: captureModeLabel, accent: true)
+            }
+            VStack(spacing: 6) {
+                HStack(spacing: 7) {
+                    CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
+                    CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
+                }
+                CaptureChip(text: captureModeLabel, accent: true)
+            }
+        }
+        .padding(14)
+    }
+
+    @ViewBuilder
+    private var captureControls: some View {
+        if !isReviewing {
+            HStack {
+                Button { ghostOn.toggle() } label: {
+                    Text(ghostOn ? "Guide\non" : "Guide\noff")
+                        .font(BodyFont.text(11, .bold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 9))
+                .accessibilityLabel("Alignment guide")
+                .accessibilityValue(ghostOn ? "On" : "Off")
+                .accessibilityHint("Double-tap to toggle the on-screen body guide")
+
+                Spacer()
+
+                Button(action: startCountdown) {
+                    Circle()
+                        .fill(isCaptureReady ? Module.body.accent.accent : Tokens.textMuted)
+                        .frame(width: 68, height: 68)
+                        .overlay(Circle().stroke(.white, lineWidth: 5))
+                }
+                .buttonStyle(.plain)
+                .disabled(!isCaptureReady || countdown != nil)
+                .accessibilityLabel("Capture \(orientation.label) view after three seconds")
+
+                Spacer()
+
+                progressIndicator
+            }
+            .padding(.horizontal, 22)
+            .frame(maxWidth: 520)
+            .accessibilityHidden(cameraIsUnavailable)
+            .allowsHitTesting(!cameraIsUnavailable)
+        } else {
+            HStack(spacing: 12) {
+                Button("Retake") {
+                    withAnimation(.easeInOut(duration: 0.2)) { reviewFrame = nil }
+                }
+                .font(BodyFont.text(15, .bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 9))
+
+                Button(qualityBlocksAcceptance ? "Retake required" : (viewIndex == orientations.count - 1 ? "Save set" : "Use photo")) {
+                    acceptReview()
+                }
+                .font(BodyFont.text(15, .bold))
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 9))
+                .tint(Module.body.accent.accent)
+                .disabled(qualityBlocksAcceptance)
+            }
+            .padding(.horizontal, 18)
+            .frame(maxWidth: 520)
+        }
+    }
+
     @ViewBuilder
     private var liveOrReviewPreview: some View {
         if let reviewFrame, let image = UIImage(data: reviewFrame.jpegData) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .transition(.opacity)
+            GeometryReader { preview in
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: preview.size.width, height: preview.size.height)
+            }
+            .transition(.opacity)
         } else if kind == .photos {
             BodyPhotoCameraPreview(session: photoCamera.session)
         } else {
@@ -858,16 +953,18 @@ private struct BodyCaptureView: View {
                 .multilineTextAlignment(.center)
             Button(buttonTitle, action: action)
                 .font(BodyFont.text(14, .bold))
-                .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 46)
-                .background(Module.body.accent.deep, in: Capsule())
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(Module.body.accent.accent)
             Button("Go back", action: requestClose)
                 .font(BodyFont.text(14, .bold))
                 .foregroundStyle(.white)
                 .frame(minHeight: 46)
                 .padding(.horizontal, 18)
-                .background(Tokens.cameraChip, in: Capsule())
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
         }
         .foregroundStyle(.white)
         .padding(22)
@@ -1064,6 +1161,8 @@ private struct CaptureChip: View {
         Text(text)
             .font(BodyFont.text(12, .semibold))
             .foregroundStyle(accent ? Tokens.ink : .white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.78)
             .padding(.horizontal, 11)
             .padding(.vertical, 8)
             .background(accent ? Module.body.accent.tint : .black.opacity(0.78), in: Capsule())
@@ -1157,7 +1256,7 @@ private struct BodyReadoutView: View {
                                 .font(.system(size: 23, weight: .semibold))
                                 .foregroundStyle(Module.body.accent.deep)
                                 .frame(width: 52, height: 52)
-                                .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
                                 .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 3) {
@@ -1264,9 +1363,9 @@ private struct BodyTopBar: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Tokens.ink)
                     .frame(width: 44, height: 44)
-                    .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 7))
             .accessibilityLabel("Back")
             Text(title)
                 .font(BodyFont.display(26, .heavy))

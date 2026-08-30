@@ -5,6 +5,22 @@ enum BodyLayout {
     static let readableMaxWidth: CGFloat = 680
 }
 
+enum BodyTutorialTarget: Hashable {
+    case newScan
+    case setGoal
+}
+
+struct BodyTutorialTargetPreferenceKey: PreferenceKey {
+    static var defaultValue: [BodyTutorialTarget: Anchor<CGRect>] = [:]
+
+    static func reduce(
+        value: inout [BodyTutorialTarget: Anchor<CGRect>],
+        nextValue: () -> [BodyTutorialTarget: Anchor<CGRect>]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, newest in newest })
+    }
+}
+
 // Body screens use scalable semantic text styles without changing typography
 // in the other tabs that are being developed independently.
 enum BodyFont {
@@ -97,7 +113,6 @@ struct BodyPrimaryButton: View {
             Group {
                 if busy {
                     ProgressView()
-                        .tint(.white)
                         .accessibilityHidden(true)
                 } else {
                     Text(title)
@@ -105,19 +120,14 @@ struct BodyPrimaryButton: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 58)
             .padding(.horizontal, 16)
+            .contentShape(RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.46)
         }
-        // Prominent glass, and width-capped the way the shared PrimaryButton
-        // already was. A 58pt accent bar spanning the full screen is the
-        // heaviest object on the dashboard and it is not the content.
         .buttonStyle(.glassProminent)
-        .tint(Module.body.accent.accent)
         .buttonBorderShape(.roundedRectangle(radius: Tokens.rTile))
-        .opacity(isEnabled ? 1 : 0.46)
-        .frame(maxWidth: Tokens.actionMaxWidth)
-        .frame(maxWidth: .infinity)
+        .tint(Module.body.accent.accent)
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
@@ -137,11 +147,11 @@ struct BodyQuietButton: View {
                 .foregroundStyle(Tokens.ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .padding(.horizontal, 14)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
                 .opacity(isEnabled ? 1 : 0.46)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
@@ -159,7 +169,7 @@ struct BodyNotice: View {
             .padding(.vertical, 16)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+            .axisAccentSurface(Module.body.accent.accent)
     }
 }
 
@@ -236,6 +246,242 @@ struct BodyScanChooser: View {
     }
 }
 
+// MARK: - Body goals
+
+struct CreateBodyGoalView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var label = ""
+    @State private var category: BodyGoalCategory = .bodyComposition
+    @State private var cadence: BodyGoalCadence = .everyTwoWeeks
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @FocusState private var labelIsFocused: Bool
+    /// The edit button scales in, which is what Reduce Motion asks not to
+    /// happen.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let onCreated: (BodyGoal) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Tokens.bg.ignoresSafeArea()
+
+                Screen {
+                    HStack {
+                        GlassIconButton(
+                            systemName: "chevron.left",
+                            accessibilityLabel: "Close new Body goal"
+                        ) {
+                            dismiss()
+                        }
+                        .disabled(isSaving)
+
+                        Spacer()
+                    }
+
+                    Overline("Body goal", tint: Module.body.accent.deep)
+                    ScreenTitle("Track something new")
+
+                    categoryPicker
+                    goalField
+
+                    SectionLabel("How often")
+                    GlassSegmented(
+                        options: BodyGoalCadence.allCases,
+                        label: { $0.displayName },
+                        selection: $cadence,
+                        accessibilityLabel: "Body check-in cadence"
+                    )
+                    Text("This is a reminder rhythm, not a promise that every scan will show a measurable change.")
+                        .font(BodyFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(BodyFont.text(12.5, .medium))
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Could not create Body goal. \(errorMessage)")
+                    }
+
+                    BodyPrimaryButton(title: "Save goal", busy: isSaving, action: create)
+                        .disabled(isSaving || trimmedLabel.isEmpty)
+                        .padding(.top, 4)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { finishLabelEditing() }
+                            .font(BodyFont.text(14, .bold))
+                    }
+                }
+            }
+            .navigationBarHidden(true)
+        }
+        .presentationBackground(Tokens.bg)
+        .interactiveDismissDisabled(isSaving)
+        .module(.body)
+    }
+
+    private var categoryPicker: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("What type of change?")
+                .font(BodyFont.text(12, .bold))
+                .tracking(0.35)
+                .foregroundStyle(Tokens.textMuted)
+
+            Menu {
+                ForEach(BodyGoalCategory.allCases) { option in
+                    Button {
+                        category = option
+                    } label: {
+                        if option == category {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(option.displayName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(category.displayName)
+                        .font(BodyFont.text(15, .bold))
+                        .foregroundStyle(Tokens.ink)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Module.body.accent.deep)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Type of Body goal")
+            .accessibilityValue(category.displayName)
+        }
+    }
+
+    private var goalField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("What do you want to watch?")
+                .font(BodyFont.text(12, .bold))
+                .tracking(0.35)
+                .foregroundStyle(Tokens.textMuted)
+
+            HStack(alignment: .top, spacing: 10) {
+                VStack(spacing: 0) {
+                    TextField(
+                        "",
+                        text: $label,
+                        prompt: Text(category.examplePrompt)
+                            .foregroundStyle(Tokens.textFaint.opacity(0.72)),
+                        axis: .vertical
+                    )
+                    .font(BodyFont.text(16, .medium))
+                    .foregroundStyle(Tokens.ink)
+                    .textInputAutocapitalization(.sentences)
+                    .lineLimit(1...4)
+                    .submitLabel(.done)
+                    .focused($labelIsFocused)
+                    .onSubmit { finishLabelEditing() }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
+
+                if !trimmedLabel.isEmpty {
+                    BodyGoalEditButton(isEditing: labelIsFocused) {
+                        if labelIsFocused {
+                            finishLabelEditing()
+                        } else {
+                            labelIsFocused = true
+                        }
+                    }
+                    .transition(.axis(.scale.combined(with: .opacity), reduceMotion: reduceMotion))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { labelIsFocused = true }
+        .axisAnimation(.easeOut(duration: 0.18), value: trimmedLabel.isEmpty)
+        .axisAnimation(.easeOut(duration: 0.18), value: labelIsFocused)
+    }
+
+    private var trimmedLabel: String {
+        label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func finishLabelEditing() {
+        labelIsFocused = false
+        DispatchQueue.main.async { labelIsFocused = false }
+    }
+
+    private func create() {
+        guard !isSaving else { return }
+        guard !trimmedLabel.isEmpty else { return }
+        guard let store = model.store else {
+            errorMessage = "This account's local record is unavailable."
+            return
+        }
+
+        let goal = BodyGoalStore.create(
+            label: trimmedLabel,
+            category: category,
+            cadence: cadence
+        )
+        isSaving = true
+        errorMessage = nil
+
+        Task { @MainActor in
+            defer { isSaving = false }
+            do {
+                try await BodyGoalStore.save(goal, in: store)
+                onCreated(goal)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct BodyGoalEditButton: View {
+    let isEditing: Bool
+    let action: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            control
+                .axisGlass(.clear.interactive(), in: Circle(), fallback: Tokens.surface)
+        } else {
+            control
+                .background(.ultraThinMaterial, in: Circle())
+        }
+    }
+
+    private var control: some View {
+        Button(action: action) {
+            Image(systemName: isEditing ? "checkmark" : "pencil")
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundStyle(Module.body.accent.deep)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityLabel(isEditing ? "Finish editing Body goal" : "Edit Body goal")
+    }
+}
+
 // MARK: - Dashboard
 
 struct BodyDashboardScreen: View {
@@ -245,7 +491,9 @@ struct BodyDashboardScreen: View {
     let isLoaded: Bool
     let loadFailed: Bool
     let recoveryWarning: String?
-    let onAdd: () -> Void
+    let goals: [BodyGoal]
+    let onNewScan: () -> Void
+    let onSetGoal: () -> Void
     let onRetryLoad: () -> Void
     let onDismissRecoveryWarning: () -> Void
     let onTimeline: () -> Void
@@ -272,9 +520,15 @@ struct BodyDashboardScreen: View {
                     .foregroundStyle(Tokens.ink)
                     .accessibilityAddTraits(.isHeader)
 
-                BodyPrimaryButton(title: "New body scan", action: onAdd)
-                    .disabled(!isLoaded || loadFailed)
-                    .accessibilityHint("Choose progress photos or a full scan")
+                BodyDashboardActions(
+                    enabled: isLoaded && !loadFailed,
+                    onNewScan: onNewScan,
+                    onSetGoal: onSetGoal
+                )
+
+                if !goals.isEmpty, isLoaded, !loadFailed {
+                    BodyGoalSummary(goals: goals)
+                }
 
                 if let recoveryWarning, isLoaded, !loadFailed {
                     BodyRecoveryNotice(
@@ -324,9 +578,10 @@ struct BodyDashboardScreen: View {
                 onRetryLoad()
             }
             .font(BodyFont.text(14, .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Module.body.accent.deep)
             .frame(minWidth: 132, minHeight: 50)
-            .background(Module.body.accent.deep, in: Capsule())
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
         }
         .padding(22)
         .frame(maxWidth: .infinity, minHeight: 300)
@@ -352,21 +607,25 @@ struct BodyDashboardScreen: View {
 
     @ViewBuilder
     private var emptyContent: some View {
-        Text(recoveryWarning == nil
-             ? "Your progress photos and validation-gated Body stats will appear here after your first check-in."
-             : "No recoverable Body check-ins remain. You can start a new check-in when you are ready.")
-            .font(BodyFont.text(13.5, .medium))
-            .foregroundStyle(Tokens.textMuted2)
-            .lineSpacing(5)
-        BodyDashboardHeroSkeleton()
+        BodyDashboardNoDataCard(
+            title: "No data yet",
+            detail: recoveryWarning == nil
+                ? "Start a scan to create your first Body check-in."
+                : "No recoverable Body check-ins remain. Start a new scan when you are ready.",
+            systemImage: "figure.stand"
+        )
         BodySectionLabel("Measurements")
-        metricSkeletonGrid
+        BodyDashboardNoDataCard(
+            title: "No measurement data yet",
+            detail: "Validated Body measurements will appear here after a compatible scan.",
+            systemImage: "ruler"
+        )
         BodySectionLabel("Photos")
-        LazyVGrid(columns: dashboardColumns, spacing: 10) {
-            ForEach(0..<2, id: \.self) { _ in
-                BodyDashboardPhotoSkeleton()
-            }
-        }
+        BodyDashboardNoDataCard(
+            title: "No photos yet",
+            detail: "Your saved progress photos will appear here.",
+            systemImage: "photo"
+        )
     }
 
     private var metricSkeletonGrid: some View {
@@ -481,6 +740,213 @@ struct BodyDashboardScreen: View {
     }
 }
 
+private struct BodyDashboardActions: View {
+    let enabled: Bool
+    let onNewScan: () -> Void
+    let onSetGoal: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 11) {
+                actions
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            actions
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 11) {
+            BodyDashboardActionButton(
+                title: "New scan",
+                systemImage: "plus",
+                action: onNewScan
+            )
+            .accessibilityLabel("New Body scan")
+            .accessibilityHint("Choose progress photos or a full body scan")
+            .accessibilityIdentifier("body.new-scan")
+            .anchorPreference(
+                key: BodyTutorialTargetPreferenceKey.self,
+                value: .bounds,
+                transform: { [.newScan: $0] }
+            )
+
+            BodyDashboardActionButton(
+                title: "Set a goal",
+                systemImage: "scope",
+                action: onSetGoal
+            )
+            .accessibilityLabel("Set a Body goal")
+            .accessibilityHint("Creates a Body goal without opening the camera")
+            .accessibilityIdentifier("body.set-goal")
+            .anchorPreference(
+                key: BodyTutorialTargetPreferenceKey.self,
+                value: .bounds,
+                transform: { [.setGoal: $0] }
+            )
+        }
+        .frame(maxWidth: .infinity)
+        .disabled(!enabled)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct BodyDashboardActionButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var controlHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 54 : 46
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            buttonLabel
+                .axisGlass(
+                    .clear
+                        .tint(Module.body.accent.accent.opacity(0.08))
+                        .interactive(isEnabled),
+                    in: Capsule(),
+                    // The tint is the button's identity, so the opaque fallback
+                    // keeps it rather than reverting to a neutral surface.
+                    fallback: Module.body.accent.tint
+                )
+        } else {
+            buttonLabel
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    private var buttonLabel: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(Module.body.accent.deep)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(BodyFont.text(14, .bold))
+                    .foregroundStyle(Tokens.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .opacity(isEnabled ? 1 : 0.42)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: controlHeight)
+            .padding(.horizontal, 10)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 44)
+    }
+}
+
+private struct BodyDashboardNoDataCard: View {
+    let title: String
+    let detail: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Module.body.accent.deep)
+                .frame(width: 42, height: 42)
+                .background(Module.body.accent.tint, in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(BodyFont.text(15, .bold))
+                    .foregroundStyle(Tokens.ink)
+                Text(detail)
+                    .font(BodyFont.text(13, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct BodyGoalSummary: View {
+    let goals: [BodyGoal]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            BodySectionLabel(goals.count == 1 ? "Active goal" : "Active goals")
+
+            ForEach(goals) { goal in
+                VStack(alignment: .leading, spacing: 12) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 10) {
+                            activeGoalBadge
+                            Spacer(minLength: 8)
+                            cadenceChip(goal.cadence)
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            activeGoalBadge
+                            cadenceChip(goal.cadence)
+                        }
+                    }
+
+                    Text(goal.label)
+                        .font(BodyFont.display(18, .heavy))
+                        .foregroundStyle(Tokens.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(goal.category.displayName)
+                        .font(BodyFont.text(12.5, .semibold))
+                        .foregroundStyle(Tokens.textMuted2)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Active goal, \(goal.label)")
+                .accessibilityValue("\(goal.category.displayName), \(goal.cadence.displayName)")
+            }
+        }
+    }
+
+    private var activeGoalBadge: some View {
+        Label {
+            Text("ACTIVE GOAL")
+                .foregroundStyle(Tokens.ink)
+        } icon: {
+            Image(systemName: "scope")
+                .foregroundStyle(Module.body.accent.deep)
+        }
+        .font(BodyFont.text(11, .bold))
+        .tracking(0.65)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func cadenceChip(_ cadence: BodyGoalCadence) -> some View {
+        Text(cadence.displayName)
+            .font(BodyFont.text(11.5, .bold))
+            .foregroundStyle(Tokens.ink)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(.white.opacity(0.74), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
 private struct BodyRecoveryNotice: View {
     let message: String
     let onDismiss: () -> Void
@@ -513,8 +979,130 @@ private struct BodyRecoveryNotice: View {
             .accessibilityLabel("Dismiss recovery notice")
         }
         .padding(14)
-        .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .axisAccentSurface(Module.body.accent.accent)
         .accessibilityElement(children: .contain)
+    }
+}
+
+struct BodyFirstScanCoachOverlay: View {
+    let scanFrame: CGRect?
+    let goalFrame: CGRect?
+    let onDismiss: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var fallbackControlHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 54 : 46
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let availableWidth = geometry.size.width - (Tokens.screenPad * 2) - 11
+            let fallbackButtonWidth = max(120, availableWidth / 2)
+            let fallbackY = geometry.safeAreaInsets.top + 72
+            let resolvedScanFrame = scanFrame ?? CGRect(
+                x: Tokens.screenPad,
+                y: fallbackY,
+                width: fallbackButtonWidth,
+                height: fallbackControlHeight
+            )
+            let resolvedGoalFrame = goalFrame ?? CGRect(
+                x: Tokens.screenPad + fallbackButtonWidth + 11,
+                y: fallbackY,
+                width: fallbackButtonWidth,
+                height: fallbackControlHeight
+            )
+
+            ZStack(alignment: .topLeading) {
+                // Keep this scrim inside Body's content bounds. MainTab paints
+                // the same dimmed surface in any exposed status/tab-bar area,
+                // avoiding both white gaps and compounded translucent bands.
+                coachScrim(
+                    size: geometry.size,
+                    scanFrame: resolvedScanFrame,
+                    goalFrame: resolvedGoalFrame
+                )
+                .allowsHitTesting(false)
+
+                Button(action: onDismiss) {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss first Body scan guide")
+                .accessibilityHint("Shows the empty Body dashboard")
+                .accessibilityIdentifier("body.first-scan-coach.dismiss")
+
+                coachCallout(
+                    title: "Start your first scan",
+                    targetFrame: resolvedScanFrame
+                )
+                coachCallout(
+                    title: "Set your first goal",
+                    targetFrame: resolvedGoalFrame
+                )
+            }
+        }
+    }
+
+    private func coachCallout(title: String, targetFrame: CGRect) -> some View {
+        let calloutWidth = max(118, targetFrame.width)
+
+        return VStack(spacing: 7) {
+            BodyCoachArrow()
+            Text(title)
+                .font(BodyFont.text(14, .bold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: calloutWidth)
+        .offset(
+            x: targetFrame.midX - (calloutWidth / 2),
+            y: targetFrame.maxY + 8
+        )
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func coachScrim(
+        size: CGSize,
+        scanFrame: CGRect,
+        goalFrame: CGRect
+    ) -> some View {
+        var path = Path()
+        path.addRect(CGRect(origin: .zero, size: size))
+        for target in [scanFrame, goalFrame] {
+            path.addRoundedRect(
+                in: target.insetBy(dx: -4, dy: -4),
+                cornerSize: CGSize(width: 28, height: 28)
+            )
+        }
+        return path.fill(
+            Color.black.opacity(0.62),
+            style: FillStyle(eoFill: true)
+        )
+    }
+}
+
+private struct BodyCoachArrow: View {
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            arrow
+                .axisGlass(.regular, in: Circle(), fallback: Tokens.surface)
+        } else {
+            arrow
+                .background(.ultraThinMaterial, in: Circle())
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.up")
+            .font(.system(size: 19, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 46, height: 46)
+            .accessibilityHidden(true)
     }
 }
 
@@ -620,26 +1208,27 @@ private struct BodyDashboardLinkButton: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Module.body.accent.light)
-                    .frame(width: 32)
+                    .foregroundStyle(Module.body.accent.deep)
+                    .frame(width: 38, height: 38)
+                    .background(Module.body.accent.tint, in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(BodyFont.display(16, .heavy))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.ink)
                     Text(subtitle)
                         .font(BodyFont.text(12, .medium))
-                        .foregroundStyle(Tokens.onInk)
+                        .foregroundStyle(Tokens.textMuted2)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Module.body.accent.light)
+                    .foregroundStyle(Module.body.accent.deep)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 15)
             .frame(maxWidth: .infinity, minHeight: 62)
-            .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -708,11 +1297,11 @@ private struct BodyDashboardHeroSkeleton: View {
         // as a full-bleed accent panel makes the emptiest state on the screen
         // also the loudest -- and it is the first thing a new person sees.
         VStack(alignment: .leading, spacing: 16) {
-            Capsule().fill(Tokens.hairline).frame(width: 130, height: 11)
-            RoundedRectangle(cornerRadius: 5).fill(Tokens.hairline).frame(width: 92, height: 44)
+            Capsule().fill(Tokens.textMuted2.opacity(0.16)).frame(width: 130, height: 11)
+            RoundedRectangle(cornerRadius: 5).fill(Tokens.textMuted2.opacity(0.22)).frame(width: 92, height: 44)
             HStack(spacing: 7) {
                 ForEach(0..<8, id: \.self) { _ in
-                    Circle().fill(Tokens.hairline).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                    Circle().fill(Module.body.accent.accent.opacity(0.24)).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                 }
             }
         }
@@ -798,7 +1387,7 @@ struct BodyMeasurementDetailScreen: View {
                         .foregroundStyle(Tokens.ink)
                         .lineSpacing(5)
                         .padding(17)
-                        .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                        .axisAccentSurface(Module.body.accent.accent)
 
                     BodyPrimaryButton(title: "New body scan", action: onAdd)
                 }
@@ -942,7 +1531,7 @@ struct BodyChangesScreen: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                        .axisAccentSurface(Module.body.accent.accent)
 
                         Text("Axis can show same-angle photos even when routes differ. It will not label numeric change until compatible analysis versions and a route-specific minimum detectable change are established.")
                             .font(BodyFont.text(12.5, .medium))
@@ -1109,9 +1698,9 @@ struct BodyTimelineScreen: View {
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(Tokens.ink)
                         .frame(width: 48, height: 48)
-                        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 7.5))
                 .accessibilityLabel("Body data and privacy")
             }
             .padding(.horizontal, Tokens.screenPad)
@@ -1143,7 +1732,7 @@ struct BodyTimelineScreen: View {
                             .lineSpacing(4)
                             .padding(15)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
+                            .axisAccentSurface(Module.body.accent.accent, radius: Tokens.rRow)
 
                         BodySectionLabel("All check-ins")
                         LazyVGrid(
@@ -1340,9 +1929,9 @@ struct BodyFullPhotoScreen: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
-                        .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 7.5))
                 .accessibilityLabel("Back")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(selection.frame.orientation.label.capitalized)
@@ -1409,9 +1998,9 @@ struct BodyFullPhotoScreen: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 46)
-                    .background(.black.opacity(0.84), in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
         } else {
             HStack(spacing: 8) {
                 ProgressView()
@@ -1441,9 +2030,10 @@ struct BodyFullPhotoScreen: View {
                 Task { await loadImage() }
             }
             .font(BodyFont.text(14, .bold))
-            .foregroundStyle(.white)
             .frame(minWidth: 128, minHeight: 48)
-            .background(Module.body.accent.deep, in: Capsule())
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .tint(Module.body.accent.accent)
         }
         .foregroundStyle(.white)
         .padding(24)
@@ -1500,7 +2090,6 @@ private struct BodyOrientationPicker: View {
                 .frame(minHeight: 44)
             }
         }
-        .environment(\.colorScheme, .light)
     }
 }
 
@@ -1513,10 +2102,10 @@ private struct BodyBackButton: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Tokens.ink)
                 .frame(width: 48, height: 48)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: 7.5))
         .accessibilityLabel("Back")
     }
 }

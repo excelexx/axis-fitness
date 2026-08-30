@@ -4,7 +4,10 @@
 
 SIM  ?= iPhone 17 Pro
 DEST  = platform=iOS Simulator,name=$(SIM)
-DD    = ios/DerivedData
+# Keep disposable products outside cloud-backed workspaces. File-provider
+# metadata inherited inside those folders makes codesign reject otherwise
+# valid simulator app and test bundles.
+DD    ?= /private/tmp/axis-derived-data
 
 # Ad-hoc signed with no team. Configs/Signing.local.xcconfig is per-developer
 # and gitignored, so a fresh clone has no team and would fail on a signing error

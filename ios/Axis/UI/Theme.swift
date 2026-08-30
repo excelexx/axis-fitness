@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The design tokens, ported from `src/styles/tokens.css`.
 ///
@@ -12,19 +17,39 @@ import SwiftUI
 /// screen decides which module it belongs to.
 enum Tokens {
     // Surface
-    static let bg = Color(hex: 0xFFFFFF)
-    static let ink = Color(hex: 0x1C1C1E)
-    static let surface = Color(hex: 0xF2F2F7)
-    static let hairline = Color(hex: 0xECECF1)
+#if canImport(UIKit)
+    static let bg = Color(uiColor: .systemBackground)
+    static let ink = Color(uiColor: .label)
+    static let surface = Color(uiColor: .secondarySystemBackground)
+    static let surfaceRaised = Color(uiColor: .tertiarySystemBackground)
+    static let hairline = Color(uiColor: .separator)
 
     // Text
     // These functional text colours all clear WCAG AA for normal text on the
     // surfaces where they are used. Keep lighter greys for decoration only.
-    static let textMuted = Color(hex: 0x686870)
-    static let textMuted2 = Color(hex: 0x54545C)
-    static let textFaint = Color(hex: 0x75757D)
-    static let tabInactive = Color(hex: 0xC4C4CC)
-    static let onInk = Color(hex: 0xE8E8EA)
+    static let textMuted = Color(uiColor: .secondaryLabel)
+    static let textMuted2 = Color(uiColor: .secondaryLabel)
+    static let textFaint = Color(uiColor: .tertiaryLabel)
+    static let tabInactive = Color(uiColor: .tertiaryLabel)
+#elseif canImport(AppKit)
+    static let bg = Color(nsColor: .windowBackgroundColor)
+    static let ink = Color(nsColor: .labelColor)
+    static let surface = Color(nsColor: .controlBackgroundColor)
+    static let surfaceRaised = Color(nsColor: .textBackgroundColor)
+    static let hairline = Color(nsColor: .separatorColor)
+
+    // macOS equivalents keep the host-side SwiftUI check meaningful while the
+    // shipped iOS app continues to use UIKit's dynamic semantic colours above.
+    static let textMuted = Color(nsColor: .secondaryLabelColor)
+    static let textMuted2 = Color(nsColor: .secondaryLabelColor)
+    static let textFaint = Color(nsColor: .tertiaryLabelColor)
+    static let tabInactive = Color(nsColor: .tertiaryLabelColor)
+#endif
+
+    // A deliberate high-contrast surface for camera-adjacent and editorial
+    // moments. Unlike `ink`, this remains dark in both appearances.
+    static let contrastSurface = Color(light: 0x1C1C1E, dark: 0x2C2C2E)
+    static let onInk = Color(hex: 0xF2F2F7)
 
     // Status
     static let warn = Color(hex: 0xFFD84C)
@@ -55,21 +80,21 @@ enum Module {
         switch self {
         case .body:
             return AccentSet(
-                accent: Color(hex: 0xFF5A3D),
-                tint: Color(hex: 0xFFE7E1),
-                deep: Color(hex: 0xC4402A),
-                light: Color(hex: 0xFF8C74),
-                track: Color(hex: 0xFF5A3D).opacity(0.22),
-                onTint: Color(hex: 0xC4402A)
+                accent: Color(light: 0xFF5A3D, dark: 0xFF7A66),
+                tint: Color(light: 0xFFE7E1, dark: 0x3B211D),
+                deep: Color(light: 0xC4402A, dark: 0xFF9A87),
+                light: Color(light: 0xFF8C74, dark: 0xFFB2A2),
+                track: Color(light: 0xFF5A3D, dark: 0xFF7A66).opacity(0.22),
+                onTint: Color(light: 0xC4402A, dark: 0xFF9A87)
             )
         case .face:
             return AccentSet(
-                accent: Color(hex: 0x2D5BFF),
-                tint: Color(hex: 0xE4EAFF),
-                deep: Color(hex: 0x2D5BFF),
-                light: Color(hex: 0xC8D5FF),
-                track: Color(hex: 0x2D5BFF).opacity(0.20),
-                onTint: Color(hex: 0x2D5BFF)
+                accent: Color(light: 0x2D5BFF, dark: 0x7894FF),
+                tint: Color(light: 0xE4EAFF, dark: 0x1C274A),
+                deep: Color(light: 0x2D5BFF, dark: 0x9AADFF),
+                light: Color(light: 0xC8D5FF, dark: 0xB6C4FF),
+                track: Color(light: 0x2D5BFF, dark: 0x7894FF).opacity(0.20),
+                onTint: Color(light: 0x2D5BFF, dark: 0x9AADFF)
             )
         }
     }
@@ -120,8 +145,16 @@ enum AxisFont {
     static let displayFamily = "BricolageGrotesque-ExtraBold"
     static let textFamily = "InstrumentSans-Regular"
 
+#if canImport(UIKit)
     private static let hasDisplay = UIFont(name: displayFamily, size: 12) != nil
     private static let hasText = UIFont(name: textFamily, size: 12) != nil
+#elseif canImport(AppKit)
+    private static let hasDisplay = NSFont(name: displayFamily, size: 12) != nil
+    private static let hasText = NSFont(name: textFamily, size: 12) != nil
+#else
+    private static let hasDisplay = false
+    private static let hasText = false
+#endif
 
     /// Bricolage Grotesque in the design; tight, heavy, for headings.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
@@ -188,4 +221,45 @@ extension Color {
             opacity: 1
         )
     }
+
+    /// A trait-aware colour for brand accents that need tuned light and dark
+    /// variants instead of a system semantic equivalent.
+    init(light: UInt32, dark: UInt32) {
+#if canImport(UIKit)
+        self.init(uiColor: UIColor { traits in
+            UIColor(axisHex: traits.userInterfaceStyle == .dark ? dark : light)
+        })
+#elseif canImport(AppKit)
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(axisHex: isDark ? dark : light)
+        })
+#else
+        self.init(hex: light)
+#endif
+    }
 }
+
+#if canImport(UIKit)
+private extension UIColor {
+    convenience init(axisHex: UInt32) {
+        self.init(
+            red: CGFloat((axisHex >> 16) & 0xFF) / 255,
+            green: CGFloat((axisHex >> 8) & 0xFF) / 255,
+            blue: CGFloat(axisHex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+#elseif canImport(AppKit)
+private extension NSColor {
+    convenience init(axisHex: UInt32) {
+        self.init(
+            calibratedRed: CGFloat((axisHex >> 16) & 0xFF) / 255,
+            green: CGFloat((axisHex >> 8) & 0xFF) / 255,
+            blue: CGFloat(axisHex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+#endif

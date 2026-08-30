@@ -8,14 +8,43 @@ import SwiftUI
 
 // MARK: - Cards
 
+private struct AxisAccentSurfaceModifier: ViewModifier {
+    let color: Color
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                Tokens.surface,
+                in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+            )
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(color)
+                    .frame(width: 4)
+                    .padding(.vertical, 12)
+                    .padding(.leading, 7)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+extension View {
+    /// A neutral adaptive panel with one compact, meaning-bearing colour cue.
+    func axisAccentSurface(_ color: Color, radius: CGFloat = Tokens.rCardSm) -> some View {
+        modifier(AxisAccentSurfaceModifier(color: color, radius: radius))
+    }
+}
+
 enum CardStyle {
     /// Grey fill, the default.
     case plain
-    /// Solid accent, white text — one per screen at most.
+    /// Neutral fill with a compact accent rail.
     case accent
-    /// Pale accent fill with deep accent text.
+    /// Neutral raised fill with a compact accent rail.
     case tint
-    /// Near-black fill, white text.
+    /// Deliberate high-contrast fill, white text.
     case ink
 }
 
@@ -32,22 +61,37 @@ struct Card<Content: View>: View {
             .padding(.horizontal, 18)
             .foregroundStyle(foreground)
             .background(background, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(alignment: .leading) {
+                switch style {
+                case .accent, .tint:
+                    Capsule()
+                        .fill(accent.accent)
+                        .frame(width: 4)
+                        .padding(.vertical, 12)
+                        .padding(.leading, 7)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                case .plain, .ink:
+                    EmptyView()
+                }
+            }
     }
 
     private var background: Color {
         switch style {
         case .plain: return Tokens.surface
-        case .accent: return accent.accent
-        case .tint: return accent.tint
-        case .ink: return Tokens.ink
+        case .accent: return Tokens.surface
+        case .tint: return Tokens.surface
+        case .ink: return Tokens.contrastSurface
         }
     }
 
     private var foreground: Color {
         switch style {
         case .plain: return Tokens.ink
-        case .accent, .ink: return .white
-        case .tint: return accent.onTint
+        case .accent: return Tokens.ink
+        case .ink: return Tokens.onInk
+        case .tint: return Tokens.ink
         }
     }
 }
@@ -148,14 +192,12 @@ struct PrimaryButton: View {
             HStack(spacing: 9) {
                 if busy {
                     ProgressView()
-                        .tint(.white)
                         .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(AxisFont.display(18, .heavy))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
             .padding(.horizontal, 18)
@@ -175,12 +217,6 @@ struct PrimaryButton: View {
     }
 }
 
-/// Deliberately **not** glass.
-///
-/// Its whole role is a near-black emphasis plate, and Liquid Glass is
-/// translucent by definition — glassing it would remove the one thing it is
-/// for. Apple's guidance is that glass belongs on controls floating above
-/// content, not on every control.
 struct DarkButton: View {
     let title: String
     let action: () -> Void
@@ -194,11 +230,11 @@ struct DarkButton: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .padding(.horizontal, 18)
-                .foregroundStyle(.white)
-                .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .foregroundStyle(Tokens.ink)
                 .opacity(isEnabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
     }
@@ -251,6 +287,32 @@ struct TextButton: View {
     }
 }
 
+/// A compact Liquid Glass control with a full-size, accessible hit target.
+///
+/// iOS 26 supplies the native refractive treatment and interaction response.
+/// Older supported releases keep the same geometry and use system material so
+/// callers do not need availability branches of their own.
+struct GlassIconButton: View {
+    let systemName: String
+    let accessibilityLabel: String
+    var tint: Color = Tokens.ink
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .modifier(GlassSurface(shape: Circle(), tint: nil, interactive: true))
+        }
+        .buttonStyle(.plain)
+        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
 // MARK: - Controls
 
 struct Segmented<T: Hashable & Identifiable>: View {
@@ -275,29 +337,137 @@ struct Segmented<T: Hashable & Identifiable>: View {
             .padding(.horizontal, 14)
             .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
         } else {
+            Picker(accessibilityLabel, selection: $selection) {
+                ForEach(options) { option in
+                    Text(label(option)).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+            .font(AxisFont.text(12, .bold))
+            .accessibilityLabel(accessibilityLabel)
+        }
+    }
+}
+
+/// A material-backed segmented control that becomes native Liquid Glass on
+/// iOS 26 while retaining the app's iOS 17 deployment target.
+struct GlassSegmented<T: Hashable & Identifiable>: View {
+    let options: [T]
+    let label: (T) -> String
+    @Binding var selection: T
+    let accessibilityLabel: String
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Namespace private var selectionTransition
+
+    init(
+        options: [T],
+        label: @escaping (T) -> String,
+        selection: Binding<T>,
+        accessibilityLabel: String
+    ) {
+        self.options = options
+        self.label = label
+        _selection = selection
+        self.accessibilityLabel = accessibilityLabel
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            Picker(accessibilityLabel, selection: $selection) {
+                ForEach(options) { option in
+                    Text(label(option)).tag(option)
+                }
+            }
+            .pickerStyle(.menu)
+            .font(AxisFont.text(15, .bold))
+            .tint(Tokens.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 14)
+            .modifier(
+                GlassSurface(
+                    shape: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous),
+                    tint: nil,
+                    interactive: true
+                )
+            )
+        } else {
             HStack(spacing: 0) {
                 ForEach(options) { option in
                     Button {
-                        selection = option
+                        withAnimation(.snappy(duration: 0.28, extraBounce: 0.04)) {
+                            selection = option
+                        }
                     } label: {
                         Text(label(option))
                             .font(AxisFont.text(12, .bold))
-                            .padding(.horizontal, 13)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(selection == option ? .white : Tokens.textMuted)
-                            .background(
-                                selection == option ? Tokens.ink : .clear,
-                                in: Capsule()
-                            )
+                            .foregroundStyle(selection == option ? Color.white : Tokens.textMuted2)
+                            .background {
+                                if selection == option {
+                                    GlassSelectionIndicator()
+                                        .matchedGeometryEffect(id: "glass-segment-selection", in: selectionTransition)
+                                }
+                            }
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .frame(minHeight: 44)
                     .accessibilityAddTraits(selection == option ? .isSelected : [])
                 }
             }
             .padding(4)
-            .background(Tokens.surface, in: Capsule())
+            .modifier(GlassSurface(shape: Capsule(), tint: nil, interactive: true))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(accessibilityLabel)
+        }
+    }
+}
+
+private struct GlassSelectionIndicator: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .axisGlass(
+                    .regular.tint(Tokens.ink).interactive(true),
+                    in: Capsule(),
+                    // The indicator is what marks the selected segment. Without
+                    // an opaque fallback it disappears under Reduce
+                    // Transparency and the control stops showing its own state.
+                    fallback: Tokens.ink
+                )
+        } else {
+            Capsule().fill(Tokens.ink)
+        }
+    }
+}
+
+private struct GlassSurface<SurfaceShape: Shape>: ViewModifier {
+    let shape: SurfaceShape
+    let tint: Color?
+    let interactive: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .axisGlass(
+                    .regular.tint(tint).interactive(interactive),
+                    in: shape,
+                    // The tint when there is one, so a tinted surface stays
+                    // recognisably itself; the neutral surface otherwise.
+                    fallback: tint ?? Tokens.surface
+                )
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay {
+                    shape.stroke(.white.opacity(0.28), lineWidth: 0.75)
+                }
         }
     }
 }
@@ -364,7 +534,7 @@ struct FieldCard<Field: View>: View {
                 .font(AxisFont.text(17, .medium))
                 .foregroundStyle(Tokens.ink)
                 .textFieldStyle(.plain)
-                .frame(minHeight: 44)
+                .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             if let footnote {
                 Text(footnote)
@@ -391,12 +561,12 @@ struct Screen<Content: View>: View {
             .padding(.horizontal, Tokens.screenPad)
             .padding(.top, 20)
             .padding(.bottom, 28)
-            .frame(maxWidth: Tokens.readableMaxWidth)
+            .frame(maxWidth: Tokens.readableMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .background(Tokens.bg)
-        .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
     }
 }

@@ -33,6 +33,9 @@ sed -e 's/^import UIKit$//' Axis/Skin/SkinStore.swift > "$WORK/SkinStore.swift"
 
 SOURCES+=(
   Axis/UI/Theme.swift
+  # Components.swift reaches for `axisGlass`, which lives here. Without it the
+  # check fails on a missing member rather than on anything about the skin.
+  Axis/UI/AxisAccessibility.swift
   Axis/UI/Components.swift
   Axis/UI/SkinView.swift
   Axis/UI/SkinScanView.swift

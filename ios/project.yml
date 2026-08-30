@@ -43,6 +43,38 @@ targets:
         product: FirebaseCore
       - package: GoogleSignIn
         product: GoogleSignIn
+    postBuildScripts:
+      - name: Bundle local configuration
+        basedOnDependencyAnalysis: false
+        script: |
+          firebase_config="${SRCROOT}/Axis/Resources/GoogleService-Info.plist"
+          firebase_destination="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
+          if [ -f "${firebase_config}" ]; then
+            /bin/cp "${firebase_config}" "${firebase_destination}"
+          else
+            echo "warning: Firebase configuration not present; Google sign-in will be unavailable."
+          fi
+
+          apple_sign_in_marker="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AxisAppleSignInEnabled"
+          entitlements_path="${CODE_SIGN_ENTITLEMENTS}"
+          case "${entitlements_path}" in
+            /*) ;;
+            "") ;;
+            *) entitlements_path="${SRCROOT}/${entitlements_path}" ;;
+          esac
+
+          if [ -n "${entitlements_path}" ] && [ -f "${entitlements_path}" ] && /usr/libexec/PlistBuddy -c "Print :com.apple.developer.applesignin" "${entitlements_path}" >/dev/null 2>&1; then
+            /usr/bin/printf "true" > "${apple_sign_in_marker}"
+          else
+            /usr/bin/printf "false" > "${apple_sign_in_marker}"
+          fi
+
+          # Cloud-backed workspaces can attach Finder/resource-fork metadata to
+          # copied resources. Codesign rejects that metadata inside an app, so
+          # remove it from the disposable build product before signing.
+          if [ -d "${TARGET_BUILD_DIR}/${WRAPPER_NAME}" ]; then
+            /usr/bin/xattr -cr "${TARGET_BUILD_DIR}/${WRAPPER_NAME}"
+          fi
     info:
       path: Axis/Resources/Info.plist
       properties:
@@ -70,7 +102,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.festyve.AxisFitness
-        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.REPLACE_WITH_REVERSED_CLIENT_ID
+        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.869104307827-37ccd0on5d7olg44n6e3skgg1qj0gr4b
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -86,6 +118,33 @@ targets:
         com.apple.developer.default-data-protection: NSFileProtectionComplete
         com.apple.developer.applesignin:
           - Default
+    # This logic used to live only in the generated project.pbxproj on the
+    # feature branch. Keep it in the XcodeGen source of truth now that main no
+    # longer tracks the generated project.
+    postBuildScripts:
+      - name: Bundle local configuration
+        basedOnDependencyAnalysis: false
+        script: |
+          CONFIG_PATH="${PROJECT_DIR}/Axis/Resources/GoogleService-Info.plist"
+          if [ -f "${CONFIG_PATH}" ]; then
+              /bin/cp "${CONFIG_PATH}" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
+          else
+              echo "warning: Firebase configuration not present; Google sign-in will be unavailable."
+          fi
+
+          APPLE_SIGN_IN_MARKER="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AxisAppleSignInEnabled"
+          ENTITLEMENTS_PATH="${CODE_SIGN_ENTITLEMENTS}"
+          case "${ENTITLEMENTS_PATH}" in
+              /*) ;;
+              "") ;;
+              *) ENTITLEMENTS_PATH="${PROJECT_DIR}/${ENTITLEMENTS_PATH}" ;;
+          esac
+
+          if [ -n "${ENTITLEMENTS_PATH}" ] && [ -f "${ENTITLEMENTS_PATH}" ] && /usr/libexec/PlistBuddy -c "Print :com.apple.developer.applesignin" "${ENTITLEMENTS_PATH}" >/dev/null 2>&1; then
+              /usr/bin/printf "true" > "${APPLE_SIGN_IN_MARKER}"
+          else
+              /usr/bin/printf "false" > "${APPLE_SIGN_IN_MARKER}"
+          fi
   AxisTests:
     type: bundle.unit-test
     platform: iOS
@@ -96,6 +155,13 @@ targets:
       - path: AxisTests
     dependencies:
       - target: Axis
+    postBuildScripts:
+      - name: Remove unsupported bundle metadata
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ -d "${TARGET_BUILD_DIR}/${WRAPPER_NAME}" ]; then
+            /usr/bin/xattr -cr "${TARGET_BUILD_DIR}/${WRAPPER_NAME}"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.festyve.AxisFitnessTests

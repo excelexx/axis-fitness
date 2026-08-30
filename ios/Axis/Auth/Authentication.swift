@@ -43,9 +43,13 @@ enum AuthenticationConfiguration: Equatable {
     case missing(String)
     case ready(googleSignInReady: Bool, googleIssue: String?)
 
-    var appleSignInReady: Bool {
+    var firebaseReady: Bool {
         if case .ready = self { return true }
         return false
+    }
+
+    var appleSignInReady: Bool {
+        firebaseReady && Self.bundleHasAppleSignInCapability
     }
 
     var googleSignInReady: Bool {
@@ -59,10 +63,31 @@ enum AuthenticationConfiguration: Equatable {
             return nil
         case .missing(let message):
             return message
-        case .ready(_, let issue):
-            return issue
+        case .ready(_, let googleIssue):
+            let appleIssue = appleSignInReady ? nil :
+                "Continue with Apple is unavailable in this Personal Team build. Use Google, or sign with a paid Apple Developer Program profile."
+            return [appleIssue, googleIssue]
+                .compactMap { $0 }
+                .joined(separator: " ")
+                .nilIfEmpty
         }
     }
+
+    private static var bundleHasAppleSignInCapability: Bool {
+        guard
+            let markerURL = Bundle.main.url(
+                forResource: "AxisAppleSignInEnabled",
+                withExtension: nil
+            ),
+            let marker = try? String(contentsOf: markerURL, encoding: .utf8)
+        else { return false }
+
+        return marker.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 enum AuthenticationError: Error, LocalizedError {
@@ -168,14 +193,14 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
         let schemeReady = reversedClientID.map(Self.bundleRegistersURLScheme) ?? false
         let googleReady = googleClientID != nil && schemeReady
         let googleIssue = googleReady ? nil :
-            "Google sign in still needs GOOGLE_REVERSED_CLIENT_ID set to REVERSED_CLIENT_ID from GoogleService-Info.plist. Apple sign in is available."
+            "Google sign in still needs GOOGLE_REVERSED_CLIENT_ID set to REVERSED_CLIENT_ID from GoogleService-Info.plist."
 
         configuration = .ready(googleSignInReady: googleReady, googleIssue: googleIssue)
         return configuration
     }
 
     func restoreSession() async -> AuthenticatedUser? {
-        guard configuration.appleSignInReady else { return nil }
+        guard configuration.firebaseReady else { return nil }
 
         // Firebase restores its persisted keychain session while Auth starts.
         // The first state-listener callback is the authoritative restored state.
@@ -188,9 +213,9 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
         }
         guard let restoredUser else { return nil }
 
-        // Confirm a cached session once at launch. Connectivity failures keep
-        // the last valid local session usable; explicit revocation, expiry,
-        // disablement, or deletion clears it and returns to Welcome.
+        // Confirm a cached session before opening this uid's local partition.
+        // Connectivity failures keep the last valid local session usable;
+        // explicit revocation, expiry, disablement, or deletion clears it.
         do {
             _ = try await restoredUser.getIDToken(forcingRefresh: true)
             guard Auth.auth().currentUser?.uid == restoredUser.uid else {
@@ -249,6 +274,12 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
     func completeAppleSignIn(
         _ result: Result<ASAuthorization, Error>
     ) async throws -> AuthenticatedUser {
+        guard configuration.appleSignInReady else {
+            appleNonce = nil
+            throw AuthenticationError.configurationMissing(
+                configuration.issue ?? "Apple sign in is not configured."
+            )
+        }
         let authorization = try result.get()
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else {
             appleNonce = nil

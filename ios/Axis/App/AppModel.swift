@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var authenticationConfiguration: AuthenticationConfiguration = .checking
     @Published private(set) var activeSignInProvider: SignInProvider?
     @Published private(set) var accountOperationInProgress = false
+    @Published private(set) var accountSessionID = UUID()
     @Published var store: AccountStore?
     @Published var lastError: String?
 
@@ -42,7 +43,7 @@ final class AppModel: ObservableObject {
         AccountStore.retryPendingDeletions()
 
         authenticationConfiguration = authentication.prepare()
-        guard authenticationConfiguration.appleSignInReady else {
+        guard authenticationConfiguration.firebaseReady else {
             phase = .signedOut
             return
         }
@@ -186,7 +187,7 @@ final class AppModel: ObservableObject {
         } catch {
             if let signedInUser {
                 do {
-                    store = try AccountStore(accountID: signedInUser.id)
+                    try activate(signedInUser)
                 } catch {
                     try? authentication.signOut()
                     store = nil
@@ -215,7 +216,7 @@ final class AppModel: ObservableObject {
             try await authentication.deleteAccount()
         } catch {
             do {
-                store = try AccountStore(accountID: signedInUser.id)
+                try activate(signedInUser)
             } catch {
                 try? authentication.signOut()
                 store = nil
@@ -274,6 +275,7 @@ final class AppModel: ObservableObject {
         // simply detaches this store; it does not delete the account directory.
         let opened = try AccountStore(accountID: user.id)
         store = opened
+        accountSessionID = UUID()
         lastError = nil
         phase = .signedIn(user)
 
