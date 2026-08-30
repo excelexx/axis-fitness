@@ -56,6 +56,7 @@ struct ComparisonSettingsView: View {
             scriptedCard
             #endif
             transparencyLink
+            evaluationLink
             footnote
         }
         .navigationTitle("Model comparisons")
@@ -426,6 +427,36 @@ struct ComparisonSettingsView: View {
                             .font(AxisFont.text(15, .semibold))
                             .foregroundStyle(Tokens.ink)
                         Text("Built from the request Axis would actually make.")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Reachable next to the model picker because that is where the question
+    /// "which one should I use" is actually being asked.
+    private var evaluationLink: some View {
+        NavigationLink {
+            JudgeEvaluationView()
+        } label: {
+            Card {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Compare models")
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text("Ask every model you have a key for the same question.")
                             .font(AxisFont.text(13, .regular))
                             .foregroundStyle(Tokens.textMuted2)
                             .fixedSize(horizontal: false, vertical: true)

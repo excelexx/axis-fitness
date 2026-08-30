@@ -1,0 +1,381 @@
+import PhotosUI
+import SwiftUI
+
+/// Run one pair of photographs past every configured provider and see where
+/// they disagree.
+///
+/// This exists because the default model is chosen on the strength of a
+/// hand-run comparison whose sample was never preserved
+/// (`brownfield/capabilities/judge/JUDGE.md` §7, gap 1). A claim nobody can
+/// reproduce decays into folklore, and this one currently decides which model
+/// measures every user.
+///
+/// Uses the photo picker rather than the Face history on purpose: the point is
+/// to test the instrument, and the most useful pairs for that are deliberately
+/// constructed — the same subject on the same day under different lighting,
+/// where the correct answer is known to be `unchanged` and any confident
+/// direction is a false positive you can see immediately.
+struct JudgeEvaluationView: View {
+    @EnvironmentObject private var model: AppModel
+
+    @State private var baselineItem: PhotosPickerItem?
+    @State private var currentItem: PhotosPickerItem?
+    @State private var baseline: UIImage?
+    @State private var current: UIImage?
+
+    @State private var target = "skin texture"
+    @State private var goal: TargetGoal = .decrease
+    @State private var daysApart = 14
+
+    @State private var running = false
+    @State private var result: JudgeEvaluation.Comparison?
+    @State private var problem: String?
+
+    private var accountID: String { model.currentUser?.id ?? "" }
+
+    private var availableCount: Int {
+        JudgeEvaluation.availableJudges(accountID: accountID).count
+    }
+
+    private var canRun: Bool {
+        baseline != nil && current != nil && availableCount > 0 && !running
+    }
+
+    var body: some View {
+        Screen {
+            header
+            photoPickers
+            questionCard
+            runCard
+
+            if let result {
+                summaryCard(result)
+                ForEach(result.attempts) { attempt in
+                    attemptCard(attempt)
+                }
+            }
+
+            if let problem {
+                Notice(text: problem)
+            }
+
+            footnote
+        }
+        .navigationTitle("Compare models")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: baselineItem) { _, item in
+            Task { baseline = await load(item) }
+        }
+        .onChange(of: currentItem) { _, item in
+            Task { current = await load(item) }
+        }
+    }
+
+    // MARK: - Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Compare models")
+                .font(AxisFont.display(28))
+                .foregroundStyle(Tokens.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(
+                """
+                Ask every provider you have a key for the same question about the same \
+                two photos, and see whether they agree.
+                """
+            )
+            .font(AxisFont.text(14, .regular))
+            .foregroundStyle(Tokens.textMuted2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var photoPickers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("The pair")
+            HStack(spacing: 12) {
+                photoSlot(
+                    image: baseline,
+                    caption: "Earlier",
+                    selection: $baselineItem
+                )
+                photoSlot(
+                    image: current,
+                    caption: "Newer",
+                    selection: $currentItem
+                )
+            }
+        }
+    }
+
+    private func photoSlot(
+        image: UIImage?,
+        caption: String,
+        selection: Binding<PhotosPickerItem?>
+    ) -> some View {
+        PhotosPicker(selection: selection, matching: .images) {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous)
+                        .fill(Tokens.surface)
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .clipShape(
+                                RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous)
+                            )
+                    } else {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundStyle(Tokens.textFaint)
+                    }
+                }
+                .frame(height: 160)
+                .clipped()
+
+                Text(caption)
+                    .font(AxisFont.text(13, .semibold))
+                    .foregroundStyle(Tokens.textMuted2)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(caption) photo, \(image == nil ? "not chosen" : "chosen")")
+    }
+
+    private var questionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("The question")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    FieldCard(label: "What to judge") {
+                        TextField("skin texture", text: $target)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+
+                    Segmented(
+                        options: [TargetGoal.decrease, .increase, .unspecified],
+                        label: \.pickerLabel,
+                        selection: $goal,
+                        accessibilityLabel: "Goal"
+                    )
+
+                    Stepper(value: $daysApart, in: 0...365) {
+                        HStack {
+                            Text("Days apart")
+                                .font(AxisFont.text(14, .regular))
+                                .foregroundStyle(Tokens.textMuted2)
+                            Spacer(minLength: 8)
+                            Text("\(daysApart)")
+                                .font(AxisFont.text(14, .semibold))
+                                .foregroundStyle(Tokens.ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var runCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if availableCount == 0 {
+                Notice(
+                    text: """
+                        No provider has a key yet. Add at least one under Model \
+                        comparisons — two or more makes this useful.
+                        """
+                )
+            } else {
+                PrimaryButton(
+                    title: running
+                        ? "Asking \(availableCount)…"
+                        : "Ask \(availableCount) model\(availableCount == 1 ? "" : "s")",
+                    busy: running
+                ) {
+                    Task { await run() }
+                }
+                .disabled(!canRun)
+
+                // Stated before the button is pressed, not after. This spends
+                // one call per provider against the person's own key.
+                Text(
+                    "This spends one comparison per provider — \(availableCount) in total — against your keys."
+                )
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func summaryCard(_ result: JudgeEvaluation.Comparison) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Result")
+            Card(style: result.unanimous ? .tint : .plain) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(result.headline)
+                        .font(AxisFont.text(16, .semibold))
+                        .foregroundStyle(Tokens.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let spread = result.confidenceSpread {
+                        Text(
+                            """
+                            Confidence ranged \(Int(spread * 100)) points across the models. \
+                            A wide spread on an agreed direction is still a reason to trust \
+                            it less.
+                            """
+                        )
+                        .font(AxisFont.text(13, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if let fastest = result.fastest {
+                        Text(
+                            "Fastest to answer: \(fastest.judgeId) at \(format(fastest.duration))."
+                        )
+                        .font(AxisFont.text(13, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                    }
+                }
+            }
+        }
+    }
+
+    private func attemptCard(_ attempt: JudgeEvaluation.Attempt) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(attempt.judgeId)
+                        .font(AxisFont.text(14, .semibold))
+                        .foregroundStyle(Tokens.ink)
+                    Spacer(minLength: 8)
+                    Text(format(attempt.duration))
+                        .font(AxisFont.text(12, .regular))
+                        .foregroundStyle(Tokens.textFaint)
+                }
+
+                if let verdict = attempt.verdict {
+                    let narration = VerdictNarrator.narrate(verdict, target: target)
+                    Text(narration.headline)
+                        .font(AxisFont.text(15, .semibold))
+                        .foregroundStyle(Tokens.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(narration.confidenceLabel)
+                        .font(AxisFont.text(13, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+
+                    if !verdict.evidence.isEmpty {
+                        bulletList("Saw", verdict.evidence)
+                    }
+                    if !verdict.confounds.isEmpty {
+                        bulletList("Not change", verdict.confounds)
+                    }
+                } else {
+                    Text(attempt.failure ?? "No answer.")
+                        .font(AxisFont.text(14, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func bulletList(_ heading: String, _ items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(heading.uppercased())
+                .font(AxisFont.text(11, .semibold))
+                .foregroundStyle(Tokens.textFaint)
+            ForEach(items, id: \.self) { item in
+                Text("— \(item)")
+                    .font(AxisFont.text(13, .regular))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var footnote: some View {
+        Text(
+            """
+            The most informative pair is two photos of the same thing on the same day \
+            under different light. The right answer is "unchanged", so any confident \
+            direction is a false positive you can see immediately — and that is the \
+            error mode this app most needs to avoid.
+            """
+        )
+        .font(AxisFont.text(12, .regular))
+        .foregroundStyle(Tokens.textFaint)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Running
+
+    @MainActor
+    private func run() async {
+        guard let baseline, let current else { return }
+        guard
+            let baselineJPEG = baseline.jpegData(compressionQuality: 0.9),
+            let currentJPEG = current.jpegData(compressionQuality: 0.9)
+        else {
+            problem = "Those images could not be encoded."
+            return
+        }
+
+        running = true
+        problem = nil
+        result = nil
+        defer { running = false }
+
+        let judges = JudgeEvaluation.availableJudges(accountID: accountID)
+        guard !judges.isEmpty else {
+            problem = "No provider has a key."
+            return
+        }
+
+        result = await JudgeEvaluation.compare(
+            CompareRequest(
+                baselineJPEG: baselineJPEG,
+                currentJPEG: currentJPEG,
+                target: target.isEmpty ? "the thing being tracked" : target,
+                goal: goal,
+                daysApart: daysApart
+            ),
+            judges: judges
+        )
+    }
+
+    private func load(_ item: PhotosPickerItem?) async -> UIImage? {
+        guard
+            let item,
+            let data = try? await item.loadTransferable(type: Data.self)
+        else { return nil }
+        return UIImage(data: data)
+    }
+
+    private func format(_ duration: TimeInterval) -> String {
+        duration < 1
+            ? "\(Int(duration * 1000)) ms"
+            : String(format: "%.1f s", duration)
+    }
+}
+
+/// `Segmented` requires Identifiable. TargetGoal is a domain type owned by
+/// Face, so the conformance is added here rather than there.
+extension TargetGoal: Identifiable {
+    public var id: String { rawValue }
+}
+
+private extension TargetGoal {
+    var pickerLabel: String {
+        switch self {
+        case .decrease: "Less"
+        case .increase: "More"
+        case .unspecified: "Either"
+        }
+    }
+}
