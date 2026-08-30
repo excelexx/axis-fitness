@@ -30,12 +30,14 @@ final class MockAuthenticationService: AuthenticationService {
 
     private static let signedInKey = "axis.mockAuth.signedIn"
 
+    private var linkedProviders: Set<String> = ["apple.com"]
+
     private var user: AuthenticatedUser {
         AuthenticatedUser(
             id: Self.accountID,
             displayName: "Dev Account",
             email: "dev@example.invalid",
-            providerIDs: ["apple.com"]
+            providerIDs: linkedProviders.sorted()
         )
     }
 
@@ -73,6 +75,17 @@ final class MockAuthenticationService: AuthenticationService {
     }
 
     func handleOpenURL(_ url: URL) -> Bool { false }
+
+    /// The development account is already both providers, so linking is a
+    /// no-op that succeeds -- enough to exercise the settings flow without
+    /// pretending there is a second identity to attach.
+    func link(_ provider: SignInProvider) async throws -> AuthenticatedUser {
+        guard !linkedProviders.contains(provider.firebaseProviderID) else {
+            throw AuthenticationError.providerAlreadyLinked
+        }
+        linkedProviders.insert(provider.firebaseProviderID)
+        return user
+    }
 
     private func signIn() -> AuthenticatedUser {
         UserDefaults.standard.set(true, forKey: Self.signedInKey)

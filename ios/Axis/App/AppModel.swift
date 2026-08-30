@@ -128,6 +128,29 @@ final class AppModel: ObservableObject {
         sessionMonitor = nil
     }
 
+    /// Attaches a second provider to the account already open.
+    ///
+    /// The phase is republished with the updated user so the linked set is
+    /// visible immediately, and the store is deliberately untouched: the uid
+    /// does not change when a provider is linked, so the account directory is
+    /// the same one and must not be reopened underneath live views.
+    func link(_ provider: SignInProvider) async -> Bool {
+        guard !accountOperationInProgress, case .signedIn = phase else { return false }
+        accountOperationInProgress = true
+        defer { accountOperationInProgress = false }
+        lastError = nil
+
+        do {
+            let updated = try await authentication.link(provider)
+            phase = .signedIn(updated)
+            return true
+        } catch {
+            if isUserCancellation(error) { return false }
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
     func signOut() {
         guard !accountOperationInProgress else { return }
         accountOperationInProgress = true

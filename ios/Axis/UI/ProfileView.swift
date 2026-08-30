@@ -210,6 +210,7 @@ enum YouDestination: Hashable {
     case backup
     case settings
     case security
+    case linkedAccounts
 }
 
 // MARK: - You root
@@ -490,6 +491,8 @@ struct ProfileView: View {
             YouSettingsView(path: $path)
         case .security:
             AccountSettingsView()
+        case .linkedAccounts:
+            LinkedAccountsView()
         }
     }
 
@@ -1048,6 +1051,10 @@ struct YouSettingsView: View {
 
             SectionLabel("Account management")
             YouGroup {
+                YouRowButton(symbol: "key.horizontal", title: "Ways to sign in") {
+                    path.append(.linkedAccounts)
+                }
+                YouDivider()
                 YouRowButton(symbol: "person.crop.circle", title: "Manage account") {
                     path.append(.security)
                 }

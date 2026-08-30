@@ -335,3 +335,110 @@ final class AuthenticationTests: XCTestCase {
         XCTAssertFalse(AuthenticationConfiguration.checking.googleSignInReady)
     }
 }
+
+// MARK: - Account linking
+
+/// Signing in with Apple and later with Google used to produce two Firebase
+/// uids, and therefore two disjoint local partitions, with nothing warning
+/// about it and nothing able to undo it afterwards.
+@MainActor
+final class AccountLinkingTests: XCTestCase {
+
+    private func signedIn(
+        providers: Set<String> = ["apple.com"]
+    ) async -> (AppModel, AuthStubService) {
+        let service = AuthStubService()
+        service.linkedProviders = providers
+        service.restorableUser = .stub(providerIDs: providers.sorted())
+        let model = AppModel(authentication: service)
+        await model.boot()
+        return (model, service)
+    }
+
+    func testLinkingASecondProviderAddsItToTheAccount() async {
+        let (model, service) = await signedIn()
+
+        let linked = await model.link(.google)
+
+        XCTAssertTrue(linked)
+        XCTAssertEqual(service.linkCount, 1)
+        XCTAssertEqual(
+            Set(model.currentUser?.providerIDs ?? []),
+            ["apple.com", "google.com"]
+        )
+    }
+
+    /// The uid does not change when a provider is linked, so the account
+    /// directory is the same one and must not be reopened underneath live
+    /// views.
+    func testLinkingKeepsTheSameAccountAndStore() async {
+        let (model, _) = await signedIn()
+        let idBefore = model.currentUser?.id
+        let storeBefore = model.store
+
+        _ = await model.link(.google)
+
+        XCTAssertEqual(model.currentUser?.id, idBefore)
+        XCTAssertTrue(storeBefore === model.store, "the store must not be swapped")
+    }
+
+    func testLinkingAnAlreadyConnectedProviderIsRejected() async {
+        let (model, _) = await signedIn(providers: ["apple.com", "google.com"])
+
+        let linked = await model.link(.google)
+
+        XCTAssertFalse(linked)
+        XCTAssertNotNil(model.lastError)
+    }
+
+    /// The important refusal: that provider already has its own history, and
+    /// linking would leave it behind a uid nothing can reach. Axis must say so
+    /// rather than silently choosing which of the two to lose.
+    func testAProviderOwnedByAnotherAccountIsRefusedWithAnExplanation() async {
+        let (model, service) = await signedIn()
+        service.linkError = AuthenticationError.providerBelongsToAnotherAccount
+
+        let linked = await model.link(.google)
+
+        XCTAssertFalse(linked)
+        let message = model.lastError ?? ""
+        XCTAssertTrue(
+            message.contains("history"),
+            "the refusal must explain what would be lost: \(message)"
+        )
+    }
+
+    func testCancellingALinkIsNotAnError() async {
+        let (model, service) = await signedIn()
+        service.linkError = AuthFixture.cancelled
+
+        let linked = await model.link(.google)
+
+        XCTAssertFalse(linked)
+        XCTAssertNil(model.lastError)
+    }
+
+    func testLinkingWhileSignedOutDoesNothing() async {
+        let service = AuthStubService()
+        service.restorableUser = nil
+        let model = AppModel(authentication: service)
+        await model.boot()
+
+        let linked = await model.link(.google)
+
+        XCTAssertFalse(linked)
+        XCTAssertEqual(service.linkCount, 0)
+    }
+
+    func testProviderIdentifiersMatchWhatFirebaseUses() {
+        XCTAssertEqual(SignInProvider.apple.firebaseProviderID, "apple.com")
+        XCTAssertEqual(SignInProvider.google.firebaseProviderID, "google.com")
+    }
+
+    func testEveryProviderHasADisplayName() {
+        for provider in SignInProvider.allCases {
+            XCTAssertFalse(provider.displayName.isEmpty)
+        }
+        XCTAssertEqual(SignInProvider.allCases.count, 2)
+    }
+}

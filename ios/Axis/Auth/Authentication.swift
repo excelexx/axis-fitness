@@ -6,11 +6,26 @@ import GoogleSignIn
 import Security
 import UIKit
 
-enum SignInProvider: String, Equatable, Identifiable {
+enum SignInProvider: String, CaseIterable, Equatable, Identifiable {
     case apple
     case google
 
     var id: String { rawValue }
+
+    /// What Firebase calls this provider in `providerData`.
+    var firebaseProviderID: String {
+        switch self {
+        case .apple: "apple.com"
+        case .google: "google.com"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .apple: "Apple"
+        case .google: "Google"
+        }
+    }
 }
 
 struct AuthenticatedUser: Equatable, Identifiable {
@@ -60,6 +75,8 @@ enum AuthenticationError: Error, LocalizedError {
     case noCurrentUser
     case reauthenticationUnavailable
     case signInAlreadyInProgress
+    case providerAlreadyLinked
+    case providerBelongsToAnotherAccount
 
     var errorDescription: String? {
         switch self {
@@ -74,6 +91,14 @@ enum AuthenticationError: Error, LocalizedError {
         case .reauthenticationUnavailable:
             return "This account cannot be reauthenticated with Apple or Google."
         case .signInAlreadyInProgress: return "A sign-in request is already in progress."
+        case .providerAlreadyLinked:
+            return "That provider is already connected to this account."
+        case .providerBelongsToAnotherAccount:
+            return """
+                That provider is already its own Axis account with its own history. \
+                Connecting it here would leave that history unreachable, so Axis will not \
+                do it. Sign in with that provider directly to use its history instead.
+                """
         }
     }
 }
@@ -90,6 +115,15 @@ protocol AuthenticationService: AnyObject {
     func signOut() throws
     func deleteAccount() async throws
     func handleOpenURL(_ url: URL) -> Bool
+
+    /// Attaches a second provider to the account already signed in.
+    ///
+    /// Without this, signing in with Apple and later with Google produces two
+    /// Firebase uids, and therefore two separate local partitions with no path
+    /// between them. Nothing warns about it and nothing can undo it after the
+    /// fact, so a person who used the other button once has quietly started a
+    /// second, empty history.
+    func link(_ provider: SignInProvider) async throws -> AuthenticatedUser
 }
 
 @MainActor
@@ -244,6 +278,68 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
             throw AuthenticationError.configurationMissing(configuration.issue ?? "Google sign in is not configured.")
         }
         return try await signInWithGoogle(clientID: googleClientID)
+    }
+
+    func link(_ provider: SignInProvider) async throws -> AuthenticatedUser {
+        guard let user = Auth.auth().currentUser else {
+            throw AuthenticationError.noCurrentUser
+        }
+        let linked = user.providerData.map(\.providerID)
+        guard !linked.contains(provider.firebaseProviderID) else {
+            throw AuthenticationError.providerAlreadyLinked
+        }
+
+        let credential: AuthCredential
+        switch provider {
+        case .apple:
+            credential = try await appleLinkCredential()
+        case .google:
+            guard configuration.googleSignInReady, let googleClientID else {
+                throw AuthenticationError.configurationMissing(
+                    configuration.issue ?? "Google sign in is not configured."
+                )
+            }
+            credential = try await googleCredential(clientID: googleClientID)
+        }
+
+        do {
+            let result = try await user.link(with: credential)
+            return Self.mapUser(result.user)
+        } catch let error as NSError where error.code == AuthErrorCode.credentialAlreadyInUse.rawValue {
+            // The other provider is already its own Axis account with its own
+            // history. Linking would strand that history behind a uid nothing
+            // can reach, so refuse and say why rather than silently choosing
+            // which of the two to lose.
+            throw AuthenticationError.providerBelongsToAnotherAccount
+        }
+    }
+
+    /// A fresh Apple authorization, for linking rather than signing in. Reuses
+    /// the deletion coordinator because the requirement is identical: Firebase
+    /// needs an authorization it does not already hold.
+    private func appleLinkCredential() async throws -> AuthCredential {
+        guard let anchor = Self.presentationWindow() else {
+            throw AuthenticationError.presentationUnavailable
+        }
+
+        let rawNonce = try Self.randomNonce()
+        let coordinator = AppleDeletionAuthorizationCoordinator(
+            presentationAnchor: anchor,
+            hashedNonce: Self.sha256(rawNonce)
+        )
+        appleDeletionCoordinator = coordinator
+        defer { appleDeletionCoordinator = nil }
+
+        let credential = try await coordinator.authorize()
+        guard let tokenData = credential.identityToken,
+              let token = String(data: tokenData, encoding: .utf8) else {
+            throw AuthenticationError.missingAppleIdentityToken
+        }
+        return OAuthProvider.appleCredential(
+            withIDToken: token,
+            rawNonce: rawNonce,
+            fullName: credential.fullName
+        )
     }
 
     func signOut() throws {

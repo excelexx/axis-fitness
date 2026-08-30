@@ -25,11 +25,15 @@ final class AuthStubService: AuthenticationService {
     var signInResult: Result<AuthenticatedUser, Error> = .success(.stub())
     var signOutError: Error?
     var deleteError: Error?
+    var linkError: Error?
+    /// Providers already attached. Mirrors Firebase's providerData.
+    var linkedProviders: Set<String> = ["apple.com"]
 
     private(set) var prepareCount = 0
     private(set) var restoreCount = 0
     private(set) var signOutCount = 0
     private(set) var deleteCount = 0
+    private(set) var linkCount = 0
 
     func prepare() -> AuthenticationConfiguration {
         prepareCount += 1
@@ -64,6 +68,24 @@ final class AuthStubService: AuthenticationService {
     }
 
     func handleOpenURL(_ url: URL) -> Bool { false }
+
+    func link(_ provider: SignInProvider) async throws -> AuthenticatedUser {
+        linkCount += 1
+        if let linkError { throw linkError }
+        guard !linkedProviders.contains(provider.firebaseProviderID) else {
+            throw AuthenticationError.providerAlreadyLinked
+        }
+        linkedProviders.insert(provider.firebaseProviderID)
+        let current = restorableUser ?? .stub()
+        let updated = AuthenticatedUser(
+            id: current.id,
+            displayName: current.displayName,
+            email: current.email,
+            providerIDs: linkedProviders.sorted()
+        )
+        restorableUser = updated
+        return updated
+    }
 }
 
 extension AuthenticatedUser {
