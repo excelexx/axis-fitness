@@ -369,35 +369,36 @@ struct CreateBodyGoalView: View {
                 .tracking(0.35)
                 .foregroundStyle(Tokens.textMuted)
 
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField(
-                    "",
-                    text: $label,
-                    prompt: Text(category.examplePrompt).foregroundStyle(Tokens.textFaint),
-                    axis: .vertical
-                )
-                .font(BodyFont.text(16, .medium))
-                .foregroundStyle(Tokens.ink)
-                .textInputAutocapitalization(.sentences)
-                .lineLimit(2...4)
-                .submitLabel(.done)
-                .focused($labelIsFocused)
-                .onSubmit { finishLabelEditing() }
+            HStack(alignment: .top, spacing: 10) {
+                VStack(spacing: 0) {
+                    TextField(
+                        "",
+                        text: $label,
+                        prompt: Text(category.examplePrompt)
+                            .foregroundStyle(Tokens.textFaint.opacity(0.72)),
+                        axis: .vertical
+                    )
+                    .font(BodyFont.text(16, .medium))
+                    .foregroundStyle(Tokens.ink)
+                    .textInputAutocapitalization(.sentences)
+                    .lineLimit(1...4)
+                    .submitLabel(.done)
+                    .focused($labelIsFocused)
+                    .onSubmit { finishLabelEditing() }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                    Spacer(minLength: 0)
+                }
                 .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
 
                 if !trimmedLabel.isEmpty {
-                    Button(action: finishLabelEditing) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 15, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(
-                                Module.body.accent.accent,
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
+                    BodyGoalEditButton(isEditing: labelIsFocused) {
+                        if labelIsFocused {
+                            finishLabelEditing()
+                        } else {
+                            labelIsFocused = true
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Finish editing Body goal")
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -409,6 +410,7 @@ struct CreateBodyGoalView: View {
         .contentShape(Rectangle())
         .onTapGesture { labelIsFocused = true }
         .animation(.easeOut(duration: 0.18), value: trimmedLabel.isEmpty)
+        .animation(.easeOut(duration: 0.18), value: labelIsFocused)
     }
 
     private var trimmedLabel: String {
@@ -446,6 +448,35 @@ struct CreateBodyGoalView: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+private struct BodyGoalEditButton: View {
+    let isEditing: Bool
+    let action: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            control
+                .glassEffect(.clear.interactive(), in: Circle())
+        } else {
+            control
+                .background(.ultraThinMaterial, in: Circle())
+        }
+    }
+
+    private var control: some View {
+        Button(action: action) {
+            Image(systemName: isEditing ? "checkmark" : "pencil")
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundStyle(Module.body.accent.deep)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityLabel(isEditing ? "Finish editing Body goal" : "Edit Body goal")
     }
 }
 
@@ -744,6 +775,7 @@ private struct BodyDashboardActions: View {
                 systemImage: "scope",
                 action: onSetGoal
             )
+            .accessibilityLabel("Set a Body goal")
             .accessibilityHint("Creates a Body goal without opening the camera")
             .accessibilityIdentifier("body.set-goal")
             .anchorPreference(
@@ -754,7 +786,6 @@ private struct BodyDashboardActions: View {
         }
         .frame(maxWidth: .infinity)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.48)
         .accessibilityElement(children: .contain)
     }
 }
@@ -763,16 +794,26 @@ private struct BodyDashboardActionButton: View {
     let title: String
     let systemImage: String
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var controlHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 54 : 46
+    }
 
     @ViewBuilder
     var body: some View {
         if #available(iOS 26.0, *) {
             buttonLabel
-                .buttonStyle(.glass)
+                .glassEffect(
+                    .clear
+                        .tint(Module.body.accent.accent.opacity(0.08))
+                        .interactive(isEnabled),
+                    in: Capsule()
+                )
         } else {
             buttonLabel
-                .buttonStyle(.plain)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .background(.ultraThinMaterial, in: Capsule())
         }
     }
 
@@ -782,17 +823,22 @@ private struct BodyDashboardActionButton: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 15, weight: .heavy))
                     .foregroundStyle(Module.body.accent.deep)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(BodyFont.text(14, .bold))
                     .foregroundStyle(Tokens.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .opacity(isEnabled ? 1 : 0.42)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: controlHeight)
             .padding(.horizontal, 10)
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
+        .frame(minHeight: 44)
     }
 }
 
@@ -835,35 +881,63 @@ private struct BodyGoalSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            BodySectionLabel(goals.count == 1 ? "Goal" : "Goals")
+            BodySectionLabel(goals.count == 1 ? "Active goal" : "Active goals")
 
             ForEach(goals) { goal in
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "scope")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Module.body.accent.deep)
-                        .frame(width: 38, height: 38)
-                        .background(Module.body.accent.tint, in: Circle())
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 10) {
+                            activeGoalBadge
+                            Spacer(minLength: 8)
+                            cadenceChip(goal.cadence)
+                        }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(goal.label)
-                            .font(BodyFont.text(15, .bold))
-                            .foregroundStyle(Tokens.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("\(goal.category.displayName) · \(goal.cadence.displayName)")
-                            .font(BodyFont.text(12, .semibold))
-                            .foregroundStyle(Tokens.textMuted2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            activeGoalBadge
+                            cadenceChip(goal.cadence)
+                        }
                     }
 
-                    Spacer(minLength: 0)
+                    Text(goal.label)
+                        .font(BodyFont.display(18, .heavy))
+                        .foregroundStyle(Tokens.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(goal.category.displayName)
+                        .font(BodyFont.text(12.5, .semibold))
+                        .foregroundStyle(Tokens.textMuted2)
                 }
-                .padding(14)
+                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-                .accessibilityElement(children: .combine)
+                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Active goal, \(goal.label)")
+                .accessibilityValue("\(goal.category.displayName), \(goal.cadence.displayName)")
             }
         }
+    }
+
+    private var activeGoalBadge: some View {
+        Label {
+            Text("ACTIVE GOAL")
+                .foregroundStyle(Tokens.ink)
+        } icon: {
+            Image(systemName: "scope")
+                .foregroundStyle(Module.body.accent.deep)
+        }
+        .font(BodyFont.text(11, .bold))
+        .tracking(0.65)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func cadenceChip(_ cadence: BodyGoalCadence) -> some View {
+        Text(cadence.displayName)
+            .font(BodyFont.text(11.5, .bold))
+            .foregroundStyle(Tokens.ink)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(.white.opacity(0.74), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -908,6 +982,11 @@ struct BodyFirstScanCoachOverlay: View {
     let scanFrame: CGRect?
     let goalFrame: CGRect?
     let onDismiss: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var fallbackControlHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 54 : 46
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -918,13 +997,13 @@ struct BodyFirstScanCoachOverlay: View {
                 x: Tokens.screenPad,
                 y: fallbackY,
                 width: fallbackButtonWidth,
-                height: 54
+                height: fallbackControlHeight
             )
             let resolvedGoalFrame = goalFrame ?? CGRect(
                 x: Tokens.screenPad + fallbackButtonWidth + 11,
                 y: fallbackY,
                 width: fallbackButtonWidth,
-                height: 54
+                height: fallbackControlHeight
             )
 
             ZStack(alignment: .topLeading) {
