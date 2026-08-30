@@ -18,6 +18,9 @@ struct JudgeAgreementView: View {
     @State private var report: JudgeAgreementReport?
     @State private var labels: [JudgeLabel] = []
     @State private var progress: JudgeReviewQueue.Progress?
+    @State private var exportPreview: JudgeRecordExport?
+    @State private var exportURL: URL?
+    @State private var exportError: String?
 
     private var accountID: String { model.currentUser?.id ?? "" }
 
@@ -41,6 +44,7 @@ struct JudgeAgreementView: View {
             if !labels.isEmpty {
                 calibrationLink
                 recentCard
+                exportCard
             }
 
             footnote
@@ -129,6 +133,83 @@ struct JudgeAgreementView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// Taking the measurement off the device.
+    ///
+    /// Offered here rather than beside the app's other export because it is a
+    /// different artefact with a different rule — no photographs, no labels, no
+    /// account — and because this is the screen where the numbers it contains
+    /// are being looked at.
+    private var exportCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Take the measurement with you")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(
+                        """
+                        One person's forty comparisons are worth more as a line in a shared \
+                        record than as a screen only you can see. This writes the numbers — \
+                        and every caveat on this page — to a file you can read before you \
+                        send it anywhere.
+                        """
+                    )
+                    .font(AxisFont.text(13, .regular))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if let exportPreview {
+                        Text(exportPreview.summary)
+                            .font(AxisFont.text(12, .regular))
+                            .foregroundStyle(Tokens.textFaint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    QuietButton(title: "Create measurement file") {
+                        Task { await export() }
+                    }
+
+                    if let exportError {
+                        Text(exportError)
+                            .font(AxisFont.text(12, .regular))
+                            .foregroundStyle(Tokens.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Text(
+                """
+                Contains no photograph, no tracker name and nothing identifying you. What \
+                leaves is directions, confidences, dates and counts.
+                """
+            )
+            .font(AxisFont.text(12, .regular))
+            .foregroundStyle(Tokens.textFaint)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { exportURL != nil },
+                set: { if !$0 { exportURL = nil } }
+            )
+        ) {
+            if let exportURL {
+                JudgeShareSheet(items: [exportURL])
+            }
+        }
+    }
+
+    @MainActor
+    private func export() async {
+        guard let vault = model.store else { return }
+        exportError = nil
+        let record = await JudgeRecordExport.load(accountID: accountID, in: vault)
+        exportPreview = record
+        do {
+            exportURL = try record.write()
+        } catch {
+            exportError = "The file could not be written. \(error.localizedDescription)"
+        }
     }
 
     private var reviewDetail: String {
@@ -365,6 +446,7 @@ struct JudgeAgreementView: View {
         labels = await store.all()
         if let vault = model.store {
             progress = await JudgeReviewQueue.progress(accountID: accountID, in: vault)
+            exportPreview = await JudgeRecordExport.load(accountID: accountID, in: vault)
         }
     }
 
