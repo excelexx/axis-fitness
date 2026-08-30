@@ -1,24 +1,19 @@
 #!/usr/bin/env bash
 #
-# Compile the Skin test suite without Xcode, when that is possible.
+# Compile the Skin test suite without Xcode.
 #
-# XCTest ships with Xcode rather than with the Command Line Tools, so on a
-# machine with only the tools this cannot run at all and says so instead of
-# failing misleadingly. `make test` is the real gate either way.
+# An uncompilable test file is the most common way a suite silently stops
+# covering anything, and a machine with only the Command Line Tools cannot
+# compile one at all — XCTest ships with Xcode. So the framework is stubbed and
+# everything else is built for real.
 #
-# Where XCTest is present, `@testable import Axis` is stripped — there is no
-# Axis module here, the sources are compiled alongside the tests as one module.
-# Everything else about the files is what Xcode will build.
+# What this proves: every call the tests make into the Skin API still exists and
+# still has that shape. What it does not: that the assertions pass. `make test`
+# on a machine with Xcode is still the real gate, and Tools/verify-skin.sh runs
+# the behaviour checks that can be run here.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-
-if ! xcrun --sdk macosx --find xctest >/dev/null 2>&1; then
-  echo "XCTest is not available (Command Line Tools only, no Xcode)."
-  echo "Skipping. Run Tools/verify-skin.sh for executed behaviour checks,"
-  echo "and 'make test' on a machine with Xcode for the suite itself."
-  exit 0
-fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -30,10 +25,15 @@ for file in Axis/Skin/*.swift; do
 done
 for file in AxisTests/Skin*.swift; do
   out="$WORK/$(basename "$file")"
-  sed 's/^@testable import Axis$//' "$file" > "$out"
+  # `@testable import Axis` goes: there is no Axis module here, the sources are
+  # compiled alongside the tests as one module instead. `import XCTest` goes
+  # too, and Tools/XCTestShim.swift stands in for it — see that file for why.
+  sed -e 's/^@testable import Axis$//' -e 's/^import XCTest$//' "$file" > "$out"
   SOURCES+=("$out")
 done
+SOURCES+=(Tools/XCTestShim.swift)
 
 echo "Compiling ${#SOURCES[@]} files (Skin sources + tests)…"
 swiftc -c -wmo -module-name AxisSkinTestCheck -o "$WORK/tests.o" "${SOURCES[@]}"
-echo "OK — the tests compile. Running them needs Xcode: make test."
+echo "OK — the tests compile against the Skin API."
+echo "Running them needs Xcode: make test."
