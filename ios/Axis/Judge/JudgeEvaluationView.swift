@@ -32,6 +32,8 @@ struct JudgeEvaluationView: View {
     @State private var problem: String?
     @State private var myReading: Direction?
     @State private var readingSaved = false
+    @State private var recordedRun: JudgeRun?
+    @State private var repeatsOfThisPair = 0
 
     private var accountID: String { model.currentUser?.id ?? "" }
 
@@ -281,6 +283,19 @@ struct JudgeEvaluationView: View {
                         accessibilityLabel: "Your reading"
                     )
 
+                    if repeatsOfThisPair > 0 {
+                        Text(
+                            """
+                            You have compared this exact pair \(repeatsOfThisPair) time\
+                            \(repeatsOfThisPair == 1 ? "" : "s") before. If the answer \
+                            differs, the model is not deterministic on it.
+                            """
+                        )
+                        .font(AxisFont.text(12, .regular))
+                        .foregroundStyle(Tokens.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     if readingSaved {
                         Text("Recorded.")
                             .font(AxisFont.text(13, .regular))
@@ -390,16 +405,36 @@ struct JudgeEvaluationView: View {
 
         myReading = nil
         readingSaved = false
-        result = await JudgeEvaluation.compare(
+        recordedRun = nil
+        repeatsOfThisPair = 0
+        let resolvedTarget = target.isEmpty ? "the thing being tracked" : target
+        let comparison = await JudgeEvaluation.compare(
             CompareRequest(
                 baselineJPEG: baselineJPEG,
                 currentJPEG: currentJPEG,
-                target: target.isEmpty ? "the thing being tracked" : target,
+                target: resolvedTarget,
                 goal: goal,
                 daysApart: daysApart
             ),
             judges: judges
         )
+        result = comparison
+
+        // Recorded immediately. The original bake-off's numbers exist nowhere
+        // because nobody wrote them down while they were on screen.
+        let run = JudgeRun.from(
+            comparison,
+            target: resolvedTarget,
+            goal: goal,
+            daysApart: daysApart,
+            baseline: baselineJPEG,
+            current: currentJPEG
+        )
+        let log = await JudgeRunLog.shared(for: accountID)
+        // Counted before recording, so it reads as "times seen before".
+        repeatsOfThisPair = await log.runs(matching: run.pairFingerprint).count
+        await log.record(run)
+        recordedRun = run
     }
 
     /// Attributed to the majority verdict, or to the only answer when there is
@@ -415,6 +450,10 @@ struct JudgeEvaluationView: View {
         let attributedTo = result.answered.count == 1
             ? result.answered.first?.judgeId
             : result.majority.map { _ in "panel:\(result.answered.count)" }
+
+        if let recordedRun {
+            await JudgeRunLog.shared(for: accountID).setReading(myReading, for: recordedRun.id)
+        }
 
         await JudgeLabelStore.shared(for: accountID).record(
             JudgeLabel(

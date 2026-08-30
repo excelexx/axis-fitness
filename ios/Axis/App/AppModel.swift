@@ -245,6 +245,8 @@ final class AppModel: ObservableObject {
             JudgeDiagnostics.removeAll(accountID: signedInUser.id)
             JudgeLabelStore.removeAll(accountID: signedInUser.id)
             AppLock.removeAll(accountID: signedInUser.id)
+            JudgeRunLog.removeAll(accountID: signedInUser.id)
+            await JudgeRunLog.forget(signedInUser.id)
             await JudgeDiagnostics.forget(signedInUser.id)
             store = nil
             phase = .signedOut
