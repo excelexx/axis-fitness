@@ -25,6 +25,8 @@ struct ComparisonSettingsView: View {
     @State private var testing = false
     @State private var usage: JudgeBudgetLedger.Snapshot?
     @State private var cachedCount = 0
+    @State private var health: JudgeDiagnostics.Summary?
+    @State private var recentActivity: [JudgeDiagnosticEntry] = []
 
     #if AXIS_MOCK_AUTH
     @State private var useScripted = JudgeSettings.useScriptedJudge
@@ -48,6 +50,7 @@ struct ComparisonSettingsView: View {
             modelPicker
             keyCard
             usageCard
+            healthCard
             cacheCard
             #if AXIS_MOCK_AUTH
             scriptedCard
@@ -265,6 +268,72 @@ struct ComparisonSettingsView: View {
         }
     }
 
+    /// Answers "is this working" without asking someone to reproduce a failure
+    /// while describing it.
+    private var healthCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Recent activity")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let health, health.total > 0 {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle()
+                                .fill(health.isHealthy ? Tokens.ink : Tokens.warn)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
+                            Text(health.headline)
+                                .font(AxisFont.text(15, .semibold))
+                                .foregroundStyle(Tokens.ink)
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
+
+                        if let duration = health.durationLabel {
+                            settingRow("Typical response", value: duration)
+                        }
+
+                        // The remedy matters more than the label: a failure
+                        // someone cannot act on is an error message with extra
+                        // steps.
+                        if let failure = health.mostCommonFailure, let remedy = failure.remedy {
+                            Text(remedy)
+                                .font(AxisFont.text(13, .regular))
+                                .foregroundStyle(Tokens.textMuted2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        ForEach(recentActivity.prefix(5)) { entry in
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(entry.outcome.label)
+                                    .font(AxisFont.text(13, .semibold))
+                                    .foregroundStyle(
+                                        entry.outcome.isFailure ? Tokens.ink : Tokens.textMuted2
+                                    )
+                                Spacer(minLength: 8)
+                                Text(entry.at.formatted(date: .omitted, time: .shortened))
+                                    .font(AxisFont.text(12, .regular))
+                                    .foregroundStyle(Tokens.textFaint)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+
+                        TextButton(title: "Clear activity", role: .destructive) {
+                            Task { await clearDiagnostics() }
+                        }
+                    } else {
+                        Text("Nothing to show yet. This fills in as comparisons are made.")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Text("Kept on this device only, and never includes your photos.")
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+        }
+    }
+
     private var cacheCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel("Cache")
@@ -387,6 +456,9 @@ struct ComparisonSettingsView: View {
     private func refreshCounters() async {
         usage = await JudgeLedgers.shared(for: accountID).snapshot()
         cachedCount = await JudgeCache.shared(for: accountID).count()
+        let log = await JudgeDiagnostics.shared(for: accountID)
+        health = await log.summary()
+        recentActivity = await log.recent(limit: 5)
     }
 
     @MainActor
@@ -460,6 +532,12 @@ struct ComparisonSettingsView: View {
             }
             await refreshCounters()
         }
+    }
+
+    @MainActor
+    private func clearDiagnostics() async {
+        await JudgeDiagnostics.shared(for: accountID).clear()
+        await refreshCounters()
     }
 
     @MainActor

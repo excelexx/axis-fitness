@@ -39,10 +39,15 @@ enum FaceJudgeRunner {
         daysApart: Int?,
         accountID: String
     ) async -> FaceJudgeOutcome {
+        let log = await JudgeDiagnostics.shared(for: accountID)
+
         let judge: VisualJudge
         switch JudgeFactory.make(accountID: accountID) {
-        case .success(let made): judge = made
-        case .failure(let reason): return .failed(reason.message)
+        case .success(let made):
+            judge = made
+        case .failure(let reason):
+            await log.record(.init(judgeId: "none", outcome: .noKey))
+            return .failed(reason.message)
         }
 
         let request = CompareRequest(
@@ -64,6 +69,7 @@ enum FaceJudgeRunner {
             // A cached answer costs nothing, so it is recorded but never
             // charged against the daily ceiling.
             await ledger.recordCacheHit()
+            await log.record(.init(judgeId: judge.id, outcome: .servedFromCache))
             return FaceJudgeOutcome(
                 verdict: hit,
                 judgeId: judge.id,
@@ -75,13 +81,22 @@ enum FaceJudgeRunner {
         // Checked only on the paying path, and only after the cache misses.
         let decision = await ledger.check()
         if let blocked = decision.message {
+            await log.record(.init(judgeId: judge.id, outcome: .blockedByBudget))
             return .failed(blocked)
         }
 
+        let startedAt = Date()
         do {
             await ledger.recordCall()
             let verdict = try await judge.compare(request)
             await cache.store(verdict, judgeId: judge.id, for: cacheKey)
+            await log.record(
+                .init(
+                    judgeId: judge.id,
+                    outcome: .answered,
+                    duration: Date().timeIntervalSince(startedAt)
+                )
+            )
             return FaceJudgeOutcome(verdict: verdict, judgeId: judge.id, errorText: nil)
         } catch is CancellationError {
             // The caller checks cancellation before saving, so an all-nil
@@ -91,6 +106,14 @@ enum FaceJudgeRunner {
             // Back off rather than letting a rate limit become three more
             // rate-limited calls.
             if case .busy = error { await ledger.recordBusy() }
+            await log.record(
+                .init(
+                    judgeId: judge.id,
+                    outcome: JudgeDiagnosticEntry.outcome(for: error),
+                    duration: Date().timeIntervalSince(startedAt),
+                    detail: error.localizedDescription
+                )
+            )
             return .failed(error.localizedDescription)
         } catch {
             return .failed(error.localizedDescription)

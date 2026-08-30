@@ -200,6 +200,8 @@ final class AppModel: ObservableObject {
             JudgeCredentials.removeAll(accountID: signedInUser.id)
             JudgeBudgetLedger.removeAll(accountID: signedInUser.id)
             await JudgeLedgers.forget(signedInUser.id)
+            JudgeDiagnostics.removeAll(accountID: signedInUser.id)
+            await JudgeDiagnostics.forget(signedInUser.id)
             store = nil
             phase = .signedOut
             return true
