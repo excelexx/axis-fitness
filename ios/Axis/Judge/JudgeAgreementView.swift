@@ -39,6 +39,7 @@ struct JudgeAgreementView: View {
             }
 
             if !labels.isEmpty {
+                calibrationLink
                 recentCard
             }
 
@@ -90,6 +91,40 @@ struct JudgeAgreementView: View {
                     .padding(.vertical, 14)
                     .padding(.leading, 1)
                     .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// The sharper question, one level down.
+    ///
+    /// Agreement answers "how often did it match". This answers "does its
+    /// confidence mean anything" — which matters more, because that number is
+    /// what decides whether a verdict is stated as a finding.
+    private var calibrationLink: some View {
+        NavigationLink {
+            JudgeCalibrationCurveView()
+        } label: {
+            Card {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Is its confidence real")
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text("When the model says 90%, does it match you nine times in ten?")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
             }
         }
         .buttonStyle(.plain)
