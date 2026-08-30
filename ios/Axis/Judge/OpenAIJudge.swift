@@ -94,6 +94,18 @@ struct OpenAIJudge: VisualJudge {
             }
         }
 
+        // Scored against what Axis predicted, before the body is discarded.
+        //
+        // The estimate in `JudgeCost` models this provider's tiling rules from
+        // their documentation, and documentation lags. The response says what
+        // the request actually cost, so recording the pair turns the estimate
+        // from a claim into a prediction with a score attached. Never fatal:
+        // a comparison must not fail because a calibration figure was missing.
+        if let estimated = JudgeCost.estimatedInput(for: request, provider: .openAI) {
+            await JudgeUsageMonitor.shared.record(
+                responseBody: data, provider: .openAI, estimatedInput: estimated)
+        }
+
         return try parse(data)
     }
 

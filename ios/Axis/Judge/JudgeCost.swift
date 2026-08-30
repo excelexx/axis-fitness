@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 
 /// What a comparison costs, in the only unit Axis can honestly compute.
 ///
@@ -167,6 +169,36 @@ enum JudgeCost {
                 height: pair.baseline.pixelHeight
             )
         )
+    }
+
+    /// The input estimate for a request whose images are already encoded.
+    ///
+    /// Reads the dimensions out of the JPEG headers rather than taking a
+    /// `PreparedPair`, because the adapters see a `CompareRequest` and nothing
+    /// upstream of it. `CGImageSource` reads only the header when asked for
+    /// properties, so this does not decode either image.
+    ///
+    /// Returns nil rather than guessing when the dimensions cannot be read. A
+    /// calibration figure derived from a zero is worse than no figure: it would
+    /// score the estimator against an input it never had.
+    static func estimatedInput(
+        for request: CompareRequest,
+        provider: JudgeProvider
+    ) -> Int? {
+        guard let size = pixelSize(of: request.baselineJPEG) else { return nil }
+        return promptTokens(for: request)
+            + 2 * imageTokens(width: size.width, height: size.height, provider: provider)
+    }
+
+    static func pixelSize(of jpeg: Data) -> (width: Int, height: Int)? {
+        guard
+            let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+                as? [String: Any],
+            let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight as String] as? Int
+        else { return nil }
+        return (width, height)
     }
 
     // MARK: - Turning tokens into money, if the person supplies a rate

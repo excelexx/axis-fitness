@@ -29,6 +29,7 @@ struct ComparisonSettingsView: View {
     @State private var recentActivity: [JudgeDiagnosticEntry] = []
     @State private var bundleURL: URL?
     @State private var projection: JudgeCost.Projection?
+    @State private var calibration: UsageCalibration?
 
     #if AXIS_MOCK_AUTH
     @State private var useScripted = JudgeSettings.useScriptedJudge
@@ -284,6 +285,17 @@ struct ComparisonSettingsView: View {
                             Text(projection.method)
                                 .font(AxisFont.text(12, .regular))
                                 .foregroundStyle(Tokens.textFaint)
+                            // How the estimate above has actually been doing.
+                            // An estimate nobody checks is a claim; the
+                            // providers report the real number in every
+                            // response, so it can be a scored prediction
+                            // instead.
+                            if let calibration, calibration.observations > 0 {
+                                Text(calibration.summary)
+                                    .font(AxisFont.text(12, .regular))
+                                    .foregroundStyle(Tokens.textFaint)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -697,6 +709,8 @@ struct ComparisonSettingsView: View {
         health = await log.summary()
         recentActivity = await log.recent(limit: 5)
         projection = Self.projectCost()
+        calibration = await JudgeUsageMonitor.shared.calibration(
+            provider: JudgeSettings.usesPanel ? nil : JudgeSettings.selectedProvider)
     }
 
     /// What one comparison is expected to cost, in tokens.
