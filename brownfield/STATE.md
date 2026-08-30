@@ -254,3 +254,39 @@ agreement-with-human-rater study exists for any provider on this task. An
 ensemble of unvalidated instruments is an unvalidated instrument, and no amount
 of ensembling, calibrating or resizing closes that gap. `JudgeAgreement` is the
 instrument for it and it is also empty.
+
+---
+
+## 2026-08-30 (later still) — the judge became measurable *against a person*
+
+**What changed.** `JudgeAgreementView` could report an agreement rate from the
+day it shipped and never had one, because nothing in the app recorded a reading.
+It does now, blinded: `capabilities/judge/MEASURING_THE_JUDGE.md`.
+
+**The finding worth carrying forward is §5 of that dossier**, and it is not
+about the judge. `JudgeAgreement.partitioned` documented the rule that labels
+are only comparable within one model at one prompt version. It was tested. It
+was called by nothing — so every screen pooled, and two further instruments were
+built on the pooled number before anyone noticed.
+
+**A rule written as a helper, tested, and never wired in is invisible.** It
+passes review, it passes CI (when there is CI), and it reads as enforced. The
+next agent should go looking for the same shape: the cache keys on prompt
+version and the reference epochs partition photographs, so the discipline exists
+elsewhere and was simply missing here. `Comparability` and the Body validation
+gates are worth the same question.
+
+**Five instruments now ship with no readings taken:**
+
+| Instrument | Reading |
+| --- | --- |
+| `PanelReport` — do models disagree? | `NOT MEASURED` |
+| `LiveEnsembleTrials` — does a panel catch the measured false positive? | `NOT MEASURED` |
+| `UsageCalibration` — is the token estimate right? | `NOT MEASURED` |
+| `JudgeAgreementReport` — does the model match the person? | `NOT MEASURED` |
+| `JudgeCalibrationCurve` — does its confidence mean anything? | `NOT MEASURED` |
+
+Each is written to be able to return "this was not worth doing". None has been
+run on real photographs. **Building a sixth is how a surface accumulates
+unfalsifiable machinery** — take a reading first. Four of the five need only a
+fortnight of ordinary use.

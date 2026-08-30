@@ -12,6 +12,7 @@ several encode failures that have already happened and cost time.
 | `ios/Axis/Judge/**`, `FaceJudgeRunner.swift` | `docs/JUDGE.md`, `brownfield/capabilities/judge/` | Bump `JudgePrompt.version` if you edit the prompt text. Keep `temperature: 0`. |
 | Anything about egress, image size, or cost | `brownfield/capabilities/judge/EGRESS_AND_COST.md` | **Do not add a vendor price table.** §5 explains why the app counts tokens and asks the person for their own rate. If you disagree, argue with §5 rather than adding one. |
 | Anything about asking several models | `brownfield/capabilities/judge/ENSEMBLE_ADJUDICATION.md` | Agreement may only ever *lower* confidence, never raise it — §3.2, and a test enforces it. The disagreement rate is `NOT MEASURED`; take the reading before building on top. |
+| Anything reporting a rate about the judge | `brownfield/capabilities/judge/MEASURING_THE_JUDGE.md` | **Never pool across instruments** — a model plus a prompt version. Go through `JudgeInstrument`; there is no "all" option and adding one is the defect §5 describes. Never call any of it accuracy. |
 | `ios/Axis/Auth/**`, `AppModel.swift` | `SECURITY.md`, `docs/THREAT_MODEL.md` | Never log or render a token, key, or account identifier. |
 | `ios/Axis/Vault/AccountStore.swift` | `docs/THREAT_MODEL.md` | Every write keeps `.completeFileProtection`. New persisted fields are optional-with-default. |
 | `ios/Axis/UI/{Theme,Components}.swift` | `plan.md` §4, `docs/DESIGN-NOTES.md` | Shared by three modules. Announce before changing. |
