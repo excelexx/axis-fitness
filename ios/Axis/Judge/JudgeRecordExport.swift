@@ -56,6 +56,20 @@ struct JudgeRecordExport: Codable {
         let reportable: Bool
     }
 
+    /// One instrument's record. The file carries several rather than one.
+    ///
+    /// A model plus a prompt version is an instrument, and answers from
+    /// different instruments are not on one scale — see `JudgeInstrument`. A
+    /// file that flattened them would hand a pooler a number describing no
+    /// measurement anybody made, which is worse than handing them nothing,
+    /// because it would be used.
+    struct InstrumentRecord: Codable {
+        let judge: String
+        let promptVersion: Int
+        let agreement: AgreementSummary
+        let calibration: [CalibrationBand]
+    }
+
     struct CalibrationBand: Codable {
         let lower: Double
         let upper: Double
@@ -70,8 +84,11 @@ struct JudgeRecordExport: Codable {
     let exportedAt: Date
     let promptVersion: Int
     let comparisons: [Comparison]
-    let agreement: AgreementSummary
-    let calibration: [CalibrationBand]
+    /// Per instrument, never pooled.
+    let instruments: [InstrumentRecord]
+    /// Readings whose check-in produced no verdict, so no instrument owns them.
+    /// Counted rather than dropped.
+    let unattributableReadings: Int
     /// Written into the file rather than left on the screen it came from.
     let limitations: [String]
 
@@ -106,6 +123,11 @@ struct JudgeRecordExport: Codable {
         Confidence is the model's own claim about itself and has not been calibrated \
         against anything except the readings in this file.
         """,
+        """
+        Records are reported per instrument — one model at one prompt version. Answers \
+        from different instruments are not on one scale and must not be summed into a \
+        single rate, here or after pooling.
+        """,
     ]
 
     // MARK: - Building
@@ -135,13 +157,40 @@ struct JudgeRecordExport: Codable {
             )
         }
 
-        let report = JudgeAgreement.report(for: labels)
-        let curve = JudgeCalibrationCurve.build(
-            from: labels,
-            confidences: Dictionary(
-                items.map { ($0.checkInID, $0.verdict.confidence) },
-                uniquingKeysWith: { first, _ in first })
-        )
+        let confidences = Dictionary(
+            items.map { ($0.checkInID, $0.verdict.confidence) },
+            uniquingKeysWith: { first, _ in first })
+        let split = JudgeInstruments.split(labels: labels)
+
+        let instruments = split.instruments.map { instrument -> InstrumentRecord in
+            let scoped = split.elements(for: instrument)
+            let report = JudgeAgreement.report(for: scoped)
+            let curve = JudgeCalibrationCurve.build(from: scoped, confidences: confidences)
+            return InstrumentRecord(
+                judge: instrument.judgeId,
+                promptVersion: instrument.promptVersion,
+                agreement: AgreementSummary(
+                    total: report.total,
+                    agreed: report.agreed,
+                    // Nil rather than 0 below the floor. A rate of "0.0" in a
+                    // file is indistinguishable from a measured zero once it
+                    // has been pasted into a spreadsheet.
+                    rate: report.isReportable ? report.agreementRate : nil,
+                    falseChange: report.falseChange,
+                    reportable: report.isReportable
+                ),
+                calibration: curve.bins.map { bin in
+                    CalibrationBand(
+                        lower: bin.lower,
+                        upper: bin.upper,
+                        total: bin.total,
+                        agreed: bin.agreed,
+                        meanConfidence: bin.meanConfidence,
+                        reportable: bin.isReportable
+                    )
+                }
+            )
+        }
 
         return JudgeRecordExport(
             kind: kind,
@@ -149,26 +198,8 @@ struct JudgeRecordExport: Codable {
             exportedAt: exportedAt,
             promptVersion: JudgePrompt.version,
             comparisons: comparisons,
-            agreement: AgreementSummary(
-                total: report.total,
-                agreed: report.agreed,
-                // Nil rather than 0 below the floor. A rate of "0.0" in a file
-                // is indistinguishable from a measured zero once it has been
-                // pasted into a spreadsheet.
-                rate: report.isReportable ? report.agreementRate : nil,
-                falseChange: report.falseChange,
-                reportable: report.isReportable
-            ),
-            calibration: curve.bins.map { bin in
-                CalibrationBand(
-                    lower: bin.lower,
-                    upper: bin.upper,
-                    total: bin.total,
-                    agreed: bin.agreed,
-                    meanConfidence: bin.meanConfidence,
-                    reportable: bin.isReportable
-                )
-            },
+            instruments: instruments,
+            unattributableReadings: split.unattributable,
             limitations: limitations
         )
     }
@@ -211,9 +242,14 @@ struct JudgeRecordExport: Codable {
         guard !comparisons.isEmpty else {
             return "Nothing to export yet — this fills in as verdicts are produced and read."
         }
+        let instrumentNote =
+            instruments.count > 1
+            ? " Reported separately for \(instruments.count) instruments."
+            : ""
         return """
             \(comparisons.count) comparison\(comparisons.count == 1 ? "" : "s"), \
-            \(read) with your reading. No photographs, no labels, no account details.
+            \(read) with your reading.\(instrumentNote) No photographs, no labels, no \
+            account details.
             """
     }
 }

@@ -183,7 +183,15 @@ struct JudgeCalibrationCurve: Equatable {
             bins: bins, total: usable.count, unreadable: unreadable)
     }
 
-    static func load(accountID: String, in vault: AccountStore) async -> JudgeCalibrationCurve {
+    /// One curve per instrument, never a pooled one.
+    ///
+    /// Confidence means something different coming from a different model, and
+    /// averaging two models' calibration produces a curve describing neither.
+    /// See `JudgeInstrument`.
+    static func load(
+        accountID: String,
+        in vault: AccountStore
+    ) async -> (split: JudgeInstrumentSplit<JudgeLabel>, curves: [JudgeInstrument: JudgeCalibrationCurve]) {
         let store = await JudgeLabelStore.shared(for: accountID)
         let labels = await store.all()
         let items = await JudgeReviewQueue.all(in: vault)
@@ -191,6 +199,13 @@ struct JudgeCalibrationCurve: Equatable {
             items.map { ($0.checkInID, $0.verdict.confidence) },
             uniquingKeysWith: { first, _ in first }
         )
-        return build(from: labels, confidences: confidences)
+
+        let split = JudgeInstruments.split(labels: labels)
+        var curves: [JudgeInstrument: JudgeCalibrationCurve] = [:]
+        for instrument in split.instruments {
+            curves[instrument] = build(
+                from: split.elements(for: instrument), confidences: confidences)
+        }
+        return (split, curves)
     }
 }

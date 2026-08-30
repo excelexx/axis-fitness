@@ -10,13 +10,20 @@ import SwiftUI
 struct JudgeCalibrationCurveView: View {
     @EnvironmentObject private var model: AppModel
 
-    @State private var curve: JudgeCalibrationCurve?
+    @State private var split: JudgeInstrumentSplit<JudgeLabel>?
+    @State private var curves: [JudgeInstrument: JudgeCalibrationCurve] = [:]
+    @State private var selected: JudgeInstrument?
+
+    private var curve: JudgeCalibrationCurve? {
+        selected.flatMap { curves[$0] }
+    }
 
     private var accountID: String { model.currentUser?.id ?? "" }
 
     var body: some View {
         Screen {
             header
+            instrumentPicker
             if let curve {
                 summaryCard(curve)
                 if curve.total > 0 {
@@ -54,6 +61,34 @@ struct JudgeCalibrationCurveView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Shown only when more than one instrument has produced verdicts.
+    ///
+    /// There is deliberately no "all" option — a pooled curve is the thing
+    /// `JudgeInstrument` exists to prevent, and offering it as a convenient
+    /// default would guarantee it becomes the number people quote.
+    @ViewBuilder
+    private var instrumentPicker: some View {
+        if let split, !split.isSingleInstrument, let selected {
+            VStack(alignment: .leading, spacing: 8) {
+                Segmented(
+                    options: split.instruments,
+                    label: { $0.label() },
+                    selection: Binding(
+                        get: { selected },
+                        set: { self.selected = $0 }
+                    ),
+                    accessibilityLabel: "Instrument"
+                )
+                if let note = split.scopeNote(for: selected) {
+                    Text(note)
+                        .font(AxisFont.text(12, .regular))
+                        .foregroundStyle(Tokens.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     private func summaryCard(_ curve: JudgeCalibrationCurve) -> some View {
@@ -260,6 +295,14 @@ struct JudgeCalibrationCurveView: View {
 
     private func load() async {
         guard let vault = model.store else { return }
-        curve = await JudgeCalibrationCurve.load(accountID: accountID, in: vault)
+        let loaded = await JudgeCalibrationCurve.load(accountID: accountID, in: vault)
+        split = loaded.split
+        curves = loaded.curves
+        // Keep the current choice across a reload when it still exists, so
+        // answering a verdict does not silently switch which instrument is
+        // being read.
+        if selected == nil || !loaded.split.instruments.contains(selected!) {
+            selected = loaded.split.primary
+        }
     }
 }

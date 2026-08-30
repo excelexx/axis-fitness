@@ -17,6 +17,8 @@ struct JudgeAgreementView: View {
 
     @State private var report: JudgeAgreementReport?
     @State private var labels: [JudgeLabel] = []
+    @State private var split: JudgeInstrumentSplit<JudgeLabel>?
+    @State private var selected: JudgeInstrument?
     @State private var progress: JudgeReviewQueue.Progress?
     @State private var exportPreview: JudgeRecordExport?
     @State private var exportURL: URL?
@@ -32,6 +34,7 @@ struct JudgeAgreementView: View {
         Screen {
             header
             reviewLink
+            instrumentPicker
 
             if let report {
                 summaryCard(report)
@@ -99,6 +102,42 @@ struct JudgeAgreementView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// Which instrument's record is being read.
+    ///
+    /// `JudgeAgreement.partitioned` has documented since it shipped that labels
+    /// are only comparable within one prompt version and one judge, and nothing
+    /// called it — so this screen pooled. Switching model after twenty
+    /// comparisons made the rate an average of two models' agreement, weighted
+    /// by however many check-ins fell either side of the switch: a number
+    /// describing neither, that moves when nothing changes.
+    ///
+    /// No "all" option, deliberately. See `JudgeInstrumentSplit`.
+    @ViewBuilder
+    private var instrumentPicker: some View {
+        if let split, !split.isSingleInstrument, let selected {
+            VStack(alignment: .leading, spacing: 8) {
+                Segmented(
+                    options: split.instruments,
+                    label: { $0.label() },
+                    selection: Binding(
+                        get: { selected },
+                        set: { instrument in
+                            self.selected = instrument
+                            Task { await reload() }
+                        }
+                    ),
+                    accessibilityLabel: "Instrument"
+                )
+                if let note = split.scopeNote(for: selected) {
+                    Text(note)
+                        .font(AxisFont.text(12, .regular))
+                        .foregroundStyle(Tokens.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     /// The sharper question, one level down.
@@ -442,8 +481,22 @@ struct JudgeAgreementView: View {
     @MainActor
     private func reload() async {
         let store = await JudgeLabelStore.shared(for: accountID)
-        report = await store.report()
-        labels = await store.all()
+        let all = await store.all()
+        let grouped = JudgeInstruments.split(labels: all)
+        split = grouped
+
+        // Keep the current choice across a reload when it still exists, so
+        // recording a reading does not silently switch which record is shown.
+        if selected == nil || !grouped.instruments.contains(selected!) {
+            selected = grouped.primary
+        }
+
+        // Scoped to one instrument, or — when a reading has no attributable
+        // judge at all — to those, so they are still visible somewhere rather
+        // than vanishing between partitions.
+        let scoped = selected.map { grouped.elements(for: $0) } ?? all
+        report = JudgeAgreement.report(for: scoped)
+        labels = scoped
         if let vault = model.store {
             progress = await JudgeReviewQueue.progress(accountID: accountID, in: vault)
             exportPreview = await JudgeRecordExport.load(accountID: accountID, in: vault)

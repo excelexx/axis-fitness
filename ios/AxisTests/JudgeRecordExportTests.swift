@@ -167,29 +167,31 @@ final class JudgeRecordExportTests: XCTestCase {
 
     /// A rate of "0.0" in a file is indistinguishable from a measured zero once
     /// it has been pasted into a spreadsheet.
-    func testAnUnreportableRateIsAbsentRatherThanZero() {
+    func testAnUnreportableRateIsAbsentRatherThanZero() throws {
         let record = JudgeRecordExport.build(
             items: [item(checkIn: "a")],
             labels: [label("a", person: .improved, model: .improved)],
             at: exportedAt
         )
+        let only = try XCTUnwrap(record.instruments.first)
 
-        XCTAssertFalse(record.agreement.reportable)
-        XCTAssertNil(record.agreement.rate)
-        XCTAssertEqual(record.agreement.total, 1, "the count is still honest")
+        XCTAssertFalse(only.agreement.reportable)
+        XCTAssertNil(only.agreement.rate)
+        XCTAssertEqual(only.agreement.total, 1, "the count is still honest")
     }
 
-    func testAReportableRateIsPresent() {
+    func testAReportableRateIsPresent() throws {
         let items = (0..<12).map { item(checkIn: "c\($0)") }
         let labels = (0..<12).map {
             label("c\($0)", person: $0 < 9 ? .improved : .unchanged, model: .improved)
         }
 
         let record = JudgeRecordExport.build(items: items, labels: labels, at: exportedAt)
+        let only = try XCTUnwrap(record.instruments.first)
 
-        XCTAssertTrue(record.agreement.reportable)
-        XCTAssertEqual(record.agreement.rate ?? 0, 0.75, accuracy: 0.001)
-        XCTAssertEqual(record.agreement.falseChange, 3)
+        XCTAssertTrue(only.agreement.reportable)
+        XCTAssertEqual(only.agreement.rate ?? 0, 0.75, accuracy: 0.001)
+        XCTAssertEqual(only.agreement.falseChange, 3)
     }
 
     func testCalibrationBandsAreCarriedWithTheirOwnReportabilityFlag() throws {
@@ -199,14 +201,85 @@ final class JudgeRecordExportTests: XCTestCase {
         }
 
         let record = JudgeRecordExport.build(items: items, labels: labels, at: exportedAt)
-        let top = try XCTUnwrap(record.calibration.last)
+        let calibration = try XCTUnwrap(record.instruments.first).calibration
+        let top = try XCTUnwrap(calibration.last)
 
         XCTAssertEqual(top.total, 12)
         XCTAssertTrue(top.reportable)
         XCTAssertEqual(top.meanConfidence, 0.9, accuracy: 0.001)
         XCTAssertTrue(
-            record.calibration.contains { $0.total == 0 && $0.reportable == false },
+            calibration.contains { $0.total == 0 && $0.reportable == false },
             "empty bands are exported too, so a reader can see where there is no data")
+    }
+
+    /// The defect this split exists to fix, as a test.
+    ///
+    /// Switching model halfway would previously have produced one rate that is
+    /// an average of two models' agreement, weighted by however many check-ins
+    /// fell either side of the switch.
+    func testTwoModelsProduceTwoRecordsRatherThanOneAverage() throws {
+        // Gemini: agrees every time. Claude: never.
+        var labels: [JudgeLabel] = []
+        var items: [JudgeReviewItem] = []
+        for index in 0..<12 {
+            let id = "g\(index)"
+            items.append(item(checkIn: id))
+            labels.append(
+                JudgeLabel(
+                    checkInID: id, direction: .improved, judgedDirection: .improved,
+                    judgeId: "gemini:gemini-3.5-flash-lite",
+                    promptVersion: JudgePrompt.version, at: exportedAt))
+        }
+        for index in 0..<12 {
+            let id = "a\(index)"
+            items.append(item(checkIn: id))
+            labels.append(
+                JudgeLabel(
+                    checkInID: id, direction: .unchanged, judgedDirection: .improved,
+                    judgeId: "anthropic:claude-sonnet-5",
+                    promptVersion: JudgePrompt.version, at: exportedAt))
+        }
+
+        let record = JudgeRecordExport.build(items: items, labels: labels, at: exportedAt)
+
+        XCTAssertEqual(record.instruments.count, 2)
+        let rates = record.instruments.compactMap(\.agreement.rate).sorted()
+        XCTAssertEqual(rates, [0, 1], "two instruments, two rates, neither averaged")
+        XCTAssertFalse(
+            rates.contains(0.5), "0.5 would be the pooled figure describing neither")
+    }
+
+    /// A prompt change makes a new instrument out of the same model.
+    func testAPromptVersionBumpSplitsTheRecord() {
+        let labels = [
+            JudgeLabel(
+                checkInID: "a", direction: .improved, judgedDirection: .improved,
+                judgeId: "gemini:gemini-3.5-flash-lite", promptVersion: 1, at: exportedAt),
+            JudgeLabel(
+                checkInID: "b", direction: .improved, judgedDirection: .improved,
+                judgeId: "gemini:gemini-3.5-flash-lite", promptVersion: 2, at: exportedAt),
+        ]
+
+        let record = JudgeRecordExport.build(
+            items: [item(checkIn: "a"), item(checkIn: "b")],
+            labels: labels, at: exportedAt)
+
+        XCTAssertEqual(record.instruments.count, 2)
+        XCTAssertEqual(Set(record.instruments.map(\.promptVersion)), [1, 2])
+    }
+
+    /// A reading against a check-in that produced no verdict belongs to no
+    /// instrument. Counted rather than dropped.
+    func testUnattributableReadingsAreCounted() {
+        let orphan = JudgeLabel(
+            checkInID: "u", direction: .improved, judgedDirection: nil,
+            judgeId: nil, promptVersion: JudgePrompt.version, at: exportedAt)
+
+        let record = JudgeRecordExport.build(
+            items: [item(checkIn: "u")], labels: [orphan], at: exportedAt)
+
+        XCTAssertEqual(record.unattributableReadings, 1)
+        XCTAssertTrue(record.instruments.isEmpty)
     }
 
     // MARK: - The file itself
@@ -219,7 +292,7 @@ final class JudgeRecordExportTests: XCTestCase {
         let json = try XCTUnwrap(String(data: record.encoded(), encoding: .utf8))
 
         XCTAssertTrue(json.contains("\n"), "not pretty-printed")
-        let keys = ["agreement", "calibration", "comparisons", "kind", "limitations"]
+        let keys = ["comparisons", "exportedAt", "instruments", "kind", "limitations"]
         let positions = keys.compactMap { json.range(of: "\"\($0)\"")?.lowerBound }
         XCTAssertEqual(positions, positions.sorted(), "keys are not sorted, so two exports will not diff")
     }
