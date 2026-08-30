@@ -134,7 +134,10 @@ describe('once unlocked', () => {
 
     // The readings, with the face map drawn from the measured regions.
     await user.click(screen.getByRole('button', { name: /^signs$/iu }));
-    expect(await screen.findByText(/readings/iu)).toBeInTheDocument();
+    expect(await screen.findByText(/^readings$/iu)).toBeInTheDocument();
+    // The reading was rebuilt from the vault, so the map is absent and says so
+    // rather than drawing an unshaded face and implying nothing was found.
+    expect(screen.getByText(/face map is rebuilt from the photographs/iu)).toBeInTheDocument();
     expect(
       screen.getByText(/does not screen for skin cancer|not check moles/iu),
     ).toBeInTheDocument();
