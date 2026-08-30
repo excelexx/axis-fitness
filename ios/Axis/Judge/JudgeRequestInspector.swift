@@ -127,6 +127,10 @@ enum JudgeRequestInspector {
         "Any other photograph, or anything about your history",
         "Previous verdicts, trends, or how long you have been tracking",
         "Your device identifier, location, or any advertising identifier",
+        // Enforced rather than asserted. `JudgeImagePipeline` re-encodes every
+        // image through an explicit property set, and a test reads the outgoing
+        // bytes back to confirm no GPS, timestamp or camera model survived.
+        "The camera tags inside the photo — where it was taken, when, and on what",
         "Body scans — those never leave the device at all",
     ]
 }

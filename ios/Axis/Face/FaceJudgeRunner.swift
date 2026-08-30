@@ -59,6 +59,31 @@ enum FaceJudgeRunner {
             return .failed(reason.message)
         }
 
+        // Resize before anything else looks at the pixels.
+        //
+        // Order matters here in a way that is not obvious. `JudgeExposureGuard`
+        // documents itself as reading "the images actually about to be
+        // transmitted, after any re-encoding" — so it has to run on the
+        // prepared bytes, not the captured ones. Measuring the originals and
+        // sending something else would make the gate an approximation of the
+        // thing it is gating.
+        //
+        // It also makes the pair symmetric, which the exposure reading quietly
+        // depends on: mean luma over a 16×16 grid is comparable between two
+        // images of the same framing and less so between a portrait and a
+        // landscape crop of the same face.
+        let preparation = JudgeImagePipeline.prepare(
+            CompareRequest(
+                baselineJPEG: baselineJPEG,
+                currentJPEG: currentJPEG,
+                target: target.label,
+                goal: target.goal,
+                daysApart: daysApart
+            ),
+            for: JudgeSettings.selectedProvider
+        )
+        let request = preparation.request
+
         // Measured, not assumed: exposure was the only acquisition confound
         // that produced a false positive in
         // brownfield/benchmarks/results/2026-08-30-judge-trials.md, and the
@@ -78,7 +103,7 @@ enum FaceJudgeRunner {
         }
 
         if let assessment = JudgeExposureGuard.assess(
-            baseline: baselineJPEG, current: currentJPEG
+            baseline: request.baselineJPEG, current: request.currentJPEG
         ) {
             guard assessment.shouldSend else {
                 await log.record(.init(judgeId: judge.id, outcome: .notComparable))
@@ -90,14 +115,6 @@ enum FaceJudgeRunner {
                 advisory = [advisory, exposureNote].compactMap { $0 }.joined(separator: " ")
             }
         }
-
-        let request = CompareRequest(
-            baselineJPEG: baselineJPEG,
-            currentJPEG: currentJPEG,
-            target: target.label,
-            goal: target.goal,
-            daysApart: daysApart
-        )
 
         // Keyed on the images, the question and the prompt version, so a
         // changed prompt or a switched model misses rather than serving an

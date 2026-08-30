@@ -11,6 +11,7 @@ struct WhatGetsSentView: View {
     @EnvironmentObject private var model: AppModel
 
     @State private var summary: JudgeRequestSummary?
+    @State private var demonstration: JudgeImagePipeline.Demonstration?
     @State private var unavailable: String?
 
     private var accountID: String { model.currentUser?.id ?? "" }
@@ -22,6 +23,7 @@ struct WhatGetsSentView: View {
             if let summary {
                 destinationCard(summary)
                 payloadCard(summary)
+                if let demonstration { resizeCard(demonstration) }
                 headersCard(summary)
             } else if let unavailable {
                 Notice(text: unavailable)
@@ -109,6 +111,65 @@ struct WhatGetsSentView: View {
         }
     }
 
+    /// What the photographs look like by the time they are in that payload.
+    ///
+    /// Numbers measured by running the shipping pipeline, in this process, a
+    /// moment ago — see `JudgeImagePipeline.demonstrate`. If the resize were
+    /// removed, this section would report no saving rather than continue to
+    /// claim one.
+    private func resizeCard(_ demo: JudgeImagePipeline.Demonstration) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Before they are sent")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 10) {
+                        measure(demo.originalPixels, demo.originalBytesLabel)
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Tokens.textFaint)
+                            .accessibilityHidden(true)
+                        measure(demo.preparedPixels, demo.preparedBytesLabel)
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(
+                        """
+                        \(demo.originalPixels), \(demo.originalBytesLabel), becomes \
+                        \(demo.preparedPixels), \(demo.preparedBytesLabel)
+                        """
+                    )
+
+                    Text(
+                        """
+                        Photos are resized and re-encoded before they leave, and every \
+                        camera tag — where it was taken, when, on what — is dropped in \
+                        the process. The service resizes to about this size anyway, so \
+                        nothing the judge would have looked at is lost.
+                        """
+                    )
+                    .font(AxisFont.text(13, .regular))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(demo.caption)
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func measure(_ pixels: String, _ bytes: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(pixels)
+                .font(AxisFont.text(14, .semibold))
+                .foregroundStyle(Tokens.ink)
+            Text(bytes)
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+        }
+    }
+
     private func headersCard(_ summary: JudgeRequestSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel("Request headers")
@@ -173,6 +234,18 @@ struct WhatGetsSentView: View {
 
     // MARK: - Loading
 
+    /// Rendering and encoding a 12-megapixel frame is real work — tens of
+    /// milliseconds at best, and this screen opens instantly today. Measuring
+    /// it off the main actor keeps the honest number without paying for it in a
+    /// hitch on appearance; the section simply arrives a moment later.
+    private func measureResize() {
+        let provider = JudgeSettings.selectedProvider
+        Task.detached(priority: .utility) {
+            let measured = JudgeImagePipeline.demonstrate(for: provider)
+            await MainActor.run { demonstration = measured }
+        }
+    }
+
     @MainActor
     private func load() {
         switch JudgeFactory.make(accountID: accountID) {
@@ -188,6 +261,7 @@ struct WhatGetsSentView: View {
             }
             summary = built
             unavailable = nil
+            measureResize()
         }
     }
 }
