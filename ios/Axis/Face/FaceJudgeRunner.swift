@@ -10,6 +10,10 @@ struct FaceJudgeOutcome {
     var verdict: Verdict?
     var judgeId: String?
     var errorText: String?
+    /// True when the answer came from the cache rather than the provider.
+    /// Nothing renders this yet; it is what makes the settings screen able to
+    /// say the cache is doing something.
+    var servedFromCache = false
 
     static func failed(_ reason: String) -> FaceJudgeOutcome {
         FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: reason)
@@ -19,10 +23,10 @@ struct FaceJudgeOutcome {
 /// The single place the app decides how a pair of photographs gets judged.
 ///
 /// Before this existed, `GeminiJudge` was constructed inline in the middle of a
-/// 624-line view, which meant every change to provider selection, credential
-/// storage, caching or budgeting had to be made inside the view file. Moving it
-/// behind one non-throwing call leaves the view with a four-line call site and
-/// puts the entire model layer on the other side of a seam.
+/// 624-line view, which meant provider selection, credential storage, caching
+/// and budgeting all had to be changed inside a view file. Everything that has
+/// since been added — three providers, a Keychain, a verdict cache, an offline
+/// judge — landed here without that view changing again.
 ///
 /// Deliberately non-throwing: mapping `JudgeError` to display text is a judge
 /// concern, not a view concern, and returning it in the outcome means the call
@@ -33,28 +37,43 @@ enum FaceJudgeRunner {
         currentJPEG: Data,
         target: FaceTarget,
         daysApart: Int?,
-        in vault: AccountStore
+        accountID: String
     ) async -> FaceJudgeOutcome {
-        let apiKey = (try? await FaceStore.apiKey(in: vault)) ?? ""
-        guard !apiKey.isEmpty else {
-            return .failed(
-                "No model key set yet, so this photo was saved without a verdict. Add one under You."
+        let judge: VisualJudge
+        switch JudgeFactory.make(accountID: accountID) {
+        case .success(let made): judge = made
+        case .failure(let reason): return .failed(reason.message)
+        }
+
+        let request = CompareRequest(
+            baselineJPEG: baselineJPEG,
+            currentJPEG: currentJPEG,
+            target: target.label,
+            goal: target.goal,
+            daysApart: daysApart
+        )
+
+        // Keyed on the images, the question and the prompt version, so a
+        // changed prompt or a switched model misses rather than serving an
+        // answer measured with a different instrument.
+        let cache = await JudgeCache.shared(for: accountID)
+        let cacheKey = JudgeCache.key(request: request, judgeId: judge.id)
+        if let hit = await cache.verdict(for: cacheKey) {
+            return FaceJudgeOutcome(
+                verdict: hit,
+                judgeId: judge.id,
+                errorText: nil,
+                servedFromCache: true
             )
         }
 
-        let judge = GeminiJudge(apiKey: apiKey)
         do {
-            let verdict = try await judge.compare(
-                CompareRequest(
-                    baselineJPEG: baselineJPEG,
-                    currentJPEG: currentJPEG,
-                    target: target.label,
-                    goal: target.goal,
-                    daysApart: daysApart
-                )
-            )
+            let verdict = try await judge.compare(request)
+            await cache.store(verdict, judgeId: judge.id, for: cacheKey)
             return FaceJudgeOutcome(verdict: verdict, judgeId: judge.id, errorText: nil)
         } catch is CancellationError {
+            // The caller checks cancellation before saving, so an all-nil
+            // outcome here never reaches a record.
             return FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: nil)
         } catch let error as JudgeError {
             return .failed(error.localizedDescription)

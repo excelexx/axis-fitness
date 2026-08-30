@@ -1,0 +1,110 @@
+import Foundation
+
+/// OpenAI adapter for the visual judge.
+///
+/// Uses the chat completions shape with `image_url` parts carrying data URIs,
+/// and `response_format: json_schema` with `strict: true` so the model is
+/// constrained to the same object the other providers return rather than being
+/// asked politely for it.
+struct OpenAIJudge: VisualJudge {
+    let id: String
+    private let apiKey: String
+    private let model: String
+    private let transport: JudgeTransport
+    private let policy: JudgeRetryPolicy
+
+    private static let endpoint = "https://api.openai.com/v1/chat/completions"
+
+    init(
+        apiKey: String,
+        model: String = JudgeProvider.openAI.defaultModel.identifier,
+        transport: JudgeTransport = URLSessionJudgeTransport(),
+        policy: JudgeRetryPolicy = .default
+    ) {
+        self.apiKey = apiKey
+        self.model = model
+        self.transport = transport
+        self.policy = policy
+        self.id = "openai:\(model)"
+    }
+
+    func compare(_ request: CompareRequest) async throws -> Verdict {
+        func imagePart(_ jpeg: Data) -> [String: Any] {
+            [
+                "type": "image_url",
+                "image_url": ["url": "data:image/jpeg;base64,\(jpeg.base64EncodedString())"],
+            ]
+        }
+
+        let body: [String: Any] = [
+            "model": model,
+            "temperature": 0,
+            "messages": [[
+                "role": "user",
+                "content": [
+                    ["type": "text", "text": JudgePrompt.text(for: request)],
+                    ["type": "text", "text": JudgePrompt.baselineCaption],
+                    imagePart(request.baselineJPEG),
+                    ["type": "text", "text": JudgePrompt.currentCaption],
+                    imagePart(request.currentJPEG),
+                ],
+            ]],
+            "response_format": [
+                "type": "json_schema",
+                "json_schema": [
+                    "name": "verdict",
+                    "strict": true,
+                    "schema": JudgePrompt.responseSchema,
+                ],
+            ],
+        ]
+
+        guard let url = URL(string: Self.endpoint) else {
+            throw JudgeError.malformed("Invalid endpoint URL.")
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let data = try await JudgeRequestRunner.perform(
+            urlRequest,
+            transport: transport,
+            policy: policy
+        ) { status, responseBody in
+            JudgeError.fromStatus(status, body: responseBody) {
+                $0.contains("content_policy") || $0.contains("safety")
+            }
+        }
+
+        return try parse(data)
+    }
+
+    private func parse(_ data: Data) throws -> Verdict {
+        struct Choice: Decodable {
+            struct Message: Decodable {
+                let content: String?
+                let refusal: String?
+            }
+            let message: Message?
+            let finish_reason: String?
+        }
+        struct TopLevel: Decodable { let choices: [Choice]? }
+
+        let top = try JSONDecoder().decode(TopLevel.self, from: data)
+        guard let choice = top.choices?.first, let message = choice.message else {
+            throw JudgeError.malformed("Judge returned no choices.")
+        }
+        // A structured-output refusal comes back as a populated `refusal` with
+        // a null `content`, not as an error status.
+        if let refusal = message.refusal, !refusal.isEmpty {
+            throw JudgeError.refused("The provider declined to analyse this photo.")
+        }
+        if choice.finish_reason == "content_filter" {
+            throw JudgeError.refused("The provider declined to analyse this photo.")
+        }
+
+        return try VerdictDecoder.decode(text: message.content ?? "")
+    }
+}

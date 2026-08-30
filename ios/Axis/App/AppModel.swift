@@ -175,6 +175,9 @@ final class AppModel: ObservableObject {
         // in UI even if protected local files need a later cleanup retry.
         do {
             try await accountStore.deleteAllData()
+            // The Keychain outlives the account directory, so a key left here
+            // would survive the deletion the person asked for.
+            JudgeCredentials.removeAll(accountID: signedInUser.id)
             store = nil
             phase = .signedOut
             return true
@@ -199,9 +202,20 @@ final class AppModel: ObservableObject {
     private func activate(_ user: AuthenticatedUser) throws {
         // Opening an account never touches the old global vault. A sign-out
         // simply detaches this store; it does not delete the account directory.
-        store = try AccountStore(accountID: user.id)
+        let opened = try AccountStore(accountID: user.id)
+        store = opened
         lastError = nil
         phase = .signedIn(user)
+
+        // Earlier builds kept the model key as a plain field of axis.json.
+        // Move it into the Keychain the first time this account is opened; a
+        // no-op on every launch after that.
+        Task {
+            await JudgeCredentials.migrateLegacyKeyIfNeeded(
+                accountID: user.id,
+                in: opened
+            )
+        }
     }
 
     private func isUserCancellation(_ error: Error) -> Bool {

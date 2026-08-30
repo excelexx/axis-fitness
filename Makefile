@@ -6,12 +6,16 @@ SIM  ?= iPhone 17 Pro
 DEST  = platform=iOS Simulator,name=$(SIM)
 DD    = ios/DerivedData
 
-# CODE_SIGNING_ALLOWED=NO because Configs/Signing.local.xcconfig is per-developer
-# and gitignored. Without it, a fresh clone fails to build for the simulator on a
-# signing error that has nothing to do with the code.
+# Ad-hoc signed with no team. Configs/Signing.local.xcconfig is per-developer
+# and gitignored, so a fresh clone has no team and would fail on a signing error
+# unrelated to its code -- but disabling signing outright leaves the app with no
+# entitlements at all, and the Keychain then refuses every write, which turns
+# the JudgeCredentials tests red for a reason that has nothing to do with them.
+# Ad-hoc gives a fresh clone both a build and a working Keychain.
 XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         -destination '$(DEST)' -derivedDataPath $(DD) \
-        CODE_SIGNING_ALLOWED=NO
+        DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
+        CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
 .PHONY: gen build test verify app clean
 

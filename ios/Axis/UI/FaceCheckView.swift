@@ -476,7 +476,7 @@ struct FaceCheckView: View {
                     currentJPEG: jpeg,
                     target: target,
                     daysApart: daysBetween(reference.at, Date()),
-                    in: vault
+                    accountID: model.currentUser?.id ?? ""
                 )
             } else {
                 outcome = FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: gate.reason)
