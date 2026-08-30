@@ -65,6 +65,7 @@ struct ComparisonSettingsView: View {
             evaluationLink
             promptLabLink
             historyLink
+            timelineLink
             agreementLink
             supportBundleCard
             footnote
@@ -555,6 +556,16 @@ struct ComparisonSettingsView: View {
             title: "Estimate accuracy",
             detail: "How the token estimate compares to what providers reported.",
             destination: { JudgeCalibrationView() }
+        )
+    }
+
+    /// Beside the agreement screen, because both are about the record of
+    /// verdicts rather than about how one is produced.
+    private var timelineLink: some View {
+        navigationCard(
+            title: "Over time",
+            detail: "Every verdict for each thing you track, in order.",
+            destination: { JudgeTimelineView() }
         )
     }
 
