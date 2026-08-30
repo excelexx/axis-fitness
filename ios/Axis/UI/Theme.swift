@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The design tokens, ported from `src/styles/tokens.css`.
 ///
@@ -13,6 +17,7 @@ import UIKit
 /// screen decides which module it belongs to.
 enum Tokens {
     // Surface
+#if canImport(UIKit)
     static let bg = Color(uiColor: .systemBackground)
     static let ink = Color(uiColor: .label)
     static let surface = Color(uiColor: .secondarySystemBackground)
@@ -26,6 +31,20 @@ enum Tokens {
     static let textMuted2 = Color(uiColor: .secondaryLabel)
     static let textFaint = Color(uiColor: .tertiaryLabel)
     static let tabInactive = Color(uiColor: .tertiaryLabel)
+#elseif canImport(AppKit)
+    static let bg = Color(nsColor: .windowBackgroundColor)
+    static let ink = Color(nsColor: .labelColor)
+    static let surface = Color(nsColor: .controlBackgroundColor)
+    static let surfaceRaised = Color(nsColor: .textBackgroundColor)
+    static let hairline = Color(nsColor: .separatorColor)
+
+    // macOS equivalents keep the host-side SwiftUI check meaningful while the
+    // shipped iOS app continues to use UIKit's dynamic semantic colours above.
+    static let textMuted = Color(nsColor: .secondaryLabelColor)
+    static let textMuted2 = Color(nsColor: .secondaryLabelColor)
+    static let textFaint = Color(nsColor: .tertiaryLabelColor)
+    static let tabInactive = Color(nsColor: .tertiaryLabelColor)
+#endif
 
     // A deliberate high-contrast surface for camera-adjacent and editorial
     // moments. Unlike `ink`, this remains dark in both appearances.
@@ -126,8 +145,16 @@ enum AxisFont {
     static let displayFamily = "BricolageGrotesque-ExtraBold"
     static let textFamily = "InstrumentSans-Regular"
 
+#if canImport(UIKit)
     private static let hasDisplay = UIFont(name: displayFamily, size: 12) != nil
     private static let hasText = UIFont(name: textFamily, size: 12) != nil
+#elseif canImport(AppKit)
+    private static let hasDisplay = NSFont(name: displayFamily, size: 12) != nil
+    private static let hasText = NSFont(name: textFamily, size: 12) != nil
+#else
+    private static let hasDisplay = false
+    private static let hasText = false
+#endif
 
     /// Bricolage Grotesque in the design; tight, heavy, for headings.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
@@ -198,12 +225,22 @@ extension Color {
     /// A trait-aware colour for brand accents that need tuned light and dark
     /// variants instead of a system semantic equivalent.
     init(light: UInt32, dark: UInt32) {
+#if canImport(UIKit)
         self.init(uiColor: UIColor { traits in
             UIColor(axisHex: traits.userInterfaceStyle == .dark ? dark : light)
         })
+#elseif canImport(AppKit)
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(axisHex: isDark ? dark : light)
+        })
+#else
+        self.init(hex: light)
+#endif
     }
 }
 
+#if canImport(UIKit)
 private extension UIColor {
     convenience init(axisHex: UInt32) {
         self.init(
@@ -214,3 +251,15 @@ private extension UIColor {
         )
     }
 }
+#elseif canImport(AppKit)
+private extension NSColor {
+    convenience init(axisHex: UInt32) {
+        self.init(
+            calibratedRed: CGFloat((axisHex >> 16) & 0xFF) / 255,
+            green: CGFloat((axisHex >> 8) & 0xFF) / 255,
+            blue: CGFloat(axisHex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+#endif
