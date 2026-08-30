@@ -10,6 +10,10 @@ struct FaceJudgeOutcome {
     var verdict: Verdict?
     var judgeId: String?
     var errorText: String?
+    /// Set when the pair was comparable enough to judge but something about the
+    /// acquisition should temper how the verdict is read. Nothing renders this
+    /// yet; it is recorded so a surface can.
+    var advisory: String?
     /// True when the answer came from the cache rather than the provider.
     /// Nothing renders this yet; it is what makes the settings screen able to
     /// say the cache is doing something.
@@ -50,6 +54,22 @@ enum FaceJudgeRunner {
             return .failed(reason.message)
         }
 
+        // Measured, not assumed: exposure was the only acquisition confound
+        // that produced a false positive in
+        // brownfield/benchmarks/results/2026-08-30-judge-trials.md, and the
+        // model named the lighting difference every time while still
+        // misattributing it once. Checked here, before a call is spent.
+        var advisory: String?
+        if let assessment = JudgeExposureGuard.assess(
+            baseline: baselineJPEG, current: currentJPEG
+        ) {
+            guard assessment.shouldSend else {
+                await log.record(.init(judgeId: judge.id, outcome: .notComparable))
+                return .failed(assessment.message ?? "These photos are not comparable.")
+            }
+            advisory = assessment.message
+        }
+
         let request = CompareRequest(
             baselineJPEG: baselineJPEG,
             currentJPEG: currentJPEG,
@@ -74,6 +94,7 @@ enum FaceJudgeRunner {
                 verdict: hit,
                 judgeId: judge.id,
                 errorText: nil,
+                advisory: advisory,
                 servedFromCache: true
             )
         }
@@ -97,7 +118,9 @@ enum FaceJudgeRunner {
                     duration: Date().timeIntervalSince(startedAt)
                 )
             )
-            return FaceJudgeOutcome(verdict: verdict, judgeId: judge.id, errorText: nil)
+            return FaceJudgeOutcome(
+                verdict: verdict, judgeId: judge.id, errorText: nil, advisory: advisory
+            )
         } catch is CancellationError {
             // The caller checks cancellation before saving, so an all-nil
             // outcome here never reaches a record.

@@ -21,6 +21,9 @@ struct JudgeDiagnosticEntry: Codable, Identifiable, Equatable {
         case network
         case blockedByBudget
         case noKey
+        /// Refused before a call because the two photographs were not
+        /// comparable enough — currently an exposure difference.
+        case notComparable
 
         var label: String {
             switch self {
@@ -32,6 +35,7 @@ struct JudgeDiagnosticEntry: Codable, Identifiable, Equatable {
             case .network: "No connection"
             case .blockedByBudget: "Daily limit"
             case .noKey: "No key"
+            case .notComparable: "Not comparable"
             }
         }
 
@@ -60,6 +64,8 @@ struct JudgeDiagnosticEntry: Codable, Identifiable, Equatable {
                 "The daily limit was reached. Raise it above, or wait for tomorrow."
             case .noKey:
                 "Add a key for the selected provider above."
+            case .notComparable:
+                "The two photos differed too much in lighting to compare. Match the light next time."
             }
         }
     }
