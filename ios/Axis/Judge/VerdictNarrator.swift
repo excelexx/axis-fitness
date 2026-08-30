@@ -25,6 +25,13 @@ struct VerdictNarration: Equatable {
     /// True when the answer should be presented as informational rather than as
     /// a finding — an unclear verdict, or one too uncertain to state plainly.
     var isInconclusive: Bool
+    /// One line about who answered, when more than one model did.
+    ///
+    /// Separate from `detail` rather than folded into it, because it qualifies
+    /// something different: `detail` is about the photographs, this is about
+    /// the instrument. A surface that has room for one line should show
+    /// `detail`; a surface with room for two should show both.
+    var provenance: String?
 }
 
 enum VerdictNarrator {
@@ -54,20 +61,37 @@ enum VerdictNarrator {
         }
     }
 
-    static func narrate(_ verdict: Verdict, target: String) -> VerdictNarration {
+    static func narrate(
+        _ verdict: Verdict,
+        target: String,
+        consensus: EnsembleJudge.Consensus? = nil
+    ) -> VerdictNarration {
         let band = band(for: verdict.confidence)
         let tooUncertain = verdict.confidence < statableThreshold
         let inconclusive = verdict.direction == .unclear || tooUncertain
 
         return VerdictNarration(
-            headline: headline(verdict, target: target, tooUncertain: tooUncertain),
-            detail: detail(verdict, tooUncertain: tooUncertain),
+            headline: headline(
+                verdict, target: target, tooUncertain: tooUncertain, consensus: consensus),
+            detail: detail(verdict, tooUncertain: tooUncertain, consensus: consensus),
             confidenceLabel: band.label,
             confidenceBand: band,
             evidence: verdict.evidence,
             confounds: verdict.confounds,
-            isInconclusive: inconclusive
+            isInconclusive: inconclusive,
+            provenance: provenance(consensus)
         )
+    }
+
+    // MARK: - Who answered
+
+    /// Says how many models answered, and whether they agreed.
+    ///
+    /// Only when it is more than one. A person using a single model should not
+    /// have to read "1 model answered" on every check-in to learn nothing.
+    static func provenance(_ consensus: EnsembleJudge.Consensus?) -> String? {
+        guard let consensus, consensus.responded > 1 else { return nil }
+        return consensus.summary
     }
 
     // MARK: - Headline
@@ -75,12 +99,21 @@ enum VerdictNarrator {
     private static func headline(
         _ verdict: Verdict,
         target: String,
-        tooUncertain: Bool
+        tooUncertain: Bool,
+        consensus: EnsembleJudge.Consensus?
     ) -> String {
         let subject = target.trimmingCharacters(in: .whitespacesAndNewlines)
 
         switch verdict.direction {
         case .unclear:
+            // A panel that split says something more specific than "not enough
+            // to tell". "Not enough to tell" reads as a property of the
+            // photographs — too dark, too different, nothing to go on. A split
+            // panel means the photographs were legible and the models read them
+            // differently, which is a distinct fact and a more useful one.
+            if let consensus, consensus.responded > 1, consensus.dissented > 0 {
+                return "The models disagreed"
+            }
             return "Not enough to tell"
         case .unchanged:
             return tooUncertain
@@ -104,9 +137,20 @@ enum VerdictNarrator {
 
     // MARK: - Detail
 
-    private static func detail(_ verdict: Verdict, tooUncertain: Bool) -> String? {
+    private static func detail(
+        _ verdict: Verdict,
+        tooUncertain: Bool,
+        consensus: EnsembleJudge.Consensus?
+    ) -> String? {
         switch verdict.direction {
         case .unclear:
+            if let consensus, consensus.responded > 1, consensus.dissented > 0 {
+                return """
+                    They looked at the same two photos and reached different answers, so \
+                    Axis is not calling a direction. That is the disagreement doing its \
+                    job, not a failure.
+                    """
+            }
             return verdict.confounds.isEmpty
                 ? "The two photos are not comparable enough to call a direction."
                 : "The two photos differ in ways that are not change in the thing being tracked."

@@ -235,3 +235,161 @@ final class VerdictNarratorTests: XCTestCase {
         XCTAssertFalse(narration.headline.isEmpty)
     }
 }
+
+/// Narration when more than one model answered.
+///
+/// The single-model wording was written before panels existed and is still
+/// correct for a single model — the point of these tests is that adding a panel
+/// did not quietly change what a solo verdict reads like, and that a split
+/// panel says something more specific than the generic hedge.
+final class PanelNarrationTests: XCTestCase {
+
+    private func verdict(
+        _ direction: Direction,
+        confidence: Double = 0.8,
+        magnitude: Magnitude? = .slight,
+        confounds: [String] = []
+    ) -> Verdict {
+        Verdict(
+            direction: direction,
+            magnitude: magnitude,
+            confidence: confidence,
+            evidence: [],
+            confounds: confounds
+        )
+    }
+
+    private func consensus(
+        _ direction: Direction,
+        responded: Int,
+        agreeing: Int
+    ) -> EnsembleJudge.Consensus {
+        EnsembleJudge.Consensus(
+            verdict: verdict(direction),
+            opinions: (0..<responded).map { index in
+                .init(
+                    judgeId: "judge-\(index)",
+                    verdict: verdict(index < agreeing ? direction : .unchanged),
+                    failure: nil
+                )
+            },
+            responded: responded,
+            agreeing: agreeing
+        )
+    }
+
+    // MARK: - Nothing changes for a single model
+
+    func testASoloVerdictNarratesExactlyAsItDidBefore() {
+        let solo = verdict(.improved, confidence: 0.82, magnitude: .noticeable)
+
+        let without = VerdictNarrator.narrate(solo, target: "Left cheek")
+        let withOne = VerdictNarrator.narrate(
+            solo, target: "Left cheek", consensus: consensus(.improved, responded: 1, agreeing: 1))
+
+        XCTAssertEqual(without.headline, withOne.headline)
+        XCTAssertEqual(without.detail, withOne.detail)
+    }
+
+    /// Nobody should read "1 model answered" on every check-in to learn nothing.
+    func testASingleModelGetsNoProvenanceLine() {
+        let narration = VerdictNarrator.narrate(
+            verdict(.improved),
+            target: "Left cheek",
+            consensus: consensus(.improved, responded: 1, agreeing: 1)
+        )
+
+        XCTAssertNil(narration.provenance)
+    }
+
+    func testNoConsensusAtAllGetsNoProvenanceLine() {
+        XCTAssertNil(VerdictNarrator.narrate(verdict(.improved), target: "Chin").provenance)
+    }
+
+    // MARK: - A panel that agreed
+
+    func testAnAgreeingPanelSaysSoWithoutChangingTheHeadline() {
+        let solo = VerdictNarrator.narrate(verdict(.improved), target: "Left cheek")
+        let panel = VerdictNarrator.narrate(
+            verdict(.improved),
+            target: "Left cheek",
+            consensus: consensus(.improved, responded: 3, agreeing: 3)
+        )
+
+        XCTAssertEqual(
+            panel.headline, solo.headline,
+            "agreement does not change what was found, only who found it")
+        XCTAssertEqual(panel.provenance, "All 3 models agreed.")
+    }
+
+    func testTwoAgreeingModelsReadAsBothRatherThanAllTwo() {
+        let narration = VerdictNarrator.narrate(
+            verdict(.improved),
+            target: "Left cheek",
+            consensus: consensus(.improved, responded: 2, agreeing: 2)
+        )
+
+        XCTAssertEqual(narration.provenance, "Both models agreed.")
+    }
+
+    // MARK: - A panel that split
+
+    /// "Not enough to tell" reads as a property of the photographs — too dark,
+    /// nothing to go on. A split panel means the photographs were legible and
+    /// the models read them differently, which is a different fact.
+    func testASplitPanelSaysTheModelsDisagreedRatherThanHedgingGenerically() {
+        let narration = VerdictNarrator.narrate(
+            verdict(.unclear, confidence: 0.25, magnitude: nil),
+            target: "Left cheek",
+            consensus: consensus(.unclear, responded: 2, agreeing: 1)
+        )
+
+        XCTAssertEqual(narration.headline, "The models disagreed")
+        XCTAssertNotEqual(narration.headline, "Not enough to tell")
+        XCTAssertTrue(narration.isInconclusive)
+    }
+
+    func testASplitPanelExplainsThatDisagreementIsTheMechanismWorking() {
+        let narration = VerdictNarrator.narrate(
+            verdict(.unclear, confidence: 0.25, magnitude: nil),
+            target: "Left cheek",
+            consensus: consensus(.unclear, responded: 3, agreeing: 1)
+        )
+
+        let detail = try? XCTUnwrap(narration.detail)
+        XCTAssertTrue(detail?.contains("same two photos") ?? false, detail ?? "nil")
+        XCTAssertTrue(detail?.contains("not a failure") ?? false, detail ?? "nil")
+    }
+
+    /// An unclear verdict from a *unanimous* panel is not a disagreement — all
+    /// the models said unclear. The generic wording is right there.
+    func testAUnanimousUnclearKeepsTheOriginalWording() {
+        let narration = VerdictNarrator.narrate(
+            verdict(.unclear, confidence: 0.3, magnitude: nil),
+            target: "Left cheek",
+            consensus: consensus(.unclear, responded: 3, agreeing: 3)
+        )
+
+        XCTAssertEqual(narration.headline, "Not enough to tell")
+        XCTAssertEqual(narration.provenance, "All 3 models agreed.")
+    }
+
+    // MARK: - The two lines qualify different things
+
+    /// `detail` is about the photographs; `provenance` is about the instrument.
+    /// A surface with room for one shows `detail`.
+    func testProvenanceAndDetailAreSeparateLines() {
+        let narration = VerdictNarrator.narrate(
+            verdict(.improved, confounds: ["Lighting differs"]),
+            target: "Left cheek",
+            consensus: consensus(.improved, responded: 3, agreeing: 2)
+        )
+
+        XCTAssertNotNil(narration.detail)
+        XCTAssertNotNil(narration.provenance)
+        XCTAssertNotEqual(narration.detail, narration.provenance)
+        XCTAssertFalse(
+            narration.detail?.contains("models") ?? false,
+            "the detail line is about the photos, not about who looked at them")
+    }
+}
