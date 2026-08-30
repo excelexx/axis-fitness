@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#
+# Typecheck the platform-independent half of the Skin subsystem.
+#
+# `make verify` needs Xcode. This does not: everything below the image decoder
+# and the Vision call is pure arithmetic on a byte buffer, so it compiles
+# against the macOS SDK that ships with the Command Line Tools. It catches every
+# type and syntax error in the bulk of the subsystem on a machine that cannot
+# build the app at all.
+#
+# What it does NOT cover, and what `make verify` is still required for:
+#   - SkinRaster+Image.swift  (UIKit — the only iOS-only file below the UI)
+#   - SkinView.swift          (SwiftUI)
+#   - the tests, which run against the simulator
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+PURE=(
+  Axis/Skin/SkinRaster.swift
+  Axis/Skin/SkinColor.swift
+  Axis/Skin/SkinMorphology.swift
+  Axis/Skin/SkinGeometry.swift
+  Axis/Skin/SkinRegions.swift
+  Axis/Skin/SkinTexture.swift
+  Axis/Skin/SkinFeatures.swift
+  Axis/Skin/SkinModel.swift
+  Axis/Skin/SkinWeights.swift
+  Axis/Skin/SkinSigns.swift
+  Axis/Skin/SkinTypeResult.swift
+  Axis/Skin/SkinIngredients.swift
+  Axis/Skin/SkinRoutine.swift
+  Axis/Skin/SkinSafety.swift
+)
+
+EXISTING=()
+for file in "${PURE[@]}"; do
+  [ -f "$file" ] && EXISTING+=("$file")
+done
+
+echo "Typechecking ${#EXISTING[@]} platform-independent Skin files…"
+swiftc -typecheck "${EXISTING[@]}"
+echo "OK — note this does not cover UIKit, Vision, SwiftUI or the tests."
