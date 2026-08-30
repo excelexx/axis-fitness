@@ -30,7 +30,7 @@ struct OpenAIJudge: VisualJudge {
         self.transport = transport
         self.policy = policy
         self.promptText = promptText
-        self.id = "openai:\(model)"
+        self.id = "\(JudgeProvider.openAI.judgeIdPrefix):\(model)"
     }
 
     /// Split from `compare` so the transparency screen can describe exactly

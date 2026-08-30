@@ -15,6 +15,7 @@ struct JudgePanelView: View {
 
     @State private var members: [JudgeModel] = JudgeSettings.panelMembers
     @State private var availableKeys: Set<JudgeProvider> = []
+    @State private var report: PanelReport?
 
     private var accountID: String { model.currentUser?.id ?? "" }
 
@@ -28,14 +29,24 @@ struct JudgePanelView: View {
         Screen {
             header
             statusCard
+            if let report, report.total > 0 { evidenceCard(report) }
             membersSection
             if !missingKeys.isEmpty { missingKeysNotice }
             explanation
         }
         .navigationTitle("Panel")
         .navigationBarTitleDisplayMode(.inline)
-        .task { availableKeys = JudgeCredentials.providersWithKeys(accountID: accountID) }
-        .onChange(of: members) { _, updated in JudgeSettings.panelMembers = updated }
+        .task {
+            availableKeys = JudgeCredentials.providersWithKeys(accountID: accountID)
+            await loadReport()
+        }
+        .onChange(of: members) { _, updated in
+            JudgeSettings.panelMembers = updated
+            // The rate is scoped to the panel, so changing the membership
+            // changes which record is being read. Reloading keeps the figures
+            // and the checkboxes describing the same thing.
+            Task { await loadReport() }
+        }
     }
 
     // MARK: - Header
@@ -120,6 +131,78 @@ struct JudgePanelView: View {
             slowest one. It uses \(keyCount) key\(keyCount == 1 ? "" : "s") and counts \
             as \(members.count) against your daily limit.
             """
+    }
+
+    // MARK: - Is it earning its cost
+
+    /// The panel's own record, on this person's photographs.
+    ///
+    /// Placed directly under the cost, because the cost is the question this
+    /// answers. `LiveEnsembleTrials` measures the same rate on synthetic pairs,
+    /// which bounds nothing — a rendered blob is not skin. This is the only
+    /// measurement of the panel that is about the person reading it.
+    private func evidenceCard(_ report: PanelReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("On your photos")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        figure("\(report.total)", "compared")
+                        figure("\(report.split)", "split the panel")
+                        if report.undecided > 0 {
+                            figure("\(report.undecided)", "no majority")
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    Text(report.verdict)
+                        .font(AxisFont.text(13, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let dissenter = report.mostFrequentDissenter {
+                        Text(
+                            """
+                            \(displayName(for: dissenter.judgeId)) disagreed most often \
+                            (\(dissenter.count) time\(dissenter.count == 1 ? "" : "s")) — \
+                            either the careful one or the broken one.
+                            """
+                        )
+                        .font(AxisFont.text(12, .regular))
+                        .foregroundStyle(Tokens.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func figure(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(AxisFont.display(22))
+                .foregroundStyle(Tokens.ink)
+                .monospacedDigit()
+            Text(label)
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textMuted2)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(value) \(label)")
+    }
+
+    /// Judge identifiers are wire-level strings. A person should not have to
+    /// read `gemini:gemini-3.5-flash-lite` to find out which model dissented.
+    private func displayName(for judgeId: String) -> String {
+        JudgeModel.catalogue.first { judgeId.contains($0.identifier) }?.displayName ?? judgeId
+    }
+
+    private func loadReport() async {
+        let log = await JudgeDisagreementLog.shared(for: accountID)
+        let scope = members.count >= EnsembleJudge.minimumForConsensus
+            ? EnsembleJudge.panelIdentifier(for: members)
+            : nil
+        report = await log.report(panelId: scope)
     }
 
     // MARK: - Members

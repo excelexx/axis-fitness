@@ -82,7 +82,24 @@ struct EnsembleJudge: VisualJudge {
     /// two-model panel is never served to a three-model one. The members are
     /// sorted, because the order they were configured in is not part of what
     /// the panel is.
-    var id: String { "ensemble(" + members.map(\.id).sorted().joined(separator: "+") + ")" }
+    var id: String { Self.identifier(forJudgeIds: members.map(\.id)) }
+
+    /// The identifier a panel of these models *would* have.
+    ///
+    /// Exists so a screen can ask about a panel's record before building the
+    /// panel — which needs keys, and the settings screen has to work while a
+    /// key is still missing. Composed from the same pieces as `id` rather than
+    /// alongside it, so the two cannot disagree about what names a panel.
+    static func panelIdentifier(for models: [JudgeModel]) -> String {
+        // `judgeIdentifier`, not `id`. The catalogue key and the wire-level
+        // judge id differ for OpenAI, and using the wrong one here files a
+        // panel's record under a name nothing reads it back by.
+        identifier(forJudgeIds: models.map(\.judgeIdentifier))
+    }
+
+    private static func identifier(forJudgeIds ids: [String]) -> String {
+        "ensemble(" + ids.sorted().joined(separator: "+") + ")"
+    }
 
     /// Below this many responses, there is nothing to combine and the single
     /// answer is returned as it came.

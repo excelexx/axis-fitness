@@ -445,3 +445,74 @@ final class EnsembleJudgeTests: XCTestCase {
         XCTAssertNil(try panel.outboundRequest(for: anyRequest))
     }
 }
+
+/// A judge's identifier and its catalogue entry have to agree, or a record
+/// filed under one is read back under the other.
+///
+/// This is not a hypothetical tidy-up. `JudgeProvider.openAI.rawValue` is
+/// `"openAI"` and every OpenAI judge has always reported `"openai:"`. Nothing
+/// noticed until the panel screen tried to reconstruct a panel's identifier
+/// from catalogue entries to look up its record — which would have shown an
+/// empty history forever, with nothing on screen to indicate why.
+final class JudgeIdentifierAgreementTests: XCTestCase {
+
+    /// The guard. Builds a real judge for every catalogue entry and compares
+    /// what it calls itself against what the entry predicts.
+    func testEveryCatalogueEntryPredictsItsJudgesIdentifier() {
+        for model in JudgeModel.catalogue {
+            let judge: VisualJudge
+            switch model.provider {
+            case .gemini: judge = GeminiJudge(apiKey: "k", model: model.identifier)
+            case .openAI: judge = OpenAIJudge(apiKey: "k", model: model.identifier)
+            case .anthropic: judge = ClaudeJudge(apiKey: "k", model: model.identifier)
+            }
+
+            XCTAssertEqual(
+                judge.id, model.judgeIdentifier,
+                """
+                \(model.displayName): the judge reports \(judge.id) but the catalogue \
+                predicts \(model.judgeIdentifier). Anything keyed on one and looked up \
+                by the other silently finds nothing.
+                """
+            )
+        }
+    }
+
+    /// The case that hid the bug: for two of three providers the two spellings
+    /// happen to coincide, so a test over one provider would have passed.
+    func testTheCatalogueKeyAndTheJudgeIdentifierGenuinelyDiffer() {
+        let openAI = JudgeProvider.openAI.defaultModel
+
+        XCTAssertNotEqual(
+            openAI.id, openAI.judgeIdentifier,
+            "if these ever become equal, this test is no longer guarding anything")
+        XCTAssertEqual(JudgeProvider.gemini.defaultModel.id, JudgeProvider.gemini.defaultModel.judgeIdentifier)
+    }
+
+    /// A panel's identifier reconstructed from catalogue entries must equal the
+    /// one the built panel reports, or the record is written and read under
+    /// different names.
+    func testAReconstructedPanelIdentifierMatchesTheRealOne() {
+        let models = [
+            JudgeProvider.openAI.defaultModel,
+            JudgeProvider.gemini.defaultModel,
+        ]
+        let built = EnsembleJudge(members: [
+            OpenAIJudge(apiKey: "k", model: models[0].identifier),
+            GeminiJudge(apiKey: "k", model: models[1].identifier),
+        ])
+
+        XCTAssertEqual(EnsembleJudge.panelIdentifier(for: models), built.id)
+    }
+
+    func testTheReconstructedIdentifierIgnoresTheOrderModelsWereListedIn() {
+        let models = [
+            JudgeProvider.anthropic.defaultModel,
+            JudgeProvider.gemini.defaultModel,
+        ]
+
+        XCTAssertEqual(
+            EnsembleJudge.panelIdentifier(for: models),
+            EnsembleJudge.panelIdentifier(for: models.reversed()))
+    }
+}

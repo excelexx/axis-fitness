@@ -33,6 +33,26 @@ enum JudgeProvider: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// The prefix an adapter puts on its `VisualJudge.id`.
+    ///
+    /// **Not `rawValue`.** The enum case is `openAI`, so `rawValue` is
+    /// `"openAI"`, while every adapter has always written `"openai:"`. That
+    /// difference was invisible until something tried to reconstruct a judge
+    /// identifier from a catalogue entry — a panel's record was then filed
+    /// under `openai:` and read back under `openAI:`, so the screen would have
+    /// shown an empty history forever with nothing to indicate why.
+    ///
+    /// Stated once here, used by the adapters and by `judgeIdentifier`, with a
+    /// test asserting a constructed judge's id matches its model's for every
+    /// entry in the catalogue.
+    var judgeIdPrefix: String {
+        switch self {
+        case .gemini: "gemini"
+        case .openAI: "openai"
+        case .anthropic: "anthropic"
+        }
+    }
+
     var models: [JudgeModel] {
         JudgeModel.catalogue.filter { $0.provider == self }
     }
@@ -57,7 +77,12 @@ struct JudgeModel: Identifiable, Hashable, Codable, Sendable {
     let note: String
     let isDefault: Bool
 
+    /// The catalogue key. Stable, and distinct from the wire-level judge id
+    /// below — see `JudgeProvider.judgeIdPrefix` for why they differ.
     var id: String { "\(provider.rawValue):\(identifier)" }
+
+    /// The `VisualJudge.id` a judge built from this model will report.
+    var judgeIdentifier: String { "\(provider.judgeIdPrefix):\(identifier)" }
 }
 
 extension JudgeModel {

@@ -32,7 +32,7 @@ struct GeminiJudge: VisualJudge {
         self.transport = transport
         self.policy = policy
         self.promptText = promptText
-        self.id = "gemini:\(model)"
+        self.id = "\(JudgeProvider.gemini.judgeIdPrefix):\(model)"
     }
 
     /// Split from `compare` so the transparency screen can describe exactly

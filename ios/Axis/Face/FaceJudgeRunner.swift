@@ -169,6 +169,12 @@ enum FaceJudgeRunner {
                 let reached = try await panel.consensus(request)
                 consensus = reached
                 verdict = reached.verdict
+
+                // Recorded here rather than at the surface, because the whole
+                // point is the rate across every comparison — including the
+                // ones nobody scrolled back to look at.
+                await JudgeDisagreementLog.shared(for: accountID)
+                    .record(PanelOutcome(reached, panelId: panel.id))
             } else {
                 verdict = try await judge.compare(request)
             }
