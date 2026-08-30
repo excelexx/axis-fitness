@@ -9,8 +9,12 @@
  * circumference in centimetres is not.
  */
 
+import { analyseFace, type FaceAnalysis } from '../face/analyse';
+import type { ModelWeights } from '../face/model/classifier';
+import type { RoutinePreferences } from '../face/routine';
 import { deriveValues } from '../domain/metrics';
-import type { MetricId, ModuleId } from '../domain/types';
+import { FEATURE_IDS } from '../face/featureSchema';
+import type { FaceSignId, MetricId, ModuleId, StoredFaceProfile } from '../domain/types';
 import { circumferenceFromWidth, measureBodyFrame, type Calibration } from './body';
 import { measureFaceFrame, type ZoneCounts } from './face';
 import type { Raster } from './pixels';
@@ -33,6 +37,12 @@ export interface ScanAnalysis {
   readonly zones?: ZoneCounts;
   /** True when at least one frame produced a usable measurement. */
   readonly measured: boolean;
+  /**
+   * Face module only: the full skin analysis, for the screen that shows it.
+   * Not persisted whole — `profile` is the part that goes into the vault.
+   */
+  readonly face?: FaceAnalysis;
+  readonly profile?: StoredFaceProfile;
 }
 
 export interface AnalyseOptions {
@@ -41,6 +51,14 @@ export interface AnalyseOptions {
   /** Yesterday's frames, for alignment and the lighting delta. */
   readonly reference?: readonly Raster[];
   readonly calibration?: Calibration | undefined;
+  /** Face module only: shapes the routine the analysis returns. */
+  readonly preferences?: RoutinePreferences | undefined;
+  /**
+   * Face module only: the model to classify with. Omitted means the seed
+   * weights; the store passes a personalised model once the user has corrected
+   * enough readings for one to exist.
+   */
+  readonly model?: ModelWeights | undefined;
 }
 
 export function analyseScan({
@@ -48,6 +66,8 @@ export function analyseScan({
   frames,
   reference,
   calibration,
+  preferences,
+  model,
 }: AnalyseOptions): ScanAnalysis {
   if (frames.length === 0) {
     return {
@@ -84,7 +104,9 @@ export function analyseScan({
   }
 
   const result =
-    module === 'body' ? analyseBody(frames, calibration, warnings) : analyseFace(frames, warnings);
+    module === 'body'
+      ? analyseBody(frames, calibration, warnings)
+      : analyseSkin(frames, warnings, preferences, model);
 
   return {
     values: deriveValues(result.values),
@@ -93,14 +115,24 @@ export function analyseScan({
     warnings,
     measured: result.measured,
     ...(result.zones ? { zones: result.zones } : {}),
+    ...(result.face ? { face: result.face } : {}),
+    ...(result.profile ? { profile: result.profile } : {}),
   };
+}
+
+interface ModuleResult {
+  values: Partial<Record<MetricId, number>>;
+  measured: boolean;
+  zones?: ZoneCounts;
+  face?: FaceAnalysis;
+  profile?: StoredFaceProfile;
 }
 
 function analyseBody(
   frames: readonly CapturedFrame[],
   calibration: Calibration | undefined,
   warnings: string[],
-): { values: Partial<Record<MetricId, number>>; measured: boolean; zones?: ZoneCounts } {
+): ModuleResult {
   // The capture flow shoots the rear frame for calves and the front for waist
   // and shoulders, exactly as the empty-state instructions describe.
   const rear = frames.find((frame) => frame.pose.includes('rear')) ?? frames[0];
@@ -146,10 +178,26 @@ function analyseBody(
   return { values, measured: true };
 }
 
-function analyseFace(
+/**
+ * The face module, in two layers.
+ *
+ * The original four measurements stay exactly as they were — lesion count,
+ * redness, PIH, texture — because there is history charted against them and
+ * changing how they are computed would put a step in every user's trend that
+ * was an artefact of an upgrade.
+ *
+ * On top of that, the full skin analysis in `src/face` runs and contributes the
+ * newer metrics plus the profile the skin screen reads. If it declines the
+ * frames — makeup, a filter, a soft photograph — its warning is surfaced and
+ * the legacy four are still recorded, because they degrade honestly where the
+ * skin-typing does not.
+ */
+function analyseSkin(
   frames: readonly CapturedFrame[],
   warnings: string[],
-): { values: Partial<Record<MetricId, number>>; measured: boolean; zones?: ZoneCounts } {
+  preferences: RoutinePreferences | undefined,
+  model: ModelWeights | undefined,
+): ModuleResult {
   const measurements = frames.map((frame) => measureFaceFrame(frame.raster));
   const usable = measurements.filter((measurement) => measurement.found);
   if (usable.length === 0) {
@@ -163,16 +211,75 @@ function analyseFace(
   const average = (pick: (m: (typeof usable)[number]) => number): number =>
     usable.reduce((sum, measurement) => sum + pick(measurement), 0) / usable.length;
 
+  const values: Partial<Record<MetricId, number>> = {
+    lesionCount: Math.round(average((m) => m.lesionCount)),
+    rednessIndex: Math.round(average((m) => m.rednessIndex)),
+    pihCoverage: round1(average((m) => m.pihCoverage)),
+    textureUniformity: Math.round(average((m) => m.textureUniformity)),
+  };
+
+  const analysis = analyseFace({
+    frames: frames.map((frame) => ({ pose: frame.pose, raster: frame.raster })),
+    ...(preferences ? { preferences } : {}),
+    ...(model ? { model } : {}),
+  });
+
+  if (!analysis.measured) {
+    // The skin analysis is stricter than the legacy measurement — it refuses
+    // frames the four numbers above can still be taken from. Report why, keep
+    // what is honest, and record no profile.
+    for (const finding of analysis.reliability) {
+      if (finding.blocking) warnings.push(finding.message);
+    }
+    return { values, measured: true, ...(front ? { zones: front.zones } : {}) };
+  }
+
+  const severity = (id: Parameters<typeof severityFrom>[1]): number =>
+    severityFrom(analysis.signs, id);
+
+  values.oilinessIndex = severity('oiliness');
+  values.drynessIndex = severity('dryness');
+  values.poreVisibility = severity('pores');
+  values.darkCircleIndex = severity('darkCircles');
+  values.eyeBagIndex = severity('eyeBags');
+  values.evennessIndex = 100 - severity('unevenTone');
+  values.reactivityIndex = severity('sensitivity');
+  // One line number rather than three: the three areas move together, and a
+  // dashboard tile per wrinkle location is more precision than the measurement
+  // supports.
+  values.lineIndex = Math.round(
+    (severity('foreheadLines') + severity('crowsFeet') + severity('smileLines')) / 3,
+  );
+
+  for (const finding of analysis.reliability) {
+    if (!finding.blocking) warnings.push(finding.message);
+  }
+
+  const severities: StoredFaceProfile['severities'] = {};
+  for (const sign of analysis.signs) severities[sign.id] = sign.severity;
+
+  const profile: StoredFaceProfile = {
+    code: analysis.skinType?.code ?? '????',
+    primary: analysis.skinType?.primary ?? 'normal',
+    confidence: analysis.skinType?.primaryConfidence ?? 0,
+    severities,
+    features: FEATURE_IDS.map((id) => Number(analysis.vector[id].toFixed(4))),
+  };
+
   return {
-    values: {
-      lesionCount: Math.round(average((m) => m.lesionCount)),
-      rednessIndex: Math.round(average((m) => m.rednessIndex)),
-      pihCoverage: round1(average((m) => m.pihCoverage)),
-      textureUniformity: Math.round(average((m) => m.textureUniformity)),
-    },
+    values,
     measured: true,
+    face: analysis,
+    profile,
     ...(front ? { zones: front.zones } : {}),
   };
+}
+
+function severityFrom(
+  signs: readonly { id: FaceSignId; severity: number }[],
+  id: FaceSignId,
+): number {
+  return signs.find((sign) => sign.id === id)?.severity ?? 0;
 }
 
 function round1(value: number): number {

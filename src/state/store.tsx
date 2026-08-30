@@ -17,6 +17,10 @@ import {
   type ReactNode,
 } from 'react';
 import { analyseScan, type CapturedFrame } from '../analysis/scan';
+import type { FaceAnalysis } from '../face/analyse';
+import { seedWeights } from '../face/analyse';
+import { MIN_CORRECTIONS, isValidCorrection, personalise } from '../face/model/personalise';
+import type { ModelWeights } from '../face/model/classifier';
 import type { Calibration } from '../analysis/body';
 import { dayKey } from '../domain/time';
 import { parseGoal } from '../goals/parser';
@@ -26,12 +30,16 @@ import {
   type Goal,
   type ModuleId,
   type Profile,
+  type FaceModelHead,
   type Scan,
   type Settings,
+  type SkinCorrection,
 } from '../domain/types';
 import {
+  clearCorrections,
   defaultModuleState,
   loadAll,
+  saveCorrection,
   saveGoal,
   saveModule,
   saveProfile,
@@ -62,12 +70,22 @@ export interface AppState {
   /** The scan just recorded, for the readout screen. */
   readonly lastScan: Scan | null;
   readonly lastWarnings: readonly string[];
+  /**
+   * The full skin analysis from the last face scan.
+   *
+   * Deliberately not persisted: the routine inside it depends on preferences
+   * that can change between one session and the next, and a stale shopping list
+   * is worse than none. What is persisted is the profile on the scan itself,
+   * which is enough to rebuild this.
+   */
+  readonly lastFace: FaceAnalysis | null;
 }
 
 const EMPTY_DATA: AppData = {
   goals: [],
   scans: [],
   modules: { body: defaultModuleState('body'), face: defaultModuleState('face') },
+  corrections: [],
   settings: DEFAULT_SETTINGS,
   profile: { name: 'You', startedAt: 0 },
 };
@@ -80,10 +98,16 @@ type Action =
   | { type: 'goals'; goals: Goal[] }
   | { type: 'scans'; scans: Scan[] }
   | { type: 'modules'; modules: AppData['modules'] }
+  | { type: 'corrections'; corrections: SkinCorrection[] }
   | { type: 'settings'; settings: Settings }
   | { type: 'profile'; profile: Profile }
   | { type: 'calibration'; module: ModuleId; calibration: Calibration }
-  | { type: 'lastScan'; scan: Scan | null; warnings: readonly string[] }
+  | {
+      type: 'lastScan';
+      scan: Scan | null;
+      warnings: readonly string[];
+      face?: FaceAnalysis | null;
+    }
   | { type: 'reset' };
 
 function reducer(state: AppState, action: Action): AppState {
@@ -102,6 +126,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, data: { ...state.data, scans: action.scans } };
     case 'modules':
       return { ...state, data: { ...state.data, modules: action.modules } };
+    case 'corrections':
+      return { ...state, data: { ...state.data, corrections: action.corrections } };
     case 'settings':
       return { ...state, data: { ...state.data, settings: action.settings } };
     case 'profile':
@@ -112,7 +138,12 @@ function reducer(state: AppState, action: Action): AppState {
         calibration: { ...state.calibration, [action.module]: action.calibration },
       };
     case 'lastScan':
-      return { ...state, lastScan: action.scan, lastWarnings: action.warnings };
+      return {
+        ...state,
+        lastScan: action.scan,
+        lastWarnings: action.warnings,
+        lastFace: action.face ?? null,
+      };
     case 'reset':
       return { ...initialState, phase: 'setup' };
   }
@@ -127,6 +158,7 @@ const initialState: AppState = {
   calibration: { body: undefined, face: undefined },
   lastScan: null,
   lastWarnings: [],
+  lastFace: null,
 };
 
 export interface AppActions {
@@ -140,6 +172,12 @@ export interface AppActions {
   readonly startModule: (module: ModuleId) => Promise<void>;
   readonly recordScan: (module: ModuleId, frames: readonly CapturedFrame[]) => Promise<Scan | null>;
   readonly setCalibration: (module: ModuleId, calibration: Calibration) => void;
+  /**
+   * Record that a reading was wrong. This is the only ground truth the skin
+   * model ever gets, and it never leaves the device.
+   */
+  readonly correctSkinReading: (head: FaceModelHead, label: number) => Promise<void>;
+  readonly resetPersonalisation: () => Promise<void>;
   readonly updateSettings: (patch: Partial<Settings>) => Promise<void>;
   readonly updateProfile: (patch: Partial<Profile>) => Promise<void>;
   readonly wipe: () => Promise<void>;
@@ -175,6 +213,20 @@ export function AppProvider({
     const data = await loadAll(vault);
     dispatch({ type: 'loaded', data });
   }, []);
+
+  /**
+   * The model this device actually uses.
+   *
+   * Below the correction threshold this is the seed model unchanged; above it,
+   * the seed fine-tuned on what the user has corrected. Memoised on the
+   * correction list because fine-tuning is milliseconds rather than
+   * microseconds, and it must not run on every render.
+   */
+  const model = useMemo<ModelWeights>(() => {
+    const corrections = state.data.corrections.filter(isValidCorrection);
+    if (corrections.length < MIN_CORRECTIONS) return seedWeights();
+    return personalise(seedWeights(), corrections).model;
+  }, [state.data.corrections]);
 
   const actions = useMemo<AppActions>(() => {
     function requireVault(): Vault {
@@ -276,6 +328,7 @@ export function AppProvider({
             module,
             frames,
             calibration: state.calibration[module],
+            model,
           });
 
           const capturedAt = Date.now();
@@ -289,6 +342,7 @@ export function AppProvider({
             confidence: analysis.confidence,
             lightDelta: analysis.lightDelta,
             ...(analysis.zones ? { zones: analysis.zones } : {}),
+            ...(analysis.profile ? { face: analysis.profile } : {}),
           };
 
           if (!analysis.measured) {
@@ -304,7 +358,12 @@ export function AppProvider({
           await saveScan(vault, complete);
 
           dispatch({ type: 'scans', scans: [...state.data.scans, complete] });
-          dispatch({ type: 'lastScan', scan: complete, warnings: analysis.warnings });
+          dispatch({
+            type: 'lastScan',
+            scan: complete,
+            warnings: analysis.warnings,
+            face: analysis.face ?? null,
+          });
           return complete;
         } catch (error) {
           dispatch({ type: 'error', error: messageOf(error) });
@@ -316,6 +375,46 @@ export function AppProvider({
 
       setCalibration(module, calibration) {
         dispatch({ type: 'calibration', module, calibration });
+      },
+
+      /**
+       * Record a correction against the most recent face scan.
+       *
+       * It is attached to that scan's stored feature vector rather than to the
+       * photograph, so it survives the photograph being discarded and it stays
+       * meaningful even after the extractor is improved — the vector is what the
+       * model was actually shown.
+       */
+      async correctSkinReading(head, label) {
+        const vault = requireVault();
+        const latest = [...state.data.scans]
+          .reverse()
+          .find((scan) => scan.module === 'face' && scan.face !== undefined);
+        if (!latest?.face) {
+          dispatch({ type: 'error', error: 'Nothing to correct — run a face scan first.' });
+          return;
+        }
+
+        const correction: SkinCorrection = {
+          id: randomId(20),
+          head,
+          label,
+          features: latest.face.features,
+          createdAt: Date.now(),
+        };
+        if (!isValidCorrection(correction)) {
+          dispatch({ type: 'error', error: 'That correction does not match the current model.' });
+          return;
+        }
+
+        await saveCorrection(vault, correction);
+        dispatch({ type: 'corrections', corrections: [...state.data.corrections, correction] });
+      },
+
+      async resetPersonalisation() {
+        const vault = requireVault();
+        await clearCorrections(vault);
+        dispatch({ type: 'corrections', corrections: [] });
       },
 
       async updateSettings(patch) {
@@ -339,7 +438,7 @@ export function AppProvider({
         dispatch({ type: 'reset' });
       },
     };
-  }, [refresh, seedSampleHistory, state.calibration, state.data]);
+  }, [model, refresh, seedSampleHistory, state.calibration, state.data]);
 
   return (
     <StateContext.Provider value={state}>

@@ -18,7 +18,17 @@ export type MetricId =
   | 'rednessIndex'
   | 'pihCoverage'
   | 'textureUniformity'
-  | 'inflammationIndex';
+  | 'inflammationIndex'
+  // face — from the skin analysis in src/face
+  | 'oilinessIndex'
+  | 'drynessIndex'
+  | 'poreVisibility'
+  | 'darkCircleIndex'
+  | 'eyeBagIndex'
+  | 'lineIndex'
+  | 'evennessIndex'
+  | 'reactivityIndex'
+  | 'skinScore';
 
 /** Which way "better" points for a metric, given the goals that own it. */
 export type Direction = 'increase' | 'decrease' | 'hold';
@@ -56,6 +66,77 @@ export interface FrameRef {
   readonly height: number;
 }
 
+/**
+ * The vocabulary of skin signs, owned here because it is persisted.
+ *
+ * `src/face/signs.ts` derives its own `SignId` from this list rather than the
+ * other way round: anything written into the vault has to have its shape and
+ * its permitted values defined in the domain, or the validator that guards
+ * decryption has nothing to check against.
+ */
+export const FACE_SIGN_IDS = [
+  'oiliness',
+  'dryness',
+  'dehydration',
+  'redness',
+  'sensitivity',
+  'breakouts',
+  'pores',
+  'unevenTone',
+  'darkCircles',
+  'eyeBags',
+  'foreheadLines',
+  'crowsFeet',
+  'smileLines',
+  'firmness',
+] as const;
+
+export type FaceSignId = (typeof FACE_SIGN_IDS)[number];
+
+/**
+ * The part of a skin analysis that is kept with the scan.
+ *
+ * Not the whole analysis: the routine and the prose are rebuilt from this on
+ * demand, because they depend on preferences that can change and there is no
+ * reason to store a stale copy of them. The feature vector is kept because a
+ * correction needs the measurement it is correcting, and the photograph may be
+ * gone — the app lets you keep scans without keeping images.
+ */
+export interface StoredFaceProfile {
+  /** Four-letter Baumann code; '?' where the model abstained. */
+  readonly code: string;
+  readonly primary: 'oily' | 'dry' | 'combination' | 'normal';
+  /** 0..1 confidence in the primary type. */
+  readonly confidence: number;
+  readonly severities: Partial<Record<FaceSignId, number>>;
+  /** The extractor's output, in FEATURE_IDS order. */
+  readonly features: readonly number[];
+}
+
+/**
+ * The four axes the skin model predicts. Persisted with corrections, so like
+ * the sign vocabulary it is defined here and imported by the model.
+ */
+export const FACE_MODEL_HEADS = ['type', 'sensitivity', 'pigment', 'ageing'] as const;
+
+export type FaceModelHead = (typeof FACE_MODEL_HEADS)[number];
+
+/**
+ * A correction the user made to a reading.
+ *
+ * This is the only ground truth the model ever sees. The features are stored
+ * alongside because a correction is meaningless without the measurement it
+ * corrects, and because fine-tuning needs the input vector, not the photograph.
+ */
+export interface SkinCorrection {
+  readonly id: string;
+  readonly head: FaceModelHead;
+  /** Index into the head's class list. */
+  readonly label: number;
+  readonly features: readonly number[];
+  readonly createdAt: number;
+}
+
 /** Where the lesions sat, from the analysis's geometric split of the face. */
 export interface FaceZones {
   readonly forehead: number;
@@ -79,6 +160,8 @@ export interface Scan {
   readonly lightDelta: number;
   /** Face module only, and only when the frames supported a zone split. */
   readonly zones?: FaceZones;
+  /** Face module only, and only when the skin analysis produced a reading. */
+  readonly face?: StoredFaceProfile;
 }
 
 export interface GoalTarget {

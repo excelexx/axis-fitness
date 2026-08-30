@@ -119,6 +119,95 @@ export const METRICS: Record<MetricId, MetricDef> = {
     better: 'lower',
     derivedFrom: ['lesionCount', 'rednessIndex', 'pihCoverage'],
   },
+  oilinessIndex: {
+    id: 'oilinessIndex',
+    module: 'face',
+    label: 'Oiliness',
+    short: 'Oiliness',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  drynessIndex: {
+    id: 'drynessIndex',
+    module: 'face',
+    label: 'Dryness',
+    short: 'Dryness',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  poreVisibility: {
+    id: 'poreVisibility',
+    module: 'face',
+    label: 'Pore visibility',
+    short: 'Pores',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  darkCircleIndex: {
+    id: 'darkCircleIndex',
+    module: 'face',
+    label: 'Dark circles',
+    short: 'Circles',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  eyeBagIndex: {
+    id: 'eyeBagIndex',
+    module: 'face',
+    label: 'Under-eye puffiness',
+    short: 'Puffiness',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  lineIndex: {
+    id: 'lineIndex',
+    module: 'face',
+    label: 'Line structure',
+    short: 'Lines',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  evennessIndex: {
+    id: 'evennessIndex',
+    module: 'face',
+    label: 'Tone evenness',
+    short: 'Evenness',
+    unit: 'index',
+    decimals: 0,
+    better: 'higher',
+  },
+  reactivityIndex: {
+    id: 'reactivityIndex',
+    module: 'face',
+    label: 'Reactivity',
+    short: 'Reactivity',
+    unit: 'index',
+    decimals: 0,
+    better: 'lower',
+  },
+  skinScore: {
+    id: 'skinScore',
+    module: 'face',
+    label: 'Skin score',
+    short: 'Skin score',
+    unit: 'index',
+    decimals: 0,
+    better: 'higher',
+    derivedFrom: [
+      'inflammationIndex',
+      'drynessIndex',
+      'evennessIndex',
+      'lineIndex',
+      'darkCircleIndex',
+      'reactivityIndex',
+    ],
+  },
 };
 
 export const METRIC_IDS = Object.keys(METRICS) as MetricId[];
@@ -156,6 +245,8 @@ export function deriveValues(
     out.shoulderWaistIndex = shoulder / waist;
   }
 
+  const { drynessIndex, evennessIndex, lineIndex, darkCircleIndex, reactivityIndex } = measured;
+
   if (lesionCount !== undefined || rednessIndex !== undefined || pihCoverage !== undefined) {
     // Denominators are the "thoroughly inflamed" anchor for each input: 32
     // active lesions, a redness index of 64, 16% of the face covered in marks.
@@ -164,6 +255,34 @@ export function deriveValues(
     const pihPart = clamp01((pihCoverage ?? 0) / 16) * 15;
     out.inflammationIndex = Math.round(lesionPart + rednessPart + pihPart);
   }
+
+  // The headline number, and the one that needs the most care.
+  //
+  // It is an index of this app's own signs, weighted towards the things that
+  // move on a useful timescale: inflammation and dryness change in weeks, line
+  // structure changes in years, so weighting them equally would produce a score
+  // that never moves. Every input is optional — a scan that could not measure
+  // under-eye darkness still gets a score, from what it did measure, with the
+  // weights renormalised. It exists to be compared with your own previous
+  // scans and it means nothing compared with anyone else's.
+  const contributions: [number | undefined, number, boolean][] = [
+    [out.inflammationIndex, 0.3, false],
+    [drynessIndex, 0.2, false],
+    [evennessIndex, 0.2, true],
+    [reactivityIndex, 0.15, false],
+    [darkCircleIndex, 0.08, false],
+    [lineIndex, 0.07, false],
+  ];
+
+  let weighted = 0;
+  let weight = 0;
+  for (const [value, share, higherIsBetter] of contributions) {
+    if (value === undefined || !Number.isFinite(value)) continue;
+    const good = higherIsBetter ? value : 100 - value;
+    weighted += clamp01(good / 100) * share;
+    weight += share;
+  }
+  if (weight > 0) out.skinScore = Math.round((weighted / weight) * 100);
 
   return out;
 }

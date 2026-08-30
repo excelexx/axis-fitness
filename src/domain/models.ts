@@ -6,8 +6,11 @@
 import { METRIC_IDS } from './metrics';
 import * as v from './schema';
 import {
+  FACE_MODEL_HEADS,
+  FACE_SIGN_IDS,
   MODULE_IDS,
   type Goal,
+  type SkinCorrection,
   type ModuleState,
   type Profile,
   type Scan,
@@ -34,6 +37,23 @@ export const frameValidator = v.object({
   height: v.number({ min: 1, max: 20_000, int: true }),
 });
 
+/**
+ * The skin profile stored with a face scan.
+ *
+ * Bounds are tight on purpose. The feature array is the model's input, so a
+ * corrupted or hostile value there would be fed straight to the classifier and
+ * then to a recommendation; every element is checked to be a real number inside
+ * the extractor's own range, and the array length is capped well above the
+ * current feature count so an older or newer scan still loads.
+ */
+export const faceProfileValidator = v.object({
+  code: v.string({ max: 8 }),
+  primary: v.literalUnion(['oily', 'dry', 'combination', 'normal'] as const),
+  confidence: v.number({ min: 0, max: 1 }),
+  severities: v.partialRecord(FACE_SIGN_IDS, v.number({ min: 0, max: 100 })),
+  features: v.array(v.number({ min: 0, max: 1 }), { max: 128 }),
+});
+
 export const scanValidator = v.object({
   id: v.string({ pattern: idPattern }),
   module: moduleId,
@@ -51,7 +71,25 @@ export const scanValidator = v.object({
       jaw: v.number({ min: 0, max: 500, int: true }),
     }),
   ),
+  face: v.optional(faceProfileValidator),
 }) as v.Validator<Scan>;
+
+/**
+ * A correction, on the way back out of the vault.
+ *
+ * This one guards the most sensitive path in the app: its contents are fed to
+ * a training loop and then to a recommendation. A label outside the head's
+ * class range would index past the end of the output layer; a feature outside
+ * 0..1 would dominate every gradient. Both are rejected here rather than
+ * defended against downstream.
+ */
+export const correctionValidator = v.object({
+  id: v.string({ pattern: idPattern }),
+  head: v.literalUnion(FACE_MODEL_HEADS),
+  label: v.number({ min: 0, max: 15, int: true }),
+  features: v.array(v.number({ min: 0, max: 1 }), { max: 128 }),
+  createdAt: v.number({ min: 0 }),
+}) as v.Validator<SkinCorrection>;
 
 export const goalValidator = v.object({
   id: v.string({ pattern: idPattern }),

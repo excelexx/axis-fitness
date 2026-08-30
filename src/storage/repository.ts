@@ -5,6 +5,7 @@
  */
 
 import {
+  correctionValidator,
   goalValidator,
   moduleStateValidator,
   profileValidator,
@@ -21,6 +22,7 @@ import {
   type Profile,
   type Scan,
   type Settings,
+  type SkinCorrection,
 } from '../domain/types';
 import type { Vault } from './vault';
 
@@ -28,6 +30,7 @@ const COLLECTIONS = {
   goals: 'goals',
   scans: 'scans',
   modules: 'modules',
+  corrections: 'corrections',
   app: 'app',
 } as const;
 
@@ -46,6 +49,8 @@ export interface AppData {
   readonly modules: Record<ModuleId, ModuleState>;
   readonly settings: Settings;
   readonly profile: Profile;
+  /** Skin-type corrections, which fine-tune the model on this device only. */
+  readonly corrections: SkinCorrection[];
 }
 
 /**
@@ -54,13 +59,15 @@ export interface AppData {
  * year of history unreadable.
  */
 export async function loadAll(vault: Vault): Promise<AppData> {
-  const [rawGoals, rawScans, rawModules, rawSettings, rawProfile] = await Promise.all([
-    vault.list(COLLECTIONS.goals),
-    vault.list(COLLECTIONS.scans),
-    vault.list(COLLECTIONS.modules),
-    vault.get(COLLECTIONS.app, 'settings'),
-    vault.get(COLLECTIONS.app, 'profile'),
-  ]);
+  const [rawGoals, rawScans, rawModules, rawCorrections, rawSettings, rawProfile] =
+    await Promise.all([
+      vault.list(COLLECTIONS.goals),
+      vault.list(COLLECTIONS.scans),
+      vault.list(COLLECTIONS.modules),
+      vault.list(COLLECTIONS.corrections),
+      vault.get(COLLECTIONS.app, 'settings'),
+      vault.get(COLLECTIONS.app, 'profile'),
+    ]);
 
   const goals = rawGoals.map((row) => safeParse(goalValidator, row)).filter(isPresent);
   const scans = rawScans
@@ -76,13 +83,36 @@ export async function loadAll(vault: Vault): Promise<AppData> {
     if (parsed) modules[parsed.id] = parsed;
   }
 
+  const corrections = rawCorrections
+    .map((row) => safeParse(correctionValidator, row))
+    .filter(isPresent)
+    .sort((a, b) => a.createdAt - b.createdAt);
+
   return {
     goals,
     scans,
     modules,
+    corrections,
     settings: safeParse(settingsValidator, rawSettings) ?? DEFAULT_SETTINGS,
     profile: safeParse(profileValidator, rawProfile) ?? { name: 'You', startedAt: Date.now() },
   };
+}
+
+export async function saveCorrection(vault: Vault, correction: SkinCorrection): Promise<void> {
+  await vault.put(COLLECTIONS.corrections, correction.id, correctionValidator(correction));
+}
+
+export async function deleteCorrection(vault: Vault, id: string): Promise<void> {
+  await vault.delete(COLLECTIONS.corrections, id);
+}
+
+/** Used by "reset personalisation": drops every correction, model and all. */
+export async function clearCorrections(vault: Vault): Promise<void> {
+  const rows = await vault.list(COLLECTIONS.corrections);
+  for (const row of rows) {
+    const parsed = safeParse(correctionValidator, row);
+    if (parsed) await vault.delete(COLLECTIONS.corrections, parsed.id);
+  }
 }
 
 export async function saveGoal(vault: Vault, goal: Goal): Promise<void> {
