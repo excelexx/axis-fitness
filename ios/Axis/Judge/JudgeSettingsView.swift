@@ -57,6 +57,7 @@ struct ComparisonSettingsView: View {
             #endif
             transparencyLink
             evaluationLink
+            agreementLink
             footnote
         }
         .navigationTitle("Model comparisons")
@@ -457,6 +458,34 @@ struct ComparisonSettingsView: View {
                             .font(AxisFont.text(15, .semibold))
                             .foregroundStyle(Tokens.ink)
                         Text("Ask every model you have a key for the same question.")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var agreementLink: some View {
+        NavigationLink {
+            JudgeAgreementView()
+        } label: {
+            Card {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Agreement")
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text("How often the model matched what you saw.")
                             .font(AxisFont.text(13, .regular))
                             .foregroundStyle(Tokens.textMuted2)
                             .fixedSize(horizontal: false, vertical: true)

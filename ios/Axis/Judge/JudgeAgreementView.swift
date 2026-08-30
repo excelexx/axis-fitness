@@ -1,0 +1,295 @@
+import SwiftUI
+
+/// How often the model and the person agreed.
+///
+/// The product's central claim is that a verdict means something, and until
+/// this screen existed nothing in the app tested it. A verdict was produced,
+/// shown, and never compared to anything
+/// (`brownfield/capabilities/judge/JUDGE.md` §7, gap 2).
+///
+/// Presented as a confusion matrix rather than one accuracy number because the
+/// interesting failures are directional, and a single percentage hides the
+/// distinction that matters: a model claiming a change the person cannot see
+/// manufactures progress, while a model missing one they saw is merely
+/// cautious.
+struct JudgeAgreementView: View {
+    @EnvironmentObject private var model: AppModel
+
+    @State private var report: JudgeAgreementReport?
+    @State private var labels: [JudgeLabel] = []
+
+    private var accountID: String { model.currentUser?.id ?? "" }
+
+    /// Row order is fixed rather than derived from the data, so the matrix does
+    /// not reshape itself as counts change.
+    private let order: [Direction] = [.improved, .unchanged, .worse, .unclear]
+
+    var body: some View {
+        Screen {
+            header
+
+            if let report {
+                summaryCard(report)
+                if report.total > 0 {
+                    matrixCard(report)
+                    errorModesCard(report)
+                }
+            }
+
+            if !labels.isEmpty {
+                recentCard
+            }
+
+            footnote
+        }
+        .navigationTitle("Agreement")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await reload() }
+    }
+
+    // MARK: - Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Agreement")
+                .font(AxisFont.display(28))
+                .foregroundStyle(Tokens.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(
+                """
+                When you record what you see, Axis can check the model against it. \
+                This is not a score for you — it is evidence about the model.
+                """
+            )
+            .font(AxisFont.text(14, .regular))
+            .foregroundStyle(Tokens.textMuted2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func summaryCard(_ report: JudgeAgreementReport) -> some View {
+        Card(style: report.isReportable && report.agreementRate ?? 0 > 0.75 ? .tint : .plain) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(report.headline)
+                    .font(AxisFont.text(16, .semibold))
+                    .foregroundStyle(Tokens.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let finding = report.notableFinding {
+                    Text(finding)
+                        .font(AxisFont.text(13, .regular))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if report.unjudged > 0 {
+                    Text(
+                        """
+                        \(report.unjudged) of your readings were on check-ins with no verdict, \
+                        so there was nothing to compare them with.
+                        """
+                    )
+                    .font(AxisFont.text(12, .regular))
+                    .foregroundStyle(Tokens.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func matrixCard(_ report: JudgeAgreementReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Where you differed")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    // Column headers. The diagonal is agreement; everything off
+                    // it is a specific kind of disagreement.
+                    HStack(spacing: 4) {
+                        Text("Model ↓ / You →")
+                            .font(AxisFont.text(11, .semibold))
+                            .foregroundStyle(Tokens.textFaint)
+                            .frame(width: 92, alignment: .leading)
+                        ForEach(order, id: \.self) { direction in
+                            Text(direction.shortLabel)
+                                .font(AxisFont.text(11, .semibold))
+                                .foregroundStyle(Tokens.textFaint)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+
+                    ForEach(order, id: \.self) { judged in
+                        HStack(spacing: 4) {
+                            Text(judged.shortLabel)
+                                .font(AxisFont.text(12, .semibold))
+                                .foregroundStyle(Tokens.ink)
+                                .frame(width: 92, alignment: .leading)
+
+                            ForEach(order, id: \.self) { labelled in
+                                let count = report.matrix[judged]?[labelled] ?? 0
+                                let onDiagonal = judged == labelled
+                                Text(count == 0 ? "·" : "\(count)")
+                                    .font(AxisFont.text(14, count > 0 ? .semibold : .regular))
+                                    .foregroundStyle(
+                                        count == 0
+                                            ? Tokens.textFaint
+                                            : (onDiagonal ? Tokens.ink : Module.face.accent.accent)
+                                    )
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                                    .background(
+                                        count > 0 && onDiagonal ? Tokens.surface : .clear,
+                                        in: RoundedRectangle(
+                                            cornerRadius: Tokens.rThumb, style: .continuous
+                                        )
+                                    )
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(rowDescription(judged, report))
+                    }
+                }
+            }
+            Text("The diagonal is agreement. Anything off it is a disagreement worth looking at.")
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func errorModesCard(_ report: JudgeAgreementReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Kinds of disagreement")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    errorRow(
+                        "Claimed a change you did not see",
+                        count: report.falseChange,
+                        note: "The one that matters most — it is how a model manufactures progress."
+                    )
+                    errorRow(
+                        "Missed a change you saw",
+                        count: report.missedChange,
+                        note: "Less damaging. Often a sign the pair was framed inconsistently."
+                    )
+                    errorRow(
+                        "Disagreed about the direction",
+                        count: report.inverted,
+                        note: "Rare and serious. One of you is reading the pair backwards."
+                    )
+                }
+            }
+        }
+    }
+
+    private func errorRow(_ title: String, count: Int, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(AxisFont.text(14, .semibold))
+                    .foregroundStyle(Tokens.ink)
+                Spacer(minLength: 8)
+                Text("\(count)")
+                    .font(AxisFont.text(15, .semibold))
+                    .foregroundStyle(count > 0 ? Module.face.accent.accent : Tokens.textFaint)
+            }
+            Text(note)
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textMuted2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var recentCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Your recent readings")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(labels.prefix(8)) { label in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(label.direction.shortLabel)
+                                .font(AxisFont.text(13, .semibold))
+                                .foregroundStyle(Tokens.ink)
+                            Text("vs")
+                                .font(AxisFont.text(12, .regular))
+                                .foregroundStyle(Tokens.textFaint)
+                            Text(label.judgedDirection?.shortLabel ?? "no verdict")
+                                .font(AxisFont.text(13, .regular))
+                                .foregroundStyle(Tokens.textMuted2)
+                            Spacer(minLength: 8)
+                            if let agrees = label.agrees {
+                                Image(systemName: agrees ? "checkmark" : "xmark")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(
+                                        agrees ? Tokens.textMuted2 : Module.face.accent.accent
+                                    )
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            TextButton(title: "Clear readings", role: .destructive) {
+                Task { await clear() }
+            }
+        }
+    }
+
+    private var footnote: some View {
+        Text(
+            """
+            Your reading is a second opinion, not the right answer — people are also \
+            wrong about their own faces. Below \(JudgeAgreementReport.minimumUsefulSample) \
+            comparisons Axis will not report a rate at all, because one disagreement \
+            would move it too far to mean anything.
+            """
+        )
+        .font(AxisFont.text(12, .regular))
+        .foregroundStyle(Tokens.textFaint)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Data
+
+    private func rowDescription(_ judged: Direction, _ report: JudgeAgreementReport) -> String {
+        let cells = order.compactMap { labelled -> String? in
+            let count = report.matrix[judged]?[labelled] ?? 0
+            guard count > 0 else { return nil }
+            return "\(count) you called \(labelled.shortLabel)"
+        }
+        guard !cells.isEmpty else {
+            return "Model said \(judged.shortLabel): none"
+        }
+        return "Model said \(judged.shortLabel): " + cells.joined(separator: ", ")
+    }
+
+    @MainActor
+    private func reload() async {
+        let store = await JudgeLabelStore.shared(for: accountID)
+        report = await store.report()
+        labels = await store.all()
+    }
+
+    @MainActor
+    private func clear() async {
+        await JudgeLabelStore.shared(for: accountID).clear()
+        await reload()
+    }
+}
+
+extension Direction: Identifiable {
+    public var id: String { rawValue }
+}
+
+extension Direction {
+    /// Short enough for a matrix column at an accessibility text size.
+    var shortLabel: String {
+        switch self {
+        case .improved: "Better"
+        case .worse: "Worse"
+        case .unchanged: "Same"
+        case .unclear: "Unclear"
+        }
+    }
+}

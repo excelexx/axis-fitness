@@ -30,6 +30,8 @@ struct JudgeEvaluationView: View {
     @State private var running = false
     @State private var result: JudgeEvaluation.Comparison?
     @State private var problem: String?
+    @State private var myReading: Direction?
+    @State private var readingSaved = false
 
     private var accountID: String { model.currentUser?.id ?? "" }
 
@@ -53,6 +55,7 @@ struct JudgeEvaluationView: View {
                 ForEach(result.attempts) { attempt in
                     attemptCard(attempt)
                 }
+                readingCard(result)
             }
 
             if let problem {
@@ -245,6 +248,54 @@ struct JudgeEvaluationView: View {
         }
     }
 
+    /// Recorded after the models have answered, deliberately.
+    ///
+    /// Asking first would be methodologically cleaner — seeing the verdicts
+    /// first anchors the reading. But the alternative is a screen that demands
+    /// an opinion before showing anything, which nobody would use, and an
+    /// anchored second opinion still catches the failure that matters: a model
+    /// confidently claiming a change on a pair where the person, looking
+    /// straight at both photos, cannot find one.
+    private func readingCard(_ result: JudgeEvaluation.Comparison) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("What do you see?")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(
+                        """
+                        Looking at the two photos yourself — which way did it move? \
+                        Recorded so Axis can check the model against you over time.
+                        """
+                    )
+                    .font(AxisFont.text(13, .regular))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    Segmented(
+                        options: [Direction.improved, .unchanged, .worse, .unclear],
+                        label: \.shortLabel,
+                        selection: Binding(
+                            get: { myReading ?? .unchanged },
+                            set: { myReading = $0; readingSaved = false }
+                        ),
+                        accessibilityLabel: "Your reading"
+                    )
+
+                    if readingSaved {
+                        Text("Recorded.")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                    } else {
+                        DarkButton(title: "Record my reading") {
+                            Task { await record(result) }
+                        }
+                        .disabled(myReading == nil)
+                    }
+                }
+            }
+        }
+    }
+
     private func attemptCard(_ attempt: JudgeEvaluation.Attempt) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -337,6 +388,8 @@ struct JudgeEvaluationView: View {
             return
         }
 
+        myReading = nil
+        readingSaved = false
         result = await JudgeEvaluation.compare(
             CompareRequest(
                 baselineJPEG: baselineJPEG,
@@ -347,6 +400,35 @@ struct JudgeEvaluationView: View {
             ),
             judges: judges
         )
+    }
+
+    /// Attributed to the majority verdict, or to the only answer when there is
+    /// one. A tie is recorded with no judged direction rather than picking a
+    /// side — `JudgeAgreement` counts that as unjudged, which is correct: there
+    /// is no single model answer to have agreed or disagreed with.
+    @MainActor
+    private func record(_ result: JudgeEvaluation.Comparison) async {
+        guard let myReading else { return }
+
+        let judged: Direction? = result.majority?.direction
+            ?? (result.answered.count == 1 ? result.answered.first?.verdict?.direction : nil)
+        let attributedTo = result.answered.count == 1
+            ? result.answered.first?.judgeId
+            : result.majority.map { _ in "panel:\(result.answered.count)" }
+
+        await JudgeLabelStore.shared(for: accountID).record(
+            JudgeLabel(
+                // Not a Face check-in: these pairs come from the photo picker,
+                // so the id is per-evaluation and cannot collide with one.
+                checkInID: "eval-\(UUID().uuidString)",
+                direction: myReading,
+                judgedDirection: judged,
+                judgeId: judged == nil ? nil : attributedTo,
+                promptVersion: JudgePrompt.version,
+                at: Date()
+            )
+        )
+        readingSaved = true
     }
 
     private func load(_ item: PhotosPickerItem?) async -> UIImage? {
