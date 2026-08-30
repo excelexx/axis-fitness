@@ -41,6 +41,7 @@ private enum PreservedJSONValue: Codable {
 struct AccountStoreData: Codable {
     var targets: [FaceTarget] = []
     var checkIns: [FaceCheckIn] = []
+    var bodyGoals: [BodyGoal] = []
     var apiKey: String = ""
     /// Optional so account records written before the You profile existed
     /// continue to decode. `AxisProfile` carries its own schema version.
@@ -48,17 +49,19 @@ struct AccountStoreData: Codable {
     private var preservedProfile: PreservedJSONValue?
 
     private enum CodingKeys: String, CodingKey {
-        case targets, checkIns, apiKey, profile
+        case targets, checkIns, bodyGoals, apiKey, profile
     }
 
     init(
         targets: [FaceTarget] = [],
         checkIns: [FaceCheckIn] = [],
+        bodyGoals: [BodyGoal] = [],
         apiKey: String = "",
         profile: AxisProfile? = nil
     ) {
         self.targets = targets
         self.checkIns = checkIns
+        self.bodyGoals = bodyGoals
         self.apiKey = apiKey
         self.profile = profile
         preservedProfile = nil
@@ -68,6 +71,7 @@ struct AccountStoreData: Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         targets = try values.decodeIfPresent([FaceTarget].self, forKey: .targets) ?? []
         checkIns = try values.decodeIfPresent([FaceCheckIn].self, forKey: .checkIns) ?? []
+        bodyGoals = try values.decodeIfPresent([BodyGoal].self, forKey: .bodyGoals) ?? []
         apiKey = try values.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
 
         profile = nil
@@ -87,6 +91,7 @@ struct AccountStoreData: Codable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(targets, forKey: .targets)
         try values.encode(checkIns, forKey: .checkIns)
+        try values.encode(bodyGoals, forKey: .bodyGoals)
         try values.encode(apiKey, forKey: .apiKey)
         if let profile {
             try values.encode(profile, forKey: .profile)

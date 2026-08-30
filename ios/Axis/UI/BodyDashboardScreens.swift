@@ -231,6 +231,208 @@ struct BodyScanChooser: View {
     }
 }
 
+// MARK: - Body goals
+
+struct CreateBodyGoalView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var label = ""
+    @State private var category: BodyGoalCategory = .bodyComposition
+    @State private var cadence: BodyGoalCadence = .everyTwoWeeks
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @FocusState private var labelIsFocused: Bool
+    let onCreated: (BodyGoal) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Tokens.bg.ignoresSafeArea()
+
+                Screen {
+                    HStack {
+                        GlassIconButton(
+                            systemName: "chevron.left",
+                            accessibilityLabel: "Close new Body goal"
+                        ) {
+                            dismiss()
+                        }
+                        .disabled(isSaving)
+
+                        Spacer()
+                    }
+
+                    Overline("Body goal", tint: Module.body.accent.deep)
+                    ScreenTitle("Track something new")
+
+                    categoryPicker
+                    goalField
+
+                    SectionLabel("How often")
+                    GlassSegmented(
+                        options: BodyGoalCadence.allCases,
+                        label: { $0.displayName },
+                        selection: $cadence,
+                        accessibilityLabel: "Body check-in cadence"
+                    )
+                    Text("This is a reminder rhythm, not a promise that every scan will show a measurable change.")
+                        .font(BodyFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(BodyFont.text(12.5, .medium))
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Could not create Body goal. \(errorMessage)")
+                    }
+
+                    BodyPrimaryButton(title: "Save goal", busy: isSaving, action: create)
+                        .disabled(isSaving || trimmedLabel.isEmpty)
+                        .padding(.top, 4)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { finishLabelEditing() }
+                            .font(BodyFont.text(14, .bold))
+                    }
+                }
+            }
+            .navigationBarHidden(true)
+        }
+        .presentationBackground(Tokens.bg)
+        .interactiveDismissDisabled(isSaving)
+        .module(.body)
+    }
+
+    private var categoryPicker: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("What type of change?")
+                .font(BodyFont.text(12, .bold))
+                .tracking(0.35)
+                .foregroundStyle(Tokens.textMuted)
+
+            Menu {
+                ForEach(BodyGoalCategory.allCases) { option in
+                    Button {
+                        category = option
+                    } label: {
+                        if option == category {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(option.displayName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(category.displayName)
+                        .font(BodyFont.text(15, .bold))
+                        .foregroundStyle(Tokens.ink)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Module.body.accent.deep)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Type of Body goal")
+            .accessibilityValue(category.displayName)
+        }
+    }
+
+    private var goalField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("What do you want to watch?")
+                .font(BodyFont.text(12, .bold))
+                .tracking(0.35)
+                .foregroundStyle(Tokens.textMuted)
+
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField(
+                    "",
+                    text: $label,
+                    prompt: Text(category.examplePrompt).foregroundStyle(Tokens.textFaint),
+                    axis: .vertical
+                )
+                .font(BodyFont.text(16, .medium))
+                .foregroundStyle(Tokens.ink)
+                .textInputAutocapitalization(.sentences)
+                .lineLimit(2...4)
+                .submitLabel(.done)
+                .focused($labelIsFocused)
+                .onSubmit { finishLabelEditing() }
+                .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
+
+                if !trimmedLabel.isEmpty {
+                    Button(action: finishLabelEditing) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(
+                                Module.body.accent.accent,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Finish editing Body goal")
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { labelIsFocused = true }
+        .animation(.easeOut(duration: 0.18), value: trimmedLabel.isEmpty)
+    }
+
+    private var trimmedLabel: String {
+        label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func finishLabelEditing() {
+        labelIsFocused = false
+        DispatchQueue.main.async { labelIsFocused = false }
+    }
+
+    private func create() {
+        guard !isSaving else { return }
+        guard !trimmedLabel.isEmpty else { return }
+        guard let store = model.store else {
+            errorMessage = "This account's local record is unavailable."
+            return
+        }
+
+        let goal = BodyGoalStore.create(
+            label: trimmedLabel,
+            category: category,
+            cadence: cadence
+        )
+        isSaving = true
+        errorMessage = nil
+
+        Task { @MainActor in
+            defer { isSaving = false }
+            do {
+                try await BodyGoalStore.save(goal, in: store)
+                onCreated(goal)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
 // MARK: - Dashboard
 
 struct BodyDashboardScreen: View {
@@ -240,8 +442,9 @@ struct BodyDashboardScreen: View {
     let isLoaded: Bool
     let loadFailed: Bool
     let recoveryWarning: String?
-    let showFirstScanTutorial: Bool
-    let onAdd: () -> Void
+    let goals: [BodyGoal]
+    let onNewScan: () -> Void
+    let onSetGoal: () -> Void
     let onRetryLoad: () -> Void
     let onDismissRecoveryWarning: () -> Void
     let onTimeline: () -> Void
@@ -260,68 +463,49 @@ struct BodyDashboardScreen: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Body")
-                        .font(BodyFont.display(31, .heavy))
-                        .tracking(-0.5)
-                        .foregroundStyle(Tokens.ink)
-                        .padding(.trailing, 66)
-                        .accessibilityAddTraits(.isHeader)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Body")
+                    .font(BodyFont.display(31, .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(Tokens.ink)
+                    .accessibilityAddTraits(.isHeader)
 
-                    if let recoveryWarning, isLoaded, !loadFailed {
-                        BodyRecoveryNotice(
-                            message: recoveryWarning,
-                            onDismiss: onDismissRecoveryWarning
-                        )
-                    }
+                BodyDashboardActions(
+                    enabled: isLoaded && !loadFailed,
+                    onNewScan: onNewScan,
+                    onSetGoal: onSetGoal
+                )
 
-                    if !isLoaded {
-                        loadingContent
-                    } else if loadFailed {
-                        loadFailureContent
-                    } else if !hasCaptures {
-                        emptyContent
-                    } else {
-                        populatedContent
-                    }
+                if !goals.isEmpty, isLoaded, !loadFailed {
+                    BodyGoalSummary(goals: goals)
                 }
-                .padding(.horizontal, Tokens.screenPad)
-                .padding(.top, 18)
-                .padding(.bottom, 112)
-                .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .allowsHitTesting(!showFirstScanTutorial)
-            .accessibilityHidden(showFirstScanTutorial)
 
-            if showFirstScanTutorial {
-                BodyFirstScanCoachOverlay()
-                    .zIndex(2)
-            }
+                if let recoveryWarning, isLoaded, !loadFailed {
+                    BodyRecoveryNotice(
+                        message: recoveryWarning,
+                        onDismiss: onDismissRecoveryWarning
+                    )
+                }
 
-            Button(action: onAdd) {
-                Image(systemName: "plus")
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
-                    .background(Module.body.accent.deep, in: Circle())
-                    .contentShape(Circle())
+                if !isLoaded {
+                    loadingContent
+                } else if loadFailed {
+                    loadFailureContent
+                } else if !hasCaptures {
+                    emptyContent
+                } else {
+                    populatedContent
+                }
             }
-            .buttonStyle(.plain)
-            .padding(.top, 10)
-            .padding(.trailing, Tokens.screenPad)
-            .disabled(!isLoaded || loadFailed)
-            .opacity((!isLoaded || loadFailed) ? 0.48 : 1)
-            .accessibilityLabel("New Body check-in")
-            .accessibilityHint(showFirstScanTutorial
-                ? "Start your first guided Body scan or progress photos"
-                : "Choose progress photos or a full scan")
-            .zIndex(3)
+            .padding(.horizontal, Tokens.screenPad)
+            .padding(.top, 18)
+            .padding(.bottom, 112)
+            .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Tokens.bg)
     }
 
@@ -502,6 +686,149 @@ struct BodyDashboardScreen: View {
     }
 }
 
+private struct BodyDashboardActions: View {
+    let enabled: Bool
+    let onNewScan: () -> Void
+    let onSetGoal: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 11) {
+                responsiveActions
+            }
+        } else {
+            responsiveActions
+        }
+    }
+
+    private var responsiveActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 11) { actions }
+            VStack(spacing: 10) { actions }
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.48)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        BodyDashboardActionButton(
+            title: "New scan",
+            systemImage: "plus",
+            emphasis: .prominent,
+            action: onNewScan
+        )
+        .accessibilityLabel("New Body scan")
+        .accessibilityHint("Choose progress photos or a full body scan")
+        .accessibilityIdentifier("body.new-scan")
+
+        BodyDashboardActionButton(
+            title: "Set a goal",
+            systemImage: "scope",
+            emphasis: .standard,
+            action: onSetGoal
+        )
+        .accessibilityHint("Creates a Body goal without opening the camera")
+        .accessibilityIdentifier("body.set-goal")
+    }
+}
+
+private struct BodyDashboardActionButton: View {
+    enum Emphasis: Equatable { case prominent, standard }
+
+    let title: String
+    let systemImage: String
+    let emphasis: Emphasis
+    let action: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            switch emphasis {
+            case .prominent:
+                buttonLabel
+                    .buttonStyle(.glassProminent)
+                    .tint(Module.body.accent.accent)
+            case .standard:
+                buttonLabel
+                    .buttonStyle(.glass)
+                    .tint(Module.body.accent.deep)
+            }
+        } else {
+            buttonLabel
+                .buttonStyle(.plain)
+                .background {
+                    if emphasis == .prominent {
+                        RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                            .fill(Module.body.accent.deep)
+                    } else {
+                        RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                                    .stroke(.white.opacity(0.45), lineWidth: 0.75)
+                            }
+                    }
+                }
+        }
+    }
+
+    private var buttonLabel: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .heavy))
+                Text(title)
+                    .font(BodyFont.text(14, .bold))
+            }
+            .foregroundStyle(emphasis == .prominent ? Color.white : Tokens.ink)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct BodyGoalSummary: View {
+    let goals: [BodyGoal]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            BodySectionLabel(goals.count == 1 ? "Goal" : "Goals")
+
+            ForEach(goals) { goal in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Module.body.accent.deep)
+                        .frame(width: 38, height: 38)
+                        .background(Module.body.accent.tint, in: Circle())
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(goal.label)
+                            .font(BodyFont.text(15, .bold))
+                            .foregroundStyle(Tokens.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("\(goal.category.displayName) · \(goal.cadence.displayName)")
+                            .font(BodyFont.text(12, .semibold))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
 private struct BodyRecoveryNotice: View {
     let message: String
     let onDismiss: () -> Void
@@ -539,30 +866,65 @@ private struct BodyRecoveryNotice: View {
     }
 }
 
-private struct BodyFirstScanCoachOverlay: View {
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            // Deliberately stays within the Body tab's content bounds. The
-            // system TabView remains visible and interactive below this coach.
-            Color.black.opacity(0.62)
+struct BodyFirstScanCoachOverlay: View {
+    let onDismiss: () -> Void
 
-            VStack(alignment: .trailing, spacing: 8) {
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 30, weight: .bold))
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // The dim layer reaches behind the status and native tab bars, but
+            // does not own their hit regions. The transparent button below is
+            // limited to Body's content, so the system taskbar stays usable.
+            Color.black.opacity(0.62)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+            Button(action: onDismiss) {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss first Body scan guide")
+            .accessibilityHint("Shows the empty Body dashboard and its measurement placeholders")
+            .accessibilityIdentifier("body.first-scan-coach.dismiss")
+
+            VStack(alignment: .leading, spacing: 9) {
+                BodyCoachArrow()
                 Text("Do your first scan")
                     .font(BodyFont.display(22, .heavy))
-                Text("Tap + to save guided photos or start the fullest scan this iPhone supports.")
+                Text("Tap anywhere to close this guide. Then choose New scan for guided photos or the fullest scan this iPhone supports.")
                     .font(BodyFont.text(14, .semibold))
                     .lineSpacing(4)
             }
             .foregroundStyle(.white)
-            .multilineTextAlignment(.trailing)
-            .frame(maxWidth: 285, alignment: .trailing)
-            .padding(.top, 72)
-            .padding(.trailing, Tokens.screenPad)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: 300, alignment: .leading)
+            .padding(.top, 106)
+            .padding(.leading, Tokens.screenPad)
+            .allowsHitTesting(false)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Do your first scan. Tap the plus button to save guided photos or start the fullest scan this iPhone supports.")
+    }
+}
+
+private struct BodyCoachArrow: View {
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            arrow
+                .glassEffect(.regular.tint(Module.body.accent.accent), in: Circle())
+        } else {
+            arrow
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay { Circle().stroke(.white.opacity(0.35), lineWidth: 0.75) }
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.up.left")
+            .font(.system(size: 22, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 52, height: 52)
+            .accessibilityHidden(true)
     }
 }
 

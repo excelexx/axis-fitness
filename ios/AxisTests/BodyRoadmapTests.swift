@@ -4,6 +4,42 @@ import XCTest
 @testable import Axis
 
 final class BodyRoadmapTests: XCTestCase {
+    func testLegacyAccountWithoutBodyGoalsDecodesWithEmptyDefault() throws {
+        let legacy = Data(#"""
+        {
+            "targets": [],
+            "checkIns": [],
+            "apiKey": ""
+        }
+        """#.utf8)
+
+        let decoded = try Json.decoder.decode(AccountStoreData.self, from: legacy)
+
+        XCTAssertTrue(decoded.bodyGoals.isEmpty)
+    }
+
+    func testBodyGoalCategoryAndCadenceRoundTripThroughAccountStore() async throws {
+        let store = try AccountStore(accountID: "body-goal-test-\(UUID().uuidString)")
+        addTeardownBlock {
+            try await store.deleteAllData()
+        }
+        let goal = BodyGoalStore.create(
+            label: "  Improve my standing posture  \n",
+            category: .posture,
+            cadence: .everyTwoWeeks
+        )
+
+        try await BodyGoalStore.save(goal, in: store)
+        let loaded = try await BodyGoalStore.list(in: store)
+
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded.first?.id, goal.id)
+        XCTAssertEqual(loaded.first?.label, "Improve my standing posture")
+        XCTAssertEqual(loaded.first?.category, .posture)
+        XCTAssertEqual(loaded.first?.cadence, .everyTwoWeeks)
+        XCTAssertEqual(loaded.first?.cadence.days, 14)
+    }
+
     func testValidationGateRequiresEvidenceEvenWhenReleaseFlagIsForged() {
         let candidate = BodyMetricCandidateEstimate(
             value: 1.2,

@@ -14,13 +14,21 @@ struct BodyRootView: View {
     @State private var captureHeightCentimeters: Double?
     @State private var pendingCapture: BodyCaptureDraft?
     @State private var latestSavedSession: BodyScanSession?
+    @State private var goals: [BodyGoal] = []
+    @State private var showingCreateGoal = false
     @StateObject private var library: BodyLibrary
     @Binding private var usesDarkSurface: Bool
+    @Binding private var firstScanCoachVisible: Bool
     @AppStorage private var hasDismissedFirstScanCoach: Bool
 
-    init(accountID: String, usesDarkSurface: Binding<Bool>) {
+    init(
+        accountID: String,
+        usesDarkSurface: Binding<Bool>,
+        firstScanCoachVisible: Binding<Bool>
+    ) {
         _library = StateObject(wrappedValue: BodyLibrary(accountID: accountID))
         _usesDarkSurface = usesDarkSurface
+        _firstScanCoachVisible = firstScanCoachVisible
         _hasDismissedFirstScanCoach = AppStorage(
             wrappedValue: false,
             "axis.body.firstScanCoach.\(AccountStore.accountKey(for: accountID))"
@@ -61,8 +69,11 @@ struct BodyRootView: View {
                     isLoaded: library.isLoaded,
                     loadFailed: library.loadFailed,
                     recoveryWarning: library.recoveryWarning,
-                    showFirstScanTutorial: shouldShowFirstScanTutorial,
-                    onAdd: showScanChooser,
+                    goals: goals,
+                    onNewScan: showScanChooser,
+                    onSetGoal: {
+                        showingCreateGoal = true
+                    },
                     onRetryLoad: {
                         Task { await library.load(force: true) }
                     },
@@ -152,15 +163,30 @@ struct BodyRootView: View {
         // foreground here prevents adaptive Dark Mode text from becoming white
         // on those white cards; dark/camera surfaces set white explicitly.
         .foregroundStyle(Tokens.ink)
+        .allowsHitTesting(!shouldShowFirstScanTutorial)
+        .accessibilityHidden(shouldShowFirstScanTutorial)
         .animation(.easeInOut(duration: 0.22), value: route)
         .module(.body)
         .environmentObject(library)
         .onChange(of: screenUsesDarkSurface, initial: true) { _, isDark in
             usesDarkSurface = isDark
         }
+        .onChange(of: shouldShowFirstScanTutorial, initial: true) { _, isVisible in
+            firstScanCoachVisible = isVisible
+        }
         .task {
             await library.load()
+            await loadGoals()
         }
+        .overlay {
+            if shouldShowFirstScanTutorial {
+                BodyFirstScanCoachOverlay {
+                    hasDismissedFirstScanCoach = true
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: shouldShowFirstScanTutorial)
         .sheet(isPresented: $showingScanChooser) {
             BodyScanChooser { kind in
                 showingScanChooser = false
@@ -169,6 +195,12 @@ struct BodyRootView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(Tokens.bg)
+        }
+        .fullScreenCover(isPresented: $showingCreateGoal) {
+            CreateBodyGoalView { goal in
+                goals.removeAll { $0.id == goal.id }
+                goals.insert(goal, at: 0)
+            }
         }
         .fullScreenCover(item: $activeCaptureKind) { kind in
             BodyCaptureView(
@@ -234,6 +266,16 @@ struct BodyRootView: View {
 
     private func showScanChooser() {
         showingScanChooser = true
+    }
+
+    @MainActor
+    private func loadGoals() async {
+        guard let store = model.store else { return }
+        do {
+            goals = try await BodyGoalStore.list(in: store)
+        } catch {
+            library.errorMessage = "Your Body goals could not be loaded. \(error.localizedDescription)"
+        }
     }
 
     @MainActor

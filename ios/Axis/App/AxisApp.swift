@@ -81,6 +81,7 @@ struct MainTabView: View {
     let user: AuthenticatedUser
     @State private var tab: Tab = .today
     @State private var bodyUsesDarkSurface = false
+    @State private var bodyFirstScanCoachVisible = false
     @AppStorage private var completedFirstFocusCoach: Bool
 
     init(user: AuthenticatedUser) {
@@ -109,7 +110,8 @@ struct MainTabView: View {
 
             BodyRootView(
                 accountID: user.id,
-                usesDarkSurface: $bodyUsesDarkSurface
+                usesDarkSurface: $bodyUsesDarkSurface,
+                firstScanCoachVisible: $bodyFirstScanCoachVisible
             )
                 .tabItem {
                     Label(Tab.body.label, systemImage: Tab.body.glyph)
@@ -135,12 +137,20 @@ struct MainTabView: View {
         // a light tab. Give it the selected screen's surface explicitly so
         // both the fill and the system icon treatment update with the screen.
         .toolbarBackground(tabBarSurface.color, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
-        .toolbarColorScheme(tabBarSurface.colorScheme, for: .tabBar)
+        .toolbarBackground(
+            tab == .body && bodyFirstScanCoachVisible ? .hidden : .visible,
+            for: .tabBar
+        )
+        .toolbarColorScheme(tabBarColorScheme, for: .tabBar)
         .onChange(of: tab) { oldTab, newTab in
             guard oldTab == .today, newTab == .body || newTab == .face else { return }
             completedFirstFocusCoach = true
         }
+    }
+
+    private var tabBarColorScheme: ColorScheme {
+        if tab == .body && bodyFirstScanCoachVisible { return .dark }
+        return tabBarSurface.colorScheme
     }
 }
 

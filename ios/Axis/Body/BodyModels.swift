@@ -2,6 +2,124 @@ import ARKit
 import Darwin
 import Foundation
 
+/// The kind of Body progress a person wants to follow. Raw values are part of
+/// the protected account record, so presentation copy can change without
+/// changing the persisted schema.
+enum BodyGoalCategory: String, Codable, CaseIterable, Identifiable {
+    case measurements
+    case bodyComposition
+    case symmetry
+    case posture
+    case custom
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .measurements: "Measurements"
+        case .bodyComposition: "Body composition"
+        case .symmetry: "Symmetry"
+        case .posture: "Posture"
+        case .custom: "Custom"
+        }
+    }
+
+    var examplePrompt: String {
+        switch self {
+        case .measurements: "Example: Track changes in my waist measurement"
+        case .bodyComposition: "Example: Watch how my body composition changes"
+        case .symmetry: "Example: Build more balanced shoulders"
+        case .posture: "Example: Improve my standing posture"
+        case .custom: "Example: Track a change that matters to me"
+        }
+    }
+}
+
+/// Body scans are deliberately spaced farther apart than Face check-ins.
+/// These values match the Body routine choices already offered in You.
+enum BodyGoalCadence: String, Codable, CaseIterable, Identifiable {
+    case weekly
+    case everyTwoWeeks
+    case monthly
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .weekly: "Weekly"
+        case .everyTwoWeeks: "Every 2 weeks"
+        case .monthly: "Monthly"
+        }
+    }
+
+    var days: Int {
+        switch self {
+        case .weekly: 7
+        case .everyTwoWeeks: 14
+        case .monthly: 30
+        }
+    }
+}
+
+struct BodyGoal: Codable, Identifiable, Hashable {
+    let id: UUID
+    let label: String
+    let category: BodyGoalCategory
+    let cadence: BodyGoalCadence
+    let createdAt: Date
+}
+
+/// CRUD for Body goals uses the same protected, account-scoped transaction as
+/// Face and You data. Keeping the read-modify-write inside `AccountStore`
+/// prevents concurrent feature saves from overwriting one another.
+enum BodyGoalStore {
+    private static let maximumLabelLength = 160
+
+    static func create(
+        label: String,
+        category: BodyGoalCategory,
+        cadence: BodyGoalCadence
+    ) -> BodyGoal {
+        BodyGoal(
+            id: UUID(),
+            label: normalizedLabel(label),
+            category: category,
+            cadence: cadence,
+            createdAt: Date()
+        )
+    }
+
+    static func list(in store: AccountStore) async throws -> [BodyGoal] {
+        try await store.loadData().bodyGoals.sorted {
+            $0.createdAt != $1.createdAt
+                ? $0.createdAt > $1.createdAt
+                : $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    static func save(_ goal: BodyGoal, in store: AccountStore) async throws {
+        let normalized = BodyGoal(
+            id: goal.id,
+            label: normalizedLabel(goal.label),
+            category: goal.category,
+            cadence: goal.cadence,
+            createdAt: goal.createdAt
+        )
+        try await store.updateData { data in
+            if let index = data.bodyGoals.firstIndex(where: { $0.id == normalized.id }) {
+                data.bodyGoals[index] = normalized
+            } else {
+                data.bodyGoals.append(normalized)
+            }
+        }
+    }
+
+    private static func normalizedLabel(_ label: String) -> String {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.prefix(maximumLabelLength))
+    }
+}
+
 enum BodyCaptureKind: String, CaseIterable, Codable, Identifiable, Hashable {
     case photos
     case fullScan
