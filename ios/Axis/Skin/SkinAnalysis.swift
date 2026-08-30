@@ -177,6 +177,19 @@ enum SkinAnalysis {
     struct Frame {
         let pose: String
         let raster: SkinRaster
+        /// Landmarks, when the caller already has them.
+        ///
+        /// The capture flow runs Vision for live framing guidance anyway, so
+        /// handing the points along avoids detecting the same face twice. The
+        /// tests use the same door, because Vision will not fire on a drawn
+        /// fixture and there are no photographs here to give it.
+        let points: SkinFacePoints?
+
+        init(pose: String, raster: SkinRaster, points: SkinFacePoints? = nil) {
+            self.pose = pose
+            self.raster = raster
+            self.points = points
+        }
     }
 
     /// The seed model, deserialised once.
@@ -211,7 +224,13 @@ enum SkinAnalysis {
 
         for frame in frames {
             let quality = SkinFrameQuality.measure(frame.raster)
-            guard let geometry = try? SkinLandmarks.locate(in: frame.raster) else {
+            let found: SkinGeometry?
+            if let points = frame.points {
+                found = try? SkinLandmarks.geometry(in: frame.raster, points: points)
+            } else {
+                found = try? SkinLandmarks.locate(in: frame.raster)
+            }
+            guard let geometry = found else {
                 outcomes.append(SkinFrameOutcome(
                     pose: frame.pose, found: false,
                     quality: round3(quality.confidence), sharpness: round3(quality.sharpness),
