@@ -59,6 +59,7 @@ struct ComparisonSettingsView: View {
             scriptedCard
             #endif
             ratesLink
+            calibrationLink
             transparencyLink
             panelLink
             evaluationLink
@@ -544,6 +545,16 @@ struct ComparisonSettingsView: View {
                 ? "Turn the token count into money, using your own numbers."
                 : "\(JudgeCost.Rates.configured.count) entered.",
             destination: { JudgeRateView() }
+        )
+    }
+
+    /// Next to the rates, because both are about the same figure — one supplies
+    /// the price, the other says how much to trust the count it multiplies.
+    private var calibrationLink: some View {
+        navigationCard(
+            title: "Estimate accuracy",
+            detail: "How the token estimate compares to what providers reported.",
+            destination: { JudgeCalibrationView() }
         )
     }
 

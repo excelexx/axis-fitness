@@ -9,7 +9,9 @@ several encode failures that have already happened and cost time.
 | If you are about to touch | Read first | Non-negotiable |
 | --- | --- | --- |
 | `ios/Axis/Body/**`, `ios/Axis/UI/Body*.swift` | `docs/BODY-SCAN-PLAN.md` §1–2 | Never display a metric without a validation claim. Never convert missing data to zero. |
-| `ios/Axis/Judge/**`, `FaceJudgeRunner.swift` | `docs/JUDGE.md` | Bump `JudgePrompt.version` if you edit the prompt text. Keep `temperature: 0`. |
+| `ios/Axis/Judge/**`, `FaceJudgeRunner.swift` | `docs/JUDGE.md`, `brownfield/capabilities/judge/` | Bump `JudgePrompt.version` if you edit the prompt text. Keep `temperature: 0`. |
+| Anything about egress, image size, or cost | `brownfield/capabilities/judge/EGRESS_AND_COST.md` | **Do not add a vendor price table.** §5 explains why the app counts tokens and asks the person for their own rate. If you disagree, argue with §5 rather than adding one. |
+| Anything about asking several models | `brownfield/capabilities/judge/ENSEMBLE_ADJUDICATION.md` | Agreement may only ever *lower* confidence, never raise it — §3.2, and a test enforces it. The disagreement rate is `NOT MEASURED`; take the reading before building on top. |
 | `ios/Axis/Auth/**`, `AppModel.swift` | `SECURITY.md`, `docs/THREAT_MODEL.md` | Never log or render a token, key, or account identifier. |
 | `ios/Axis/Vault/AccountStore.swift` | `docs/THREAT_MODEL.md` | Every write keeps `.completeFileProtection`. New persisted fields are optional-with-default. |
 | `ios/Axis/UI/{Theme,Components}.swift` | `plan.md` §4, `docs/DESIGN-NOTES.md` | Shared by three modules. Announce before changing. |
@@ -130,6 +132,24 @@ that collide. Prefix every test helper with its owner: `Judge*`, `Auth*`,
 - **`XCTAssertEqual` and `XCTAssertThrowsError` take non-async autoclosures.**
   `AccountStore` is an actor, so hoist the `await` into a `let` first.
   `AccountStoreTests` has an `assertThrows` helper for the throwing case.
+- **The test host shares `UserDefaults.standard` with the installed app.** A
+  setting changed by hand in the simulator becomes the state the next
+  `xcodebuild test` starts from. Seven tests failed exactly once immediately
+  after a panel was configured by hand, and passed on every run before and
+  after. `JudgeSettings.store` is injectable for this reason — point it at a
+  private suite in `setUp` and restore it in `tearDown`. Do not remove it.
+- **`JudgeProvider.rawValue` is not the judge id prefix.** The case is `openAI`,
+  every OpenAI adapter writes `"openai:"`. Use `JudgeModel.judgeIdentifier` for
+  anything keyed on a `VisualJudge.id`, and `JudgeModel.id` only for the
+  catalogue. Two of three providers spell them identically, so a test over one
+  provider passes while the third silently files records under a name nothing
+  reads back.
+- **`.task` does not re-run when a pushed screen is popped.** Anything a
+  detail screen can change needs `.onAppear` as well, or the parent keeps
+  rendering the previous configuration. Cost a real bug on the usage card.
+- **A currency formatter renders sub-cent amounts as `$0.00`.** On this surface
+  that reads as "free" and is the exact misleading underestimate the cost model
+  exists to prevent. `JudgeCost.Projection` quotes a batch below one cent.
 
 ## Conventions
 

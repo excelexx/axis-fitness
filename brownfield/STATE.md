@@ -212,3 +212,45 @@ The adversarial pass caught a fabricated vendor accuracy statistic, a wrong-pape
 and a stale licence claim; the red team then caught a circular benchmark, an arithmetic
 error, and a contradiction between two normative documents. The corpus is self-correcting
 under scrutiny, which is the argument for applying more of it rather than less.
+
+---
+
+## 2026-08-30 (later) — the judge surface became measurable about itself
+
+**What changed.** Three capabilities landed on top of the judge dossier, all in
+`ios/Axis/Judge/**`, all with `[implementation]`-grade dossiers:
+
+1. **Egress** — photographs are resized, made symmetric, and stripped of
+   identifying metadata before transmission. `capabilities/judge/EGRESS_AND_COST.md`.
+2. **Ensemble adjudication** — several models can be asked the same question and
+   their disagreement read as signal. `capabilities/judge/ENSEMBLE_ADJUDICATION.md`.
+3. **Cost accounting** — tokens counted, prices deliberately not asserted, and
+   the token estimate scored against what providers actually report.
+
+**The thing worth carrying forward** is not any of those three. It is that all
+three shipped with an instrument attached and **no reading taken**, and every
+one of those instruments is built to be able to return the answer "this was not
+worth doing":
+
+| Instrument | Question | Reading |
+| --- | --- | --- |
+| `JudgeDisagreementLog` → `PanelReport` | Do models actually disagree on real photographs? | `NOT MEASURED` |
+| `LiveEnsembleTrials` | Does a panel outvote the measured false positive without dissolving real changes into `unclear`? | `NOT MEASURED` — needs `AXIS_LIVE_JUDGE_KEY` |
+| `JudgeUsageMonitor` → `UsageCalibration` | Is the token estimate right? | `NOT MEASURED` |
+
+`PanelReport.verdict` will say *"the extra requests are not buying anything —
+consider turning the panel off"* verbatim if the split rate is zero over ten or
+more comparisons. `UsageCalibration.summary` will say the estimate is running N%
+over or under. Neither is a hedge; both are outcomes the code is written to
+produce.
+
+**Next agent: take the readings before building anything further on this
+surface.** Two of the three need only a fortnight of ordinary use; the third
+needs a key and about forty API calls. Building a fourth capability on top of
+three unmeasured ones is how a surface accumulates unfalsifiable machinery.
+
+**Unchanged and still upstream of everything here:** `JUDGE.md` gap 2 — no
+agreement-with-human-rater study exists for any provider on this task. An
+ensemble of unvalidated instruments is an unvalidated instrument, and no amount
+of ensembling, calibrating or resizing closes that gap. `JudgeAgreement` is the
+instrument for it and it is also empty.
