@@ -55,6 +55,7 @@ struct ComparisonSettingsView: View {
             #if AXIS_MOCK_AUTH
             scriptedCard
             #endif
+            transparencyLink
             footnote
         }
         .navigationTitle("Model comparisons")
@@ -410,6 +411,37 @@ struct ComparisonSettingsView: View {
         }
     }
     #endif
+
+    /// Placed here rather than buried in a privacy screen: this is the page
+    /// where someone decides whether to hand over a key, so it is the page
+    /// where "what does this actually send" is a live question.
+    private var transparencyLink: some View {
+        NavigationLink {
+            WhatGetsSentView()
+        } label: {
+            Card {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("What gets sent")
+                            .font(AxisFont.text(15, .semibold))
+                            .foregroundStyle(Tokens.ink)
+                        Text("Built from the request Axis would actually make.")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.textFaint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+    }
 
     private var footnote: some View {
         Text(

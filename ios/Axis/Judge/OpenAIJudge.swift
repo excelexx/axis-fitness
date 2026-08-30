@@ -28,7 +28,9 @@ struct OpenAIJudge: VisualJudge {
         self.id = "openai:\(model)"
     }
 
-    func compare(_ request: CompareRequest) async throws -> Verdict {
+    /// Split from `compare` so the transparency screen can describe exactly
+    /// what would be sent, using the same code that sends it.
+    func makeURLRequest(_ request: CompareRequest) throws -> URLRequest {
         func imagePart(_ jpeg: Data) -> [String: Any] {
             [
                 "type": "image_url",
@@ -68,6 +70,15 @@ struct OpenAIJudge: VisualJudge {
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        return urlRequest
+    }
+
+    func outboundRequest(for request: CompareRequest) throws -> URLRequest? {
+        try makeURLRequest(request)
+    }
+
+    func compare(_ request: CompareRequest) async throws -> Verdict {
+        let urlRequest = try makeURLRequest(request)
         let data = try await JudgeRequestRunner.perform(
             urlRequest,
             transport: transport,

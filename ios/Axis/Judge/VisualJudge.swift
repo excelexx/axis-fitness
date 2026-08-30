@@ -33,6 +33,26 @@ struct CompareRequest {
 protocol VisualJudge {
     var id: String { get }
     func compare(_ request: CompareRequest) async throws -> Verdict
+
+    /// The request `compare` would issue, without issuing it.
+    ///
+    /// Exists so the app can show a person exactly what leaves the device,
+    /// derived from the code that actually sends it rather than from a
+    /// description maintained alongside it. A description maintained alongside
+    /// the thing it describes is a description that eventually lies.
+    ///
+    /// Judges with no network — the debug scripted one — return nil.
+    ///
+    /// Named differently from the adapters' own non-optional `makeURLRequest`
+    /// on purpose. If this requirement were spelled the same way, an adapter
+    /// returning a non-optional `URLRequest` would fail to witness it, the
+    /// default below would silently win, and the transparency screen would
+    /// report that nothing is sent. Each adapter bridges explicitly instead.
+    func outboundRequest(for request: CompareRequest) throws -> URLRequest?
+}
+
+extension VisualJudge {
+    func outboundRequest(for request: CompareRequest) throws -> URLRequest? { nil }
 }
 
 enum JudgeError: Error, LocalizedError {

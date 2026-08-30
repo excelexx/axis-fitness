@@ -30,7 +30,10 @@ struct GeminiJudge: VisualJudge {
         self.id = "gemini:\(model)"
     }
 
-    func compare(_ request: CompareRequest) async throws -> Verdict {
+    /// Split from `compare` so the transparency screen can describe exactly
+    /// what would be sent, using the same code that sends it. A hand-written
+    /// description of an outbound request is a claim that drifts.
+    func makeURLRequest(_ request: CompareRequest) throws -> URLRequest {
         let body: [String: Any] = [
             "contents": [[
                 "role": "user",
@@ -67,6 +70,15 @@ struct GeminiJudge: VisualJudge {
         urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        return urlRequest
+    }
+
+    func outboundRequest(for request: CompareRequest) throws -> URLRequest? {
+        try makeURLRequest(request)
+    }
+
+    func compare(_ request: CompareRequest) async throws -> Verdict {
+        let urlRequest = try makeURLRequest(request)
         let data = try await JudgeRequestRunner.perform(
             urlRequest,
             transport: transport,

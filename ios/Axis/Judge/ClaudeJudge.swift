@@ -30,7 +30,9 @@ struct ClaudeJudge: VisualJudge {
         self.id = "anthropic:\(model)"
     }
 
-    func compare(_ request: CompareRequest) async throws -> Verdict {
+    /// Split from `compare` so the transparency screen can describe exactly
+    /// what would be sent, using the same code that sends it.
+    func makeURLRequest(_ request: CompareRequest) throws -> URLRequest {
         func imageBlock(_ jpeg: Data) -> [String: Any] {
             [
                 "type": "image",
@@ -74,6 +76,15 @@ struct ClaudeJudge: VisualJudge {
         urlRequest.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        return urlRequest
+    }
+
+    func outboundRequest(for request: CompareRequest) throws -> URLRequest? {
+        try makeURLRequest(request)
+    }
+
+    func compare(_ request: CompareRequest) async throws -> Verdict {
+        let urlRequest = try makeURLRequest(request)
         let data = try await JudgeRequestRunner.perform(
             urlRequest,
             transport: transport,
