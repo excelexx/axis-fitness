@@ -113,7 +113,6 @@ struct BodyPrimaryButton: View {
             Group {
                 if busy {
                     ProgressView()
-                        .tint(.white)
                         .accessibilityHidden(true)
                 } else {
                     Text(title)
@@ -121,19 +120,14 @@ struct BodyPrimaryButton: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 58)
             .padding(.horizontal, 16)
+            .contentShape(RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.46)
         }
-        // Prominent glass, and width-capped the way the shared PrimaryButton
-        // already was. A 58pt accent bar spanning the full screen is the
-        // heaviest object on the dashboard and it is not the content.
         .buttonStyle(.glassProminent)
-        .tint(Module.body.accent.accent)
         .buttonBorderShape(.roundedRectangle(radius: Tokens.rTile))
-        .opacity(isEnabled ? 1 : 0.46)
-        .frame(maxWidth: Tokens.actionMaxWidth)
-        .frame(maxWidth: .infinity)
+        .tint(Module.body.accent.accent)
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
@@ -153,11 +147,11 @@ struct BodyQuietButton: View {
                 .foregroundStyle(Tokens.ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .padding(.horizontal, 14)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
                 .opacity(isEnabled ? 1 : 0.46)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(title)
@@ -175,7 +169,7 @@ struct BodyNotice: View {
             .padding(.vertical, 16)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+            .axisAccentSurface(Module.body.accent.accent)
     }
 }
 
@@ -550,9 +544,10 @@ struct BodyDashboardScreen: View {
                 onRetryLoad()
             }
             .font(BodyFont.text(14, .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Module.body.accent.deep)
             .frame(minWidth: 132, minHeight: 50)
-            .background(Module.body.accent.deep, in: Capsule())
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
         }
         .padding(22)
         .frame(maxWidth: .infinity, minHeight: 300)
@@ -904,7 +899,7 @@ private struct BodyRecoveryNotice: View {
             .accessibilityLabel("Dismiss recovery notice")
         }
         .padding(14)
-        .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .axisAccentSurface(Module.body.accent.accent)
         .accessibilityElement(children: .contain)
     }
 }
@@ -1128,26 +1123,27 @@ private struct BodyDashboardLinkButton: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Module.body.accent.light)
-                    .frame(width: 32)
+                    .foregroundStyle(Module.body.accent.deep)
+                    .frame(width: 38, height: 38)
+                    .background(Module.body.accent.tint, in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(BodyFont.display(16, .heavy))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.ink)
                     Text(subtitle)
                         .font(BodyFont.text(12, .medium))
-                        .foregroundStyle(Tokens.onInk)
+                        .foregroundStyle(Tokens.textMuted2)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Module.body.accent.light)
+                    .foregroundStyle(Module.body.accent.deep)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 15)
             .frame(maxWidth: .infinity, minHeight: 62)
-            .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -1216,11 +1212,11 @@ private struct BodyDashboardHeroSkeleton: View {
         // as a full-bleed accent panel makes the emptiest state on the screen
         // also the loudest -- and it is the first thing a new person sees.
         VStack(alignment: .leading, spacing: 16) {
-            Capsule().fill(Tokens.hairline).frame(width: 130, height: 11)
-            RoundedRectangle(cornerRadius: 5).fill(Tokens.hairline).frame(width: 92, height: 44)
+            Capsule().fill(Tokens.textMuted2.opacity(0.16)).frame(width: 130, height: 11)
+            RoundedRectangle(cornerRadius: 5).fill(Tokens.textMuted2.opacity(0.22)).frame(width: 92, height: 44)
             HStack(spacing: 7) {
                 ForEach(0..<8, id: \.self) { _ in
-                    Circle().fill(Tokens.hairline).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                    Circle().fill(Module.body.accent.accent.opacity(0.24)).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                 }
             }
         }
@@ -1306,7 +1302,7 @@ struct BodyMeasurementDetailScreen: View {
                         .foregroundStyle(Tokens.ink)
                         .lineSpacing(5)
                         .padding(17)
-                        .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                        .axisAccentSurface(Module.body.accent.accent)
 
                     BodyPrimaryButton(title: "New body scan", action: onAdd)
                 }
@@ -1450,7 +1446,7 @@ struct BodyChangesScreen: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                        .axisAccentSurface(Module.body.accent.accent)
 
                         Text("Axis can show same-angle photos even when routes differ. It will not label numeric change until compatible analysis versions and a route-specific minimum detectable change are established.")
                             .font(BodyFont.text(12.5, .medium))
@@ -1617,9 +1613,9 @@ struct BodyTimelineScreen: View {
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(Tokens.ink)
                         .frame(width: 48, height: 48)
-                        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 7.5))
                 .accessibilityLabel("Body data and privacy")
             }
             .padding(.horizontal, Tokens.screenPad)
@@ -1651,7 +1647,7 @@ struct BodyTimelineScreen: View {
                             .lineSpacing(4)
                             .padding(15)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
+                            .axisAccentSurface(Module.body.accent.accent, radius: Tokens.rRow)
 
                         BodySectionLabel("All check-ins")
                         LazyVGrid(
@@ -1848,9 +1844,9 @@ struct BodyFullPhotoScreen: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
-                        .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 7.5))
                 .accessibilityLabel("Back")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(selection.frame.orientation.label.capitalized)
@@ -1917,9 +1913,9 @@ struct BodyFullPhotoScreen: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 46)
-                    .background(.black.opacity(0.84), in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
         } else {
             HStack(spacing: 8) {
                 ProgressView()
@@ -1949,9 +1945,10 @@ struct BodyFullPhotoScreen: View {
                 Task { await loadImage() }
             }
             .font(BodyFont.text(14, .bold))
-            .foregroundStyle(.white)
             .frame(minWidth: 128, minHeight: 48)
-            .background(Module.body.accent.deep, in: Capsule())
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .tint(Module.body.accent.accent)
         }
         .foregroundStyle(.white)
         .padding(24)
@@ -2008,7 +2005,6 @@ private struct BodyOrientationPicker: View {
                 .frame(minHeight: 44)
             }
         }
-        .environment(\.colorScheme, .light)
     }
 }
 
@@ -2021,10 +2017,10 @@ private struct BodyBackButton: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Tokens.ink)
                 .frame(width: 48, height: 48)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: 7.5))
         .accessibilityLabel("Back")
     }
 }

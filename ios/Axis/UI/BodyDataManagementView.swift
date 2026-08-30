@@ -129,13 +129,10 @@ struct BodyDataManagementView: View {
                     .font(.headline.weight(.bold))
                     .foregroundStyle(Tokens.ink)
                     .frame(width: 48, height: 48)
-                    .background(
-                        Tokens.surface,
-                        in: RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    )
                     .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 7.5))
             .disabled(library.isDeleting)
             .opacity(library.isDeleting ? 0.46 : 1)
             .accessibilityLabel("Back")
@@ -235,9 +232,10 @@ struct BodyDataManagementView: View {
                     Task { await library.load(force: true) }
                 }
                 .font(.body.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Module.body.accent.deep)
                 .frame(minWidth: 132, minHeight: 50)
-                .background(Module.body.accent.deep, in: Capsule())
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
             }
             .padding(24)
             .frame(maxWidth: .infinity, minHeight: 320)
@@ -315,10 +313,7 @@ struct BodyDataManagementView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(17)
-        .background(
-            Module.body.accent.tint,
-            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
-        )
+        .axisAccentSurface(Module.body.accent.accent)
     }
 
     private var exportControls: some View {
@@ -445,6 +440,8 @@ struct BodyDataManagementView: View {
         .foregroundStyle(Module.body.accent.deep)
         .frame(minWidth: 80, minHeight: 44)
         .contentShape(Rectangle())
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
         .disabled(isBusy)
     }
 
@@ -468,10 +465,7 @@ struct BodyDataManagementView: View {
             .disabled(library.sessions.isEmpty || isBusy)
         }
         .padding(17)
-        .background(
-            Color.red.opacity(0.08),
-            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
-        )
+        .axisAccentSurface(.red)
     }
 
     private func toggleSelection(for id: UUID) {
@@ -610,19 +604,27 @@ private struct BodyDataSessionRow: View {
                     }
                 }
                 .frame(width: 48, height: 48)
-                .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 7.5))
             .disabled(controlsDisabled)
             .accessibilityLabel("Delete check-in from \(session.createdAt.formatted(date: .abbreviated, time: .omitted))")
             .accessibilityValue(isDeleting ? "In progress" : "")
         }
         .padding(12)
-        .background(
-            isSelected ? Module.body.accent.tint : Tokens.surface,
-            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
-        )
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Capsule()
+                    .fill(Module.body.accent.accent)
+                    .frame(width: 4)
+                    .padding(.vertical, 12)
+                    .padding(.leading, 7)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var selectionIndicator: some View {
@@ -695,7 +697,7 @@ private struct BodyDataInlineError: View {
             }
         }
         .padding(14)
-        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .axisAccentSurface(.red)
     }
 
     private var errorMessage: some View {
@@ -736,6 +738,27 @@ private struct BodyDataActionButton: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        styledButton
+            .frame(maxWidth: Tokens.actionMaxWidth)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(title)
+            .accessibilityValue(busy ? "In progress" : "")
+    }
+
+    @ViewBuilder
+    private var styledButton: some View {
+        switch style {
+        case .accent:
+            actionButton
+                .buttonStyle(.glassProminent)
+                .tint(Module.body.accent.accent)
+        case .neutral, .destructive:
+            actionButton
+                .buttonStyle(.glass)
+        }
+    }
+
+    private var actionButton: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if busy {
@@ -754,30 +777,17 @@ private struct BodyDataActionButton: View {
             .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, 12)
             .foregroundStyle(foreground)
-            .background(background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .opacity(isEnabled ? 1 : 0.46)
         }
-        .buttonStyle(.plain)
-        .frame(maxWidth: Tokens.actionMaxWidth)
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel(title)
-        .accessibilityValue(busy ? "In progress" : "")
+        .buttonBorderShape(.roundedRectangle(radius: 9))
     }
 
     private var foreground: Color {
         switch style {
-        case .accent: .white
+        case .accent: .black
         case .neutral: Tokens.ink
         case .destructive: .red
-        }
-    }
-
-    private var background: Color {
-        switch style {
-        case .accent: Module.body.accent.deep
-        case .neutral: Tokens.bg
-        case .destructive: Color.red.opacity(0.1)
         }
     }
 }

@@ -28,6 +28,8 @@ private struct LocalHistoryFailure: View {
                     .foregroundStyle(accent.deep)
                     .frame(minWidth: 96, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
             }
         }
     }
@@ -67,11 +69,12 @@ struct TrackerListView: View {
             Screen {
                 Overline("Axis", tint: scope.module.accent.deep)
                 ScreenTitle(scope.title)
-                faceActions
 
                 // Skin analysis answers a different question from a tracker:
                 // what the skin is like, rather than whether one goal changed.
                 if scope == .all {
+                    faceActions
+
                     NavigationLink {
                         SkinView()
                     } label: {
@@ -191,18 +194,16 @@ struct TrackerListView: View {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .heavy))
                     .frame(width: 34, height: 34)
-                    .foregroundStyle(.white)
-                    .background(Module.face.accent.accent, in: Circle())
                 Text("New scan")
                     .font(AxisFont.text(14, .bold))
-                    .foregroundStyle(Tokens.ink)
             }
             .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.horizontal, 11)
-            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
+        .tint(Module.face.accent.accent)
         .disabled(!loaded || loadError != nil)
         .accessibilityLabel("New Face scan")
         .accessibilityHint("Choose the goal this scan should update")
@@ -221,10 +222,10 @@ struct TrackerListView: View {
             .foregroundStyle(Module.face.accent.deep)
             .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.horizontal, 11)
-            .background(Module.face.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
         .disabled(!loaded || loadError != nil)
         .accessibilityHint("Creates something new to track without opening the camera")
     }
@@ -422,9 +423,10 @@ struct CreateFaceGoalView: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-                .contentShape(Rectangle())
+                .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
             }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
             .accessibilityLabel("Type of Face goal")
             .accessibilityValue(category.displayName)
         }
@@ -459,14 +461,11 @@ struct CreateFaceGoalView: View {
                     } label: {
                         Image(systemName: "checkmark")
                             .font(.system(size: 15, weight: .heavy))
-                            .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
-                            .background(
-                                Module.face.accent.accent,
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                    .tint(Module.face.accent.accent)
                     .accessibilityLabel("Finish editing goal")
                     .transition(.scale.combined(with: .opacity))
                 }

@@ -1,46 +1,51 @@
 import SwiftUI
+import UIKit
 
 /// The design tokens, ported from `src/styles/tokens.css`.
 ///
 /// Two rules from the handoff carry the whole look and are easy to lose:
 /// **no borders and no shadows anywhere** — separation is by fill colour only —
-/// and **module screens do not mix their two accents**. Orange is Body and
-/// blue is Face. Today is the deliberate cross-module exception: it uses each
-/// accent only to identify the record its summary came from.
+/// and **the two module accents are never mixed inside one screen**. Orange is
+/// Body, blue is Face, and a screen outside either module inherits Body.
 ///
 /// The accent set is an environment value rather than a global, so one
 /// component tree serves both modules: a component reads `theme.accent` and the
 /// screen decides which module it belongs to.
 enum Tokens {
     // Surface
-    static let bg = Color(hex: 0xFFFFFF)
-    static let ink = Color(hex: 0x1C1C1E)
-    static let surface = Color(hex: 0xF2F2F7)
-    static let hairline = Color(hex: 0xECECF1)
+    static let bg = Color(uiColor: .systemBackground)
+    static let ink = Color(uiColor: .label)
+    static let surface = Color(uiColor: .secondarySystemBackground)
+    static let surfaceRaised = Color(uiColor: .tertiarySystemBackground)
+    static let hairline = Color(uiColor: .separator)
 
     // Text
-    // Each functional text neutral reaches at least 4.5:1 on white. `textFaint`
-    // is deliberately near the crossover point so it also remains legible on
-    // the app's near-black camera surfaces.
-    static let textMuted = Color(hex: 0x686870)
-    static let textMuted2 = Color(hex: 0x54545C)
-    static let textFaint = Color(hex: 0x75757D)
-    static let tabInactive = Color(hex: 0xC4C4CC)
-    static let onInk = Color(hex: 0xE8E8EA)
+    // These functional text colours all clear WCAG AA for normal text on the
+    // surfaces where they are used. Keep lighter greys for decoration only.
+    static let textMuted = Color(uiColor: .secondaryLabel)
+    static let textMuted2 = Color(uiColor: .secondaryLabel)
+    static let textFaint = Color(uiColor: .tertiaryLabel)
+    static let tabInactive = Color(uiColor: .tertiaryLabel)
+
+    // A deliberate high-contrast surface for camera-adjacent and editorial
+    // moments. Unlike `ink`, this remains dark in both appearances.
+    static let contrastSurface = Color(light: 0x1C1C1E, dark: 0x2C2C2E)
+    static let onInk = Color(hex: 0xF2F2F7)
 
     // Status
     static let warn = Color(hex: 0xFFD84C)
     static let cameraBg = Color(hex: 0x1C1C1E)
     static let cameraChip = Color(hex: 0x2A2A2E)
 
-    // Shape
-    static let rHero: CGFloat = 28
-    static let rCard: CGFloat = 26
-    static let rCardSm: CGFloat = 22
-    static let rTile: CGFloat = 24
-    static let rRow: CGFloat = 18
+    // Shape. Halved from the original scale in 2026-08; the handoff's radii
+    // read as softer than the type, and the display face is tight and heavy.
+    static let rHero: CGFloat = 14
+    static let rCard: CGFloat = 13
+    static let rCardSm: CGFloat = 11
+    static let rTile: CGFloat = 12
+    static let rRow: CGFloat = 9
     static let rPill: CGFloat = 99
-    static let rThumb: CGFloat = 8
+    static let rThumb: CGFloat = 4
 
     // Layout
     static let screenPad: CGFloat = 18
@@ -56,21 +61,21 @@ enum Module {
         switch self {
         case .body:
             return AccentSet(
-                accent: Color(hex: 0xFF5A3D),
-                tint: Color(hex: 0xFFE7E1),
-                deep: Color(hex: 0xC4402A),
-                light: Color(hex: 0xFF8C74),
-                track: Color(hex: 0xFF5A3D).opacity(0.22),
-                onTint: Color(hex: 0xC4402A)
+                accent: Color(light: 0xFF5A3D, dark: 0xFF7A66),
+                tint: Color(light: 0xFFE7E1, dark: 0x3B211D),
+                deep: Color(light: 0xC4402A, dark: 0xFF9A87),
+                light: Color(light: 0xFF8C74, dark: 0xFFB2A2),
+                track: Color(light: 0xFF5A3D, dark: 0xFF7A66).opacity(0.22),
+                onTint: Color(light: 0xC4402A, dark: 0xFF9A87)
             )
         case .face:
             return AccentSet(
-                accent: Color(hex: 0x2D5BFF),
-                tint: Color(hex: 0xE4EAFF),
-                deep: Color(hex: 0x2D5BFF),
-                light: Color(hex: 0xC8D5FF),
-                track: Color(hex: 0x2D5BFF).opacity(0.20),
-                onTint: Color(hex: 0x2D5BFF)
+                accent: Color(light: 0x2D5BFF, dark: 0x7894FF),
+                tint: Color(light: 0xE4EAFF, dark: 0x1C274A),
+                deep: Color(light: 0x2D5BFF, dark: 0x9AADFF),
+                light: Color(light: 0xC8D5FF, dark: 0xB6C4FF),
+                track: Color(light: 0x2D5BFF, dark: 0x7894FF).opacity(0.20),
+                onTint: Color(light: 0x2D5BFF, dark: 0x9AADFF)
             )
         }
     }
@@ -110,10 +115,13 @@ extension View {
 
 /// The two families the design uses, with an honest fallback.
 ///
-/// The bundled faces keep their intended point size at the default content-size
-/// category and scale against a matching semantic text style. If a face is ever
-/// missing from the bundle, the fallback stays semantic too, so accessibility
-/// text sizes are never silently disabled.
+/// `public/fonts/` in the web app ships woff2, which iOS cannot load, so the
+/// TTFs are not bundled yet. Rather than hard-code the custom name and get a
+/// silent system substitution at the wrong weight, this checks whether the face
+/// is actually registered and falls back to the system font at the matching
+/// weight and a display-appropriate design. Dropping the TTFs into the bundle
+/// and adding `UIAppFonts` makes every call site pick them up with no code
+/// change.
 enum AxisFont {
     static let displayFamily = "BricolageGrotesque-ExtraBold"
     static let textFamily = "InstrumentSans-Regular"
@@ -184,6 +192,25 @@ extension Color {
             green: Double((hex >> 8) & 0xFF) / 255,
             blue: Double(hex & 0xFF) / 255,
             opacity: 1
+        )
+    }
+
+    /// A trait-aware colour for brand accents that need tuned light and dark
+    /// variants instead of a system semantic equivalent.
+    init(light: UInt32, dark: UInt32) {
+        self.init(uiColor: UIColor { traits in
+            UIColor(axisHex: traits.userInterfaceStyle == .dark ? dark : light)
+        })
+    }
+}
+
+private extension UIColor {
+    convenience init(axisHex: UInt32) {
+        self.init(
+            red: CGFloat((axisHex >> 16) & 0xFF) / 255,
+            green: CGFloat((axisHex >> 8) & 0xFF) / 255,
+            blue: CGFloat(axisHex & 0xFF) / 255,
+            alpha: 1
         )
     }
 }

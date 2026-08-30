@@ -5,6 +5,7 @@ import SwiftUI
 struct WelcomeView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var legalDocument: WelcomeLegalDocument?
 
     var body: some View {
@@ -39,7 +40,7 @@ struct WelcomeView: View {
                     } onCompletion: { result in
                         Task { await model.completeAppleSignIn(result) }
                     }
-                    .signInWithAppleButtonStyle(.black)
+                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
                     .frame(height: 54)
                     .frame(maxWidth: Tokens.actionMaxWidth)
                     .frame(maxWidth: .infinity)
@@ -273,7 +274,9 @@ private struct GoogleBrandedSignInButton: UIViewRepresentable {
     func makeUIView(context: Context) -> GIDSignInButton {
         let button = GIDSignInButton()
         button.style = .wide
-        button.colorScheme = .dark
+        // Google's light treatment is the neutral branded option; the dark
+        // treatment is a fully saturated blue rectangle.
+        button.colorScheme = .light
         button.addTarget(context.coordinator, action: #selector(Coordinator.signIn), for: .touchUpInside)
         return button
     }
