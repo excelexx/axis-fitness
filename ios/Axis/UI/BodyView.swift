@@ -442,14 +442,14 @@ private struct BodyCircularStartButton: View {
         Button(action: action) {
             Text("Start")
                 .font(BodyFont.display(15, .heavy))
-                .foregroundStyle(.white)
                 .lineLimit(1)
                 .dynamicTypeSize(.xSmall ... .accessibility1)
                 .frame(width: diameter, height: diameter)
-                .background(Module.body.accent.deep, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.circle)
+        .tint(Module.body.accent.accent)
         .accessibilityLabel("Start capture")
     }
 }
@@ -555,9 +555,9 @@ private struct BodyCaptureView: View {
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
-                                .background(.black.opacity(0.55), in: Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.circle)
                         .accessibilityLabel("Close capture")
 
                         ViewThatFits(in: .horizontal) {
@@ -636,10 +636,11 @@ private struct BodyCaptureView: View {
                             scanCamera.switchToCameraOnly()
                         }
                         .font(BodyFont.text(13, .bold))
-                        .foregroundStyle(Tokens.ink)
+                        .foregroundStyle(.white)
                         .frame(minHeight: 46)
                         .padding(.horizontal, 16)
-                        .background(Module.body.accent.tint, in: Capsule())
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
                         .accessibilityHint("Saves calibrated views without claiming LiDAR depth")
                     }
 
@@ -692,9 +693,9 @@ private struct BodyCaptureView: View {
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.white)
                             .frame(width: 52, height: 52)
-                            .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 9))
                     .accessibilityLabel("Alignment guide")
                     .accessibilityValue(ghostOn ? "On" : "Off")
                     .accessibilityHint("Double-tap to toggle the on-screen body guide")
@@ -727,21 +728,19 @@ private struct BodyCaptureView: View {
                     .font(BodyFont.text(15, .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 9))
 
                     Button(qualityBlocksAcceptance ? "Retake required" : (viewIndex == orientations.count - 1 ? "Save set" : "Use photo")) {
                         acceptReview()
                     }
                     .font(BodyFont.text(15, .bold))
-                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(
-                        qualityBlocksAcceptance ? Tokens.textMuted : Module.body.accent.deep,
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    )
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 9))
+                    .tint(Module.body.accent.accent)
                     .disabled(qualityBlocksAcceptance)
                 }
-                .buttonStyle(.plain)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
                 .accessibilityHidden(cameraIsUnavailable)
@@ -855,16 +854,18 @@ private struct BodyCaptureView: View {
                 .multilineTextAlignment(.center)
             Button(buttonTitle, action: action)
                 .font(BodyFont.text(14, .bold))
-                .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 46)
-                .background(Module.body.accent.deep, in: Capsule())
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(Module.body.accent.accent)
             Button("Go back", action: requestClose)
                 .font(BodyFont.text(14, .bold))
                 .foregroundStyle(.white)
                 .frame(minHeight: 46)
                 .padding(.horizontal, 18)
-                .background(Tokens.cameraChip, in: Capsule())
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
         }
         .foregroundStyle(.white)
         .padding(22)
@@ -1154,7 +1155,7 @@ private struct BodyReadoutView: View {
                                 .font(.system(size: 23, weight: .semibold))
                                 .foregroundStyle(Module.body.accent.deep)
                                 .frame(width: 52, height: 52)
-                                .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
                                 .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 3) {
@@ -1261,9 +1262,9 @@ private struct BodyTopBar: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Tokens.ink)
                     .frame(width: 44, height: 44)
-                    .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 7))
             .accessibilityLabel("Back")
             Text(title)
                 .font(BodyFont.display(26, .heavy))

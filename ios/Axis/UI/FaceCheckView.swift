@@ -220,8 +220,9 @@ struct FaceCheckView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
                 .foregroundStyle(Tokens.textMuted2)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity, alignment: .center)
         .disabled(busy)
@@ -247,6 +248,8 @@ struct FaceCheckView: View {
                 .font(.footnote)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
         }
         .padding(12)
         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))

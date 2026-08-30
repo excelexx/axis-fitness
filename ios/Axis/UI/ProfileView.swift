@@ -285,9 +285,9 @@ struct ProfileView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Tokens.ink)
                     .frame(width: 44, height: 44)
-                    .background(Tokens.surface, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
             .accessibilityLabel("Settings")
         }
     }
@@ -358,7 +358,7 @@ struct ProfileView: View {
             .font(YouFont.display(20, relativeTo: .title2))
             .foregroundStyle(.white)
             .frame(width: 58, height: 58)
-            .background(Tokens.ink, in: Circle())
+            .background(Tokens.contrastSurface, in: Circle())
             .accessibilityHidden(true)
     }
 
@@ -1094,13 +1094,13 @@ struct StoredDataView: View {
                 .font(YouFont.display(28, relativeTo: .title))
                 .foregroundStyle(Tokens.ink)
 
-            Card(style: .ink) {
+            Card(style: .accent) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(formatBytes(diskUsage))
                         .font(YouFont.display(30, relativeTo: .largeTitle))
                     Text("stored on this device")
                         .font(YouFont.caption())
-                        .foregroundStyle(Tokens.onInk.opacity(0.75))
+                        .foregroundStyle(Tokens.textMuted2)
                 }
             }
 

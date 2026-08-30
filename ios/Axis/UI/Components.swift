@@ -8,14 +8,43 @@ import SwiftUI
 
 // MARK: - Cards
 
+private struct AxisAccentSurfaceModifier: ViewModifier {
+    let color: Color
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                Tokens.surface,
+                in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+            )
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(color)
+                    .frame(width: 4)
+                    .padding(.vertical, 12)
+                    .padding(.leading, 7)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+extension View {
+    /// A neutral adaptive panel with one compact, meaning-bearing colour cue.
+    func axisAccentSurface(_ color: Color, radius: CGFloat = Tokens.rCardSm) -> some View {
+        modifier(AxisAccentSurfaceModifier(color: color, radius: radius))
+    }
+}
+
 enum CardStyle {
     /// Grey fill, the default.
     case plain
-    /// Solid accent, white text — one per screen at most.
+    /// Neutral fill with a compact accent rail.
     case accent
-    /// Pale accent fill with deep accent text.
+    /// Neutral raised fill with a compact accent rail.
     case tint
-    /// Near-black fill, white text.
+    /// Deliberate high-contrast fill, white text.
     case ink
 }
 
@@ -32,22 +61,37 @@ struct Card<Content: View>: View {
             .padding(.horizontal, 18)
             .foregroundStyle(foreground)
             .background(background, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(alignment: .leading) {
+                switch style {
+                case .accent, .tint:
+                    Capsule()
+                        .fill(accent.accent)
+                        .frame(width: 4)
+                        .padding(.vertical, 12)
+                        .padding(.leading, 7)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                case .plain, .ink:
+                    EmptyView()
+                }
+            }
     }
 
     private var background: Color {
         switch style {
         case .plain: return Tokens.surface
-        case .accent: return accent.accent
-        case .tint: return accent.tint
-        case .ink: return Tokens.ink
+        case .accent: return Tokens.surface
+        case .tint: return Tokens.surface
+        case .ink: return Tokens.contrastSurface
         }
     }
 
     private var foreground: Color {
         switch style {
         case .plain: return Tokens.ink
-        case .accent, .ink: return .white
-        case .tint: return accent.onTint
+        case .accent: return Tokens.ink
+        case .ink: return Tokens.onInk
+        case .tint: return Tokens.ink
         }
     }
 }
@@ -148,14 +192,12 @@ struct PrimaryButton: View {
             HStack(spacing: 9) {
                 if busy {
                     ProgressView()
-                        .tint(.white)
                         .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(AxisFont.display(18, .heavy))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
             .padding(.horizontal, 18)
@@ -175,12 +217,6 @@ struct PrimaryButton: View {
     }
 }
 
-/// Deliberately **not** glass.
-///
-/// Its whole role is a near-black emphasis plate, and Liquid Glass is
-/// translucent by definition — glassing it would remove the one thing it is
-/// for. Apple's guidance is that glass belongs on controls floating above
-/// content, not on every control.
 struct DarkButton: View {
     let title: String
     let action: () -> Void
@@ -194,11 +230,11 @@ struct DarkButton: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .padding(.horizontal, 18)
-                .foregroundStyle(.white)
-                .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+                .foregroundStyle(Tokens.ink)
                 .opacity(isEnabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
         .frame(maxWidth: Tokens.actionMaxWidth)
         .frame(maxWidth: .infinity)
     }
@@ -275,28 +311,13 @@ struct Segmented<T: Hashable & Identifiable>: View {
             .padding(.horizontal, 14)
             .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
         } else {
-            HStack(spacing: 0) {
+            Picker(accessibilityLabel, selection: $selection) {
                 ForEach(options) { option in
-                    Button {
-                        selection = option
-                    } label: {
-                        Text(label(option))
-                            .font(AxisFont.text(12, .bold))
-                            .padding(.horizontal, 13)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(selection == option ? .white : Tokens.textMuted)
-                            .background(
-                                selection == option ? Tokens.ink : .clear,
-                                in: Capsule()
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                    Text(label(option)).tag(option)
                 }
             }
-            .padding(4)
-            .background(Tokens.surface, in: Capsule())
-            .accessibilityElement(children: .contain)
+            .pickerStyle(.segmented)
+            .font(AxisFont.text(12, .bold))
             .accessibilityLabel(accessibilityLabel)
         }
     }

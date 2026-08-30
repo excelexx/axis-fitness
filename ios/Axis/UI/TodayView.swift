@@ -28,6 +28,8 @@ private struct LocalHistoryFailure: View {
                     .foregroundStyle(accent.deep)
                     .frame(minWidth: 96, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
             }
         }
     }
@@ -286,27 +288,30 @@ struct TodayDashboardView: View {
     private func primaryAction(_ row: TrackerRow) -> some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Overline(row.cadenceInfo.state == .noBaseline ? "Set your baseline" : "Check-in due", tint: .white)
+                Overline(
+                    row.cadenceInfo.state == .noBaseline ? "Set your baseline" : "Check-in due",
+                    tint: Module.face.accent.deep
+                )
                 Text(row.target.label)
                     .font(AxisFont.display(24, .heavy))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Tokens.ink)
                     .lineLimit(2)
                 Text(row.cadenceInfo.state == .noBaseline
-                     ? "One photo · about 30 sec"
+                    ? "One photo · about 30 sec"
                      : "Repeat the same view · about 30 sec")
                     .font(AxisFont.text(13, .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Tokens.textMuted2)
             }
             Spacer(minLength: 4)
             Image(systemName: "arrow.right")
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Module.face.accent.accent)
+                .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(.white, in: Circle())
+                .background(Module.face.accent.accent, in: Circle())
         }
         .padding(.vertical, 17)
         .padding(.horizontal, 18)
-        .background(Module.face.accent.accent, in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous))
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.target.label), \(row.cadenceInfo.label)")
         .accessibilityHint("Opens the check-in camera")
@@ -372,22 +377,22 @@ struct TodayDashboardView: View {
                 FaceCheckView(targetId: row.target.id, onChanged: reload)
             } label: {
                 VStack(alignment: .leading, spacing: 9) {
-                    Overline(row.target.label, tint: Module.face.accent.light)
+                    Overline(row.target.label, tint: Module.face.accent.deep)
                     Text(storyTitle(for: row))
                         .font(AxisFont.display(25, .heavy))
                         .tracking(-0.45)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Tokens.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(storyDetail(for: row))
                         .font(AxisFont.text(13.5, .medium))
                         .lineSpacing(5)
-                        .foregroundStyle(Tokens.onInk)
+                        .foregroundStyle(Tokens.textMuted2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 17)
                 .padding(.horizontal, 18)
-                .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -436,10 +441,7 @@ struct TodayDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 15)
         .padding(.horizontal, 16)
-        .background(
-            tinted ? Module.face.accent.tint : Tokens.surface,
-            in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous)
-        )
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -452,7 +454,7 @@ struct TodayDashboardView: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Module.body.accent.deep)
                         .frame(width: 32, height: 32)
-                        .background(.white.opacity(0.72), in: Circle())
+                        .background(Module.body.accent.tint, in: Circle())
                     Text(noticeText(for: row))
                         .font(AxisFont.text(13.5, .medium))
                         .lineSpacing(4)
