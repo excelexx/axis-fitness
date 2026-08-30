@@ -119,6 +119,14 @@ that collide. Prefix every test helper with its owner: `Judge*`, `Auth*`,
   Swift will quietly use the default implementation instead. This bit
   `VisualJudge.outboundRequest(for:)`; there is a test asserting each adapter
   answers through the protocol rather than falling through.
+- **Compilation conditions must match on both targets.** `AXIS_MOCK_AUTH` is
+  set on `Axis` *and* `AxisTests`. When it was on the app only, every
+  `#if AXIS_MOCK_AUTH` test silently did not compile — 9 of them — and a test
+  could not reset a setting the app it imports still honoured, so state left by
+  a manual simulator run leaked into the suite.
+- **A target may have only one `settings:` key in `project.yml`.** YAML keeps
+  the last one and discards the earlier silently. If a build setting appears to
+  have no effect, check for a second `settings:` block further down the target.
 - **`XCTAssertEqual` and `XCTAssertThrowsError` take non-async autoclosures.**
   `AccountStore` is an actor, so hoist the `await` into a `let` first.
   `AccountStoreTests` has an `assertThrows` helper for the throwing case.

@@ -20,6 +20,10 @@ final class AppModel: ObservableObject {
     private let authentication: AuthenticationService
     private var hasBooted = false
     private var sessionMonitor: SessionMonitor?
+    /// Created when an account opens, because the setting is per account.
+    @Published private(set) var appLock: AppLock?
+    /// When the app last went to the background, for the lock's grace window.
+    private var backgroundedAt: Date?
 
     init(authentication: AuthenticationService? = nil) {
         // Default arguments are evaluated outside the caller's actor context.
@@ -126,6 +130,21 @@ final class AppModel: ObservableObject {
     private func stopMonitoring() {
         sessionMonitor?.stop()
         sessionMonitor = nil
+        appLock = nil
+        backgroundedAt = nil
+    }
+
+    /// Scene-phase changes, forwarded from the app entry point.
+    func scenePhaseChanged(to active: Bool, now: Date = Date()) {
+        if active {
+            appLock?.applicationWillEnterForeground(backgroundedAt: backgroundedAt, now: now)
+            backgroundedAt = nil
+        } else if backgroundedAt == nil {
+            // Only the first transition away from active counts. `.inactive`
+            // then `.background` is two notifications for one departure, and
+            // taking the second would shorten every grace window.
+            backgroundedAt = now
+        }
     }
 
     /// Attaches a second provider to the account already open.
@@ -224,6 +243,8 @@ final class AppModel: ObservableObject {
             JudgeBudgetLedger.removeAll(accountID: signedInUser.id)
             await JudgeLedgers.forget(signedInUser.id)
             JudgeDiagnostics.removeAll(accountID: signedInUser.id)
+            JudgeLabelStore.removeAll(accountID: signedInUser.id)
+            AppLock.removeAll(accountID: signedInUser.id)
             await JudgeDiagnostics.forget(signedInUser.id)
             store = nil
             phase = .signedOut
@@ -253,6 +274,8 @@ final class AppModel: ObservableObject {
         store = opened
         lastError = nil
         phase = .signedIn(user)
+
+        appLock = AppLock(accountID: user.id)
 
         // A session revoked from another device otherwise keeps working here
         // until the next cold start.

@@ -102,3 +102,10 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Axis.app/Axis
         BUNDLE_LOADER: $(TEST_HOST)
+      configs:
+        # Must match the app target's conditions. Without this the test code
+        # compiles with AXIS_MOCK_AUTH undefined while the app code it imports
+        # has it defined -- so a test cannot reset a setting the app honours,
+        # and state left by a manual simulator run leaks into the suite.
+        debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG AXIS_MOCK_AUTH

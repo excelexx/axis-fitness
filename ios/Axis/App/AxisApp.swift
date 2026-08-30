@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct AxisApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,9 @@ struct AxisApp: App {
                 .environmentObject(model)
                 .task { await model.boot() }
                 .onOpenURL { model.handleOpenURL($0) }
+                .onChange(of: scenePhase) { _, phase in
+                    model.scenePhaseChanged(to: phase == .active)
+                }
         }
     }
 }
@@ -30,15 +34,35 @@ struct RootView: View {
             case .signedOut:
                 WelcomeView()
             case .signedIn(let user):
+                signedIn(user)
+            }
+        }
+        .animation(.default, value: model.phase)
+    }
+
+    /// The lock sits between the signed-in phase and the tabs, so a locked app
+    /// never renders a photograph behind the lock screen.
+    @ViewBuilder
+    private func signedIn(_ user: AuthenticatedUser) -> some View {
+        if let lock = model.appLock {
+            ZStack {
                 MainTabView(user: user)
                     // A failed or cancelled deletion replaces AccountStore so
                     // the old, synchronously invalidated gate stays dead. Body
                     // owns a StateObject backed by that gate, so give the whole
                     // signed-in tree a new identity whenever the store changes.
                     .id(model.store.map { ObjectIdentifier($0) })
+                if lock.state != .open {
+                    AppLockView(lock: lock)
+                        .transition(.opacity)
+                }
             }
+            .privacyScreen(lock)
+            .animation(.default, value: lock.state)
+        } else {
+            MainTabView(user: user)
+                .id(model.store.map { ObjectIdentifier($0) })
         }
-        .animation(.default, value: model.phase)
     }
 }
 
