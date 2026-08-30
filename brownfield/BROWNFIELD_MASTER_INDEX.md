@@ -123,6 +123,10 @@ These survived the red team intact.
 | Area | Path | Note |
 | --- | --- | --- |
 | Capability dossiers | `capabilities/{capture,body,face,skin,hair,hands,feet,posture,segmentation,depth,registration,statistics,compiler}/` | Wave 1. Taxonomy-organised. |
+| Judge bake-off protocol | `benchmarks/JUDGE_BAKEOFF_PROTOCOL.md` | Added 2026-08-30. Runnable protocol answering judge gaps 1 and 4. **NOT RUN** — no result exists. |
+| Judge decision record | `decisions/JUDGE_PROVIDER_SELECTION.md` | Added 2026-08-30. Nine decisions, each with the evidence that would reverse it. |
+| On-device judging | `capabilities/judge/ON_DEVICE_EVALUATION_FRAMEWORK.md` | Added 2026-08-30. Acceptance criteria for the branch `JUDGE.md` §6 holds. Names no model — the criteria are the durable part. |
+| Confound taxonomy | `capabilities/judge/CONFOUND_TAXONOMY.md` | Added 2026-08-30. C1–C9, with a coverage table showing the comparability gate properly covers exactly one of them. |
 | Judge dossier | `capabilities/judge/JUDGE.md` | Added 2026-08-30, after the corpus run. Covers the multimodal-LLM change adjudicator that now ships in `ios/Axis/Judge/`. **Introduces an `[implementation]` provenance tag** for claims sourced from our own shipped code, and consults no external source — every external figure is written `NOT MEASURED` rather than imported from a model card. |
 | Orthogonal axes | `expansion/` | Wave 2. Anatomy, primitive algebra, question space, adjacent clinical, adjacent industry, sensors, mathematical formulations, package ecosystem, failure modes, personalisation, integrated systems. |
 | Expert critiques | `expansion/personas/` | Graphics, medical imaging, metrology, biomechanics, mobile ISP, privacy. Each required to search and cite, not opine. |
