@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Axis does not track anyone. There is no analytics SDK, no advertising
+	  identifier, no attribution, and nothing that follows a person between
+	  apps or sites.
+	-->
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+
+	<!--
+	  Photographs are declared as collected because they leave the device: a
+	  comparison sends the two images to the model provider the person chose,
+	  using their own key.
+
+	  Nothing reaches Axis or its developer, and nothing is retained here
+	  beyond the person's own protected account directory. That is a narrower
+	  arrangement than "collected" usually implies, but the images do travel to
+	  a third party, and declaring the narrower thing would understate what
+	  actually happens. Photographs are the whole subject of this app; a person
+	  deciding whether to trust it should not have to read the source to learn
+	  where they go.
+
+	  Not linked to identity: the provider receives two images and a question,
+	  with no account identifier, no name and no email attached.
+	-->
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
+
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<!--
+		  UserDefaults: judge settings, the spending ledger, the diagnostics
+		  log, and the pending-deletion retry list. All of it is this app's own
+		  data, read back by this app only. No app group is used.
+		-->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+
+		<!--
+		  File timestamps: the Body export writes a ZIP, and a ZIP entry
+		  carries the modification date of the file it holds. Every file read
+		  this way is inside this app's own container.
+		-->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
