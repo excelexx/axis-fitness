@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
 
     private let authentication: AuthenticationService
     private var hasBooted = false
+    private var sessionMonitor: SessionMonitor?
 
     init(authentication: AuthenticationService? = nil) {
         // Default arguments are evaluated outside the caller's actor context.
@@ -110,12 +111,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The provider says this session is gone. Detach locally without
+    /// deleting anything: the account's files stay for the next sign-in, which
+    /// is what signing out has always done here.
+    private func handleSessionInvalidated() {
+        guard case .signedIn = phase, !accountOperationInProgress else { return }
+        stopMonitoring()
+        store?.invalidate()
+        store = nil
+        phase = .signedOut
+        lastError = "You were signed out because this account is no longer valid on this device."
+    }
+
+    private func stopMonitoring() {
+        sessionMonitor?.stop()
+        sessionMonitor = nil
+    }
+
     func signOut() {
         guard !accountOperationInProgress else { return }
         accountOperationInProgress = true
         defer { accountOperationInProgress = false }
 
         let signedInUser = currentUser
+        stopMonitoring()
         store?.invalidate()
         do {
             try authentication.signOut()
@@ -147,6 +166,7 @@ final class AppModel: ObservableObject {
         // Fail every previously captured reference before provider reauth can
         // suspend. A completed Face comparison must not write after deletion
         // starts, even if its view has already disappeared.
+        stopMonitoring()
         accountStore.invalidate()
 
         do {
@@ -178,6 +198,8 @@ final class AppModel: ObservableObject {
             // The Keychain outlives the account directory, so a key left here
             // would survive the deletion the person asked for.
             JudgeCredentials.removeAll(accountID: signedInUser.id)
+            JudgeBudgetLedger.removeAll(accountID: signedInUser.id)
+            await JudgeLedgers.forget(signedInUser.id)
             store = nil
             phase = .signedOut
             return true
@@ -206,6 +228,14 @@ final class AppModel: ObservableObject {
         store = opened
         lastError = nil
         phase = .signedIn(user)
+
+        // A session revoked from another device otherwise keeps working here
+        // until the next cold start.
+        let monitor = SessionMonitor(authentication: authentication) { [weak self] in
+            self?.handleSessionInvalidated()
+        }
+        monitor.start()
+        sessionMonitor = monitor
 
         // Earlier builds kept the model key as a plain field of axis.json.
         // Move it into the Keychain the first time this account is opened; a
