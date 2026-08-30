@@ -213,9 +213,9 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
         }
         guard let restoredUser else { return nil }
 
-        // Confirm a cached session once at launch. Connectivity failures keep
-        // the last valid local session usable; explicit revocation, expiry,
-        // disablement, or deletion clears it and returns to Welcome.
+        // Confirm a cached session before opening this uid's local partition.
+        // Connectivity failures keep the last valid local session usable;
+        // explicit revocation, expiry, disablement, or deletion clears it.
         do {
             _ = try await restoredUser.getIDToken(forcingRefresh: true)
             guard Auth.auth().currentUser?.uid == restoredUser.uid else {

@@ -48,9 +48,7 @@ struct WelcomeView: View {
                     .accessibilityLabel("Continue with Apple")
                     .accessibilityValue(signInAccessibilityValue(for: .apple))
 
-                    GoogleBrandedSignInButton(
-                        enabled: googleSignInEnabled
-                    ) {
+                    GoogleBrandedSignInButton(enabled: googleSignInEnabled) {
                         Task { await model.signIn(with: .google) }
                     }
                     .frame(height: 54)
@@ -64,7 +62,7 @@ struct WelcomeView: View {
                         HStack(spacing: 8) {
                             ProgressView()
                                 .accessibilityHidden(true)
-                            Text("Signing in with \(providerName(provider))…")
+                            Text("Signing in with \(provider.displayName)…")
                                 .font(AxisFont.text(13, .semibold))
                         }
                         .foregroundStyle(Tokens.textMuted2)
@@ -149,10 +147,6 @@ struct WelcomeView: View {
         return isConfigured ? "Available" : "Unavailable"
     }
 
-    private func providerName(_ provider: SignInProvider) -> String {
-        provider == .apple ? "Apple" : "Google"
-    }
-
     private func legalButton(_ title: String, document: WelcomeLegalDocument) -> some View {
         Button(title) {
             legalDocument = document
@@ -162,7 +156,6 @@ struct WelcomeView: View {
         .frame(minWidth: 70, minHeight: 44)
         .contentShape(Rectangle())
     }
-
 }
 
 private enum WelcomeLegalDocument: String, Identifiable {
@@ -233,7 +226,7 @@ private struct WelcomeLegalView: View {
                 ),
                 WelcomeLegalSection(
                     title: "Your content and account",
-                    body: "Only add photographs and information that you have the right and consent to use. You are responsible for protecting access to the device, the signed-in provider account, exported files, and any model API key entered in Axis. Apple, Google, Firebase, and Gemini remain subject to their own terms."
+                    body: "Only add photographs and information that you have the right and consent to use. You are responsible for protecting access to the device, the signed-in provider account, exported files, and any model API key entered in Axis. Apple, Google, Firebase, and the selected model provider remain subject to their own terms."
                 ),
                 WelcomeLegalSection(
                     title: "Local data",
@@ -248,7 +241,7 @@ private struct WelcomeLegalView: View {
             return [
                 WelcomeLegalSection(
                     title: "What Axis keeps",
-                    body: "Axis keeps scans, photographs, goals, preferences, and a user-supplied model key in a local partition on the device. Each partition is associated with the stable Firebase user ID for the signed-in account. This build does not synchronize that history to an Axis server or to Firebase."
+                    body: "Axis keeps scans, photographs, goals, and preferences in a local partition on the device. Model API keys are held in the device Keychain and scoped to the signed-in Axis account. Each local partition is associated with the stable Firebase user ID for that account. This build does not synchronize scan history to an Axis server or to Firebase."
                 ),
                 WelcomeLegalSection(
                     title: "Account information",
@@ -256,11 +249,11 @@ private struct WelcomeLegalView: View {
                 ),
                 WelcomeLegalSection(
                     title: "Face comparisons",
-                    body: "When a person explicitly requests a Face comparison, Axis sends the selected baseline and current photographs, along with the comparison prompt, to Google's Gemini API using the API key supplied in Axis. Body history and unrelated scans are not included in that request. Google's terms and privacy policy govern its processing."
+                    body: "When a person explicitly requests a Face comparison, Axis sends the selected baseline and current photographs, along with the comparison prompt, directly to the model provider chosen in Axis using the account-scoped API key. Body history and unrelated scans are not included in that request. The selected provider's terms and privacy policy govern its processing."
                 ),
                 WelcomeLegalSection(
                     title: "Sign-out, deletion, and exports",
-                    body: "Signing out closes the active partition but leaves its local history for a later sign-in. Deleting the account removes the Firebase identity first, then Axis attempts to erase that account's local partition. If protected files cannot be removed immediately, Axis reports the issue and retries. Clearing device storage can permanently remove local-only history. Exported backups are readable files and should be stored somewhere trusted."
+                    body: "Signing out closes the active partition but leaves its local history for a later sign-in. Deleting the account removes the Firebase identity first, then Axis attempts to erase that account's local partition and model credentials. If protected files cannot be removed immediately, Axis reports the issue and retries. Clearing device storage can permanently remove local-only history. Exported backups are readable files and should be stored somewhere trusted."
                 )
             ]
         }

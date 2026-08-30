@@ -600,6 +600,7 @@ final class BodyLibrary: ObservableObject {
     @Published private(set) var isLoaded = false
     @Published private(set) var loadFailed = false
     @Published private(set) var recoveryWarning: String?
+    @Published private(set) var recoveredSessionLossCount = 0
     @Published private(set) var isSaving = false
     @Published private(set) var isAnalyzing = false
     @Published private(set) var isDeleting = false
@@ -615,6 +616,7 @@ final class BodyLibrary: ObservableObject {
     private var analysisInFlightIDs: Set<UUID> = []
     private var thumbnailOrder: [UUID] = []
     private var fullImageOrder: [UUID] = []
+    private var activeLoad: (id: UUID, refreshesData: Bool, task: Task<Void, Never>)?
     private let thumbnailCacheLimit = 90
     private let fullImageCacheLimit = 6
 
@@ -640,6 +642,35 @@ final class BodyLibrary: ObservableObject {
     }
 
     func load(force: Bool = false) async {
+        while let currentLoad = activeLoad {
+            await currentLoad.task.value
+            clearActiveLoad(id: currentLoad.id)
+
+            // A force request can share any load that was already refreshing
+            // the index. A cleanup-only load still needs a follow-up refresh.
+            if !force || currentLoad.refreshesData {
+                return
+            }
+        }
+
+        let loadID = UUID()
+        let refreshesData = force || !isLoaded
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performLoad(force: force)
+        }
+        activeLoad = (loadID, refreshesData, task)
+
+        await task.value
+        clearActiveLoad(id: loadID)
+    }
+
+    private func clearActiveLoad(id: UUID) {
+        guard activeLoad?.id == id else { return }
+        activeLoad = nil
+    }
+
+    private func performLoad(force: Bool) async {
         // Sweep abandoned, protected ZIP workspaces on normal Body startup,
         // not only when the user revisits the data-management screen.
         await removeExpiredExports()
@@ -682,6 +713,7 @@ final class BodyLibrary: ObservableObject {
             recoveryWarning = Self.recoveryCopy(
                 droppedSessionCount: report.recoveredSessionLossCount
             )
+            recoveredSessionLossCount = report.recoveredSessionLossCount
             errorMessage = nil
             loadFailed = false
             isLoaded = true
@@ -834,6 +866,7 @@ final class BodyLibrary: ObservableObject {
         do {
             try await store.acknowledgeRecoveryWarning()
             recoveryWarning = nil
+            recoveredSessionLossCount = 0
         } catch {
             errorMessage = error.localizedDescription
         }

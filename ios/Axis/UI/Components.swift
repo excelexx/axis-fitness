@@ -500,7 +500,7 @@ struct FieldCard<Field: View>: View {
                 .font(AxisFont.text(17, .medium))
                 .foregroundStyle(Tokens.ink)
                 .textFieldStyle(.plain)
-                .frame(minHeight: 44)
+                .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             if let footnote {
                 Text(footnote)
@@ -527,12 +527,12 @@ struct Screen<Content: View>: View {
             .padding(.horizontal, Tokens.screenPad)
             .padding(.top, 20)
             .padding(.bottom, 28)
-            .frame(maxWidth: Tokens.readableMaxWidth)
+            .frame(maxWidth: Tokens.readableMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .background(Tokens.bg)
-        .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
     }
 }

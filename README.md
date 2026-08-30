@@ -1,86 +1,66 @@
 # Axis
 
-Axis helps someone track visible changes in their body and face over time. A
-capture is compared with that person's own history, and Axis declines to make a
-claim when the images are not comparable enough.
+Axis is a native SwiftUI app for tracking visible body and face changes over
+time. It compares each capture to the person's own history, surfaces trends and
+reminders on Today, and withholds claims when captures are not comparable enough.
 
-The app has four primary destinations: **Today**, **Body**, **Face**, and
-**You**. New-scan actions belong to Body and Face; there is no global centre
-action. The entrance is account based: people continue with Apple or Google,
-and Firebase Authentication restores the session on later launches. There is no
-Axis passphrase or lock screen.
-
-Scan history remains local to the device and is partitioned by Firebase user
-ID. Signing out closes that account's local store without deleting it. Deleting
-an account requires fresh provider authentication, deletes the Firebase
-identity, and then attempts to remove only that account's local partition. Axis
-reports and retries a local cleanup that is temporarily blocked.
+The four primary destinations are **Today**, **Body**, **Face**, and **You**.
+Today is a dashboard for due activity, recent progress, and record health; new
+scans start in Body or Face, where their context is clear.
 
 ## Run the iOS app
 
-Requires Xcode 26 or newer. The Xcode project is generated, not committed, so
-generate it first:
+Requires Xcode 26 or newer. The project is generated from `ios/project.yml`:
 
 ```bash
 brew install xcodegen
 make verify
 ```
 
-`make verify` regenerates the project, builds for the simulator and runs the
-test suite. There is no CI — this is the only gate, so run it before you push.
+`make verify` regenerates the project, runs the standalone Skin gates, builds
+for the simulator, and runs the XCTest suite. There is no CI, so run it before
+pushing.
 
-`make skin` is a narrower, faster gate that needs no Xcode at all. Everything in
-the skin analysis below the image decoder and the Vision call is arithmetic on a
-byte buffer, so it compiles and runs against the macOS SDK that ships with the
-Command Line Tools: it typechecks the subsystem, compiles the test suite against
-a stubbed XCTest, and runs 47 executed behaviour checks. It is not a substitute
-for `make verify`, and it says so.
+`make skin` is a faster, narrower gate for the on-device Skin subsystem. It
+typechecks the analysis and UI, checks the test suite against the public API,
+and executes its standalone behavior harness without requiring Xcode.
+`make train-skin` deterministically regenerates the checked-in model weights.
 
-To open the app in Xcode:
+Open the generated project with:
 
 ```bash
 cd ios && xcodegen generate && open Axis.xcodeproj
 ```
 
-Set your own signing team once, in a file git ignores:
+Set a development signing team in a local, ignored file:
 
 ```bash
 cp ios/Configs/Signing.local.xcconfig.example ios/Configs/Signing.local.xcconfig
 ```
 
-Without Firebase configuration the app signs in to a local development account
-so every tab is reachable. Drop a real `GoogleService-Info.plist` into
-`ios/Axis/Resources/` and it switches to real Apple and Google sign-in with no
-code change; [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md) has the full
-setup. The development account is compiled out of release builds.
-
-## The archived web app
-
-Axis began as a React web app that reached feature parity with the native app.
-It was retired so there is one implementation rather than two drifting copies.
-It remains at the `web-final` tag:
-
-```bash
-git show web-final:src/judge/gemini.ts
-```
+Without Firebase configuration, debug builds use a local development account so
+the app remains explorable. Adding `GoogleService-Info.plist` to
+`ios/Axis/Resources/` enables the real Apple and Google provider configuration;
+see [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
 
 ## Product behavior
 
-- **Today** summarizes due and recent activity.
-- **Body** owns body-scan setup, capture, history, analysis, comparison, export,
-  and deletion.
-- **Face** owns target creation, face check-ins, and the skin analysis.
-- **You** contains profile, preferences, backup/export, storage, sign-out, and
-  account deletion.
-- The first-run tutorial is intentionally deferred. Signing in opens the normal
-  signed-in experience directly.
+- **Today** summarizes what needs attention, the latest Body and Face activity,
+  and useful dashboard context. It does not start scans.
+- **Body** owns body-scan setup, guided capture, protected history, analysis,
+  comparison, export, and deletion.
+- **Face** owns targets, face check-ins, and the on-device Skin analysis. An
+  explicit Face comparison can send the reference and current image to the
+  selected model provider.
+- **You** contains profile, preferences, storage, exports, sign-out, linked
+  accounts, account deletion, and app-lock settings.
 
-The comparison path is deliberately conservative. Framing checks reject or warn
-about mismatched captures; a single verdict is not called a trend; unavailable
-scale or confidence is shown as unavailable rather than invented. The Body
-roadmap and validation contract are documented in
-[`docs/BODY-SCAN-PLAN.md`](docs/BODY-SCAN-PLAN.md) and
-[`docs/BODY-VALIDATION-PROTOCOL.md`](docs/BODY-VALIDATION-PROTOCOL.md).
+The comparison and measurement paths are deliberately conservative. Framing
+checks reject or warn about mismatched captures; one result is never labelled a
+trend; unavailable scale or confidence remains unavailable rather than invented.
+Body measurements are validation-gated and are not clinical claims. See the
+[Body plan](docs/BODY-SCAN-PLAN.md) and
+[validation protocol](docs/BODY-VALIDATION-PROTOCOL.md).
 
 ## Skin analysis
 
@@ -147,67 +127,58 @@ accurate on what it answers, and says "not clear from this photograph"
 otherwise. An axis it will not commit to shows as `?` in the code rather than as
 a guess.
 
-## Data and network boundaries
+## Data and privacy boundaries
 
-Firebase is used for identity only. It does not receive Axis scans, photos,
-measurements, preferences, or backups. On the web those records live in a
-separate IndexedDB database for each Firebase UID. On iOS they are stored in an
-account-specific directory with complete file protection and are excluded from
-device backups where the capture store specifies it.
+Firebase Authentication supplies identity and session restoration only. Axis does
+not upload scans, photographs, measurements, preferences, backups, or model keys
+to Firebase. Each Firebase UID gets its own local iOS account directory, protected
+with `NSFileProtectionComplete`. Model-provider keys live in per-account,
+per-provider Keychain items.
 
-Face comparisons can send the baseline and current image to Google's Gemini API
-when a model key is configured. The skin analysis does not: it runs entirely on
-the device and has no network path at all. Browser image ingestion re-encodes images to
-strip EXIF metadata. The runtime egress guard and Content Security Policy limit
-cross-origin traffic to the Gemini endpoint and the Firebase Authentication
-origins needed by configured builds.
+Face comparison is the explicit exception: its chosen reference and current image
+go over TLS to the provider selected by the user (Gemini, OpenAI, or Anthropic),
+using that person's key. Body scanning and Skin analysis do not make network
+calls. Exports are plaintext outside the app's protection boundary and must be
+handled carefully.
 
-The web store is **not application-level encrypted**. Its protection comes from
-the browser, operating system, and device access controls. Backups are plaintext
-and should be handled accordingly. See [`SECURITY.md`](SECURITY.md) and
-[`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) for the exact guarantees and
-residual risks.
+There is no cloud synchronization or automatic recovery. Signing out retains the
+current account's local partition for its next valid session; account deletion
+reauthenticates, deletes the remote identity, then deletes only that account's
+local files and credentials.
 
 ## Repository map
 
 ```text
-src/
-  auth/       Firebase-independent auth boundary and Firebase implementation
-  analysis/   local image measurement and capture-quality logic
-  domain/     types, validation, series, readouts, and exports
-  face/       face history, comparison, and backup behavior
-  judge/      Gemini comparison client
-  security/   egress and Trusted Types controls
-  storage/    account-scoped IndexedDB persistence
-  state/      signed-in application and navigation state
-  screens/    web screens
-  ui/         shell, tab bar, components, and icons
-ios/
-  Axis/Skin/  on-device skin analysis: colour, landmarks, regions, texture,
-              features, the model and its corpus, signs, type, ingredients,
-              routine, guardrails
-  Tools/      the skin model's trainer and the gates that need no Xcode
-tools/        CSP and production bundle checks
+ios/Axis/
+  App/       app lifecycle and signed-in routing
+  Auth/      Firebase authentication, linked accounts, session and app lock
+  Body/      capture, local storage, analysis and export
+  Face/      face targets and check-ins
+  Judge/     provider requests, budget, cache, diagnostics and results
+  Skin/      on-device skin measurement, model, routines and safeguards
+  UI/        SwiftUI destinations, dashboard and shared components
+  Vault/     account-scoped protected local storage
+ios/AxisTests/  unit and integration tests
+ios/Tools/      standalone Skin verification and model training
+docs/           product, validation, privacy and design documentation
 ```
 
-The web layout fills a phone viewport and is capped to a phone-sized frame on
-larger displays. Primary actions use bounded, content-appropriate widths instead
-of stretching across a desktop or landscape screen.
+The archived React implementation is available at the `web-final` tag. It is not
+part of the shipping app or its security model.
 
-## Current release boundaries
+## Release boundaries
 
-- Live Apple and Google sign-in require the project's real Firebase, Apple, and
-  Google provider configuration and must be exercised on the production domain
-  and a physical device before release.
-- Scan history does not sync between devices; export/backup is the portability
+- Verify live Apple and Google sign-in on a physical device with the production
+  Firebase configuration before release.
+- Scan history does not synchronize across devices; export is the portability
   mechanism.
-- Face comparison uses a user-supplied Gemini key. The Body measurement system
-  is an evolving, explicitly validation-gated feature and does not make clinical
-  claims.
-- The skin analysis makes no clinical claims either. Its severities are indices
-  on the app's own scale, comparable between your own scans and meaningless
-  between two people, and its seed model is trained on a documented simulator
-  rather than on photographs.
+- The Body measurement system is an evolving, validation-gated feature.
+- Skin severities are non-clinical indices for comparing one person's own scans;
+  the seed model is trained on the documented simulator, not photographs.
+
+See [`SECURITY.md`](SECURITY.md) and
+[`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) for the current guarantees and
+residual risks.
 
 ## Licence
 

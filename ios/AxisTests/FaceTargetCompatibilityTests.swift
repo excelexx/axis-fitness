@@ -10,7 +10,7 @@ final class FaceTargetCompatibilityTests: XCTestCase {
         var cadenceDays: Int?
     }
 
-    func testTargetWrittenBeforeCategoriesStillDecodes() throws {
+    func testLegacyTargetWithoutCategoryStillDecodes() throws {
         let legacy = LegacyFaceTarget(
             id: "tgt_legacy",
             label: "Jawline changes",
@@ -30,21 +30,27 @@ final class FaceTargetCompatibilityTests: XCTestCase {
         XCTAssertNil(decoded.category)
     }
 
-    func testSelectedCategoryRoundTrips() throws {
+    func testCategoryRoundTripsAndProvidesStableUIOptions() throws {
         let target = FaceTarget(
             id: "tgt_category",
-            label: "Under-eye puffiness",
+            label: "under-eye puffiness",
             goal: .decrease,
-            createdAt: Date(timeIntervalSinceReferenceDate: 54_321),
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
             cadenceDays: 7,
             category: .underEye
         )
 
-        let data = try JSONEncoder().encode(target)
-        let decoded = try JSONDecoder().decode(FaceTarget.self, from: data)
+        let decoded = try JSONDecoder().decode(
+            FaceTarget.self,
+            from: JSONEncoder().encode(target)
+        )
 
         XCTAssertEqual(decoded, target)
         XCTAssertEqual(decoded.category?.displayName, "Under-eye")
+        XCTAssertEqual(
+            FaceTrackingCategory.allCases.map(\.displayName),
+            ["Acne", "Inflammation", "Redness", "Texture", "Under-eye", "Custom"]
+        )
     }
 
     func testCategoryRawValuesRemainStableForPersistence() {
@@ -52,5 +58,17 @@ final class FaceTargetCompatibilityTests: XCTestCase {
             FaceTrackingCategory.allCases.map(\.rawValue),
             ["acne", "inflammation", "redness", "texture", "underEye", "custom"]
         )
+    }
+
+    func testCreateTargetPersistsOptionalCategory() {
+        let target = FaceStore.createTarget(
+            label: "  redness  ",
+            goal: .decrease,
+            cadenceDays: 3,
+            category: .redness
+        )
+
+        XCTAssertEqual(target.label, "redness")
+        XCTAssertEqual(target.category, .redness)
     }
 }

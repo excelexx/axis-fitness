@@ -29,7 +29,7 @@ struct FaceCheckView: View {
     @State private var confirmRemove = false
     @State private var showingKeySheet = false
     @State private var photoPickerItem: PhotosPickerItem?
-    @State private var apiKey = ""
+    @State private var judgeConfigured = false
     @State private var announcedHints: Set<String> = []
 
     private var baseline: FaceCheckIn? { checkIns.first }
@@ -54,7 +54,7 @@ struct FaceCheckView: View {
                         .font(.footnote)
                     }
 
-                    if apiKey.isEmpty {
+                    if !judgeConfigured {
                         noKeyNotice
                     }
 
@@ -109,6 +109,7 @@ struct FaceCheckView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background(Tokens.bg)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(target?.label ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .module(.face)
@@ -245,7 +246,7 @@ struct FaceCheckView: View {
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Add a model key") { showingKeySheet = true }
                 .font(.footnote)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .padding(12)
@@ -350,6 +351,8 @@ struct FaceCheckView: View {
                      ? "Tap again to permanently delete \u{201c}\(target.label)\u{201d}"
                      : "Stop tracking \u{201c}\(target.label)\u{201d} and delete its photos")
                     .font(.footnote)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .frame(minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -357,7 +360,7 @@ struct FaceCheckView: View {
             if confirmRemove {
                 Button("Cancel") { confirmRemove = false }
                     .font(.footnote)
-                    .frame(minHeight: 44, alignment: .leading)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                     .disabled(deleting)
             }
@@ -409,9 +412,17 @@ struct FaceCheckView: View {
         if target != nil { camera.start() }
     }
 
+    @MainActor
     private func loadKey() async {
-        guard let vault = model.store else { return }
-        apiKey = (try? await FaceStore.apiKey(in: vault)) ?? ""
+        guard let accountID = model.currentUser?.id else {
+            judgeConfigured = false
+            return
+        }
+        if case .success = JudgeFactory.make(accountID: accountID) {
+            judgeConfigured = true
+        } else {
+            judgeConfigured = false
+        }
     }
 
     private func shoot(target: FaceTarget) {
@@ -476,7 +487,9 @@ struct FaceCheckView: View {
                     currentJPEG: jpeg,
                     target: target,
                     daysApart: daysBetween(reference.at, Date()),
-                    accountID: model.currentUser?.id ?? ""
+                    accountID: model.currentUser?.id ?? "",
+                    referenceProvenance: reference.provenance,
+                    currentProvenance: provenance
                 )
             } else {
                 outcome = FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: gate.reason)
@@ -484,6 +497,11 @@ struct FaceCheckView: View {
             let verdict = outcome.verdict
             let judgeId = outcome.judgeId
             let judgeError = outcome.errorText
+            if let advisory = outcome.advisory {
+                noticeText = [noticeText, advisory]
+                    .compactMap { $0 }
+                    .joined(separator: " ")
+            }
 
             try Task.checkCancellation()
             let created = try await FaceStore.recordCheckIn(

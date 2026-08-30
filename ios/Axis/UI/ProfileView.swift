@@ -539,7 +539,7 @@ struct ProfileView: View {
         do {
             profile = try await AxisProfileStore.load(from: vault)
             faceTargets = try await FaceStore.listTargets(in: vault)
-            modelKeyConfigured = !(try await FaceStore.apiKey(in: vault)).isEmpty
+            modelKeyConfigured = judgeIsConfigured
             diskUsage = await vault.diskUsage()
             loadError = nil
         } catch {
@@ -551,9 +551,17 @@ struct ProfileView: View {
     @MainActor
     private func refreshMetadata() async {
         guard let vault = model.store else { return }
-        modelKeyConfigured = !((try? await FaceStore.apiKey(in: vault)) ?? "").isEmpty
+        modelKeyConfigured = judgeIsConfigured
         faceTargets = (try? await FaceStore.listTargets(in: vault)) ?? faceTargets
         diskUsage = await vault.diskUsage()
+    }
+
+    private var judgeIsConfigured: Bool {
+        guard let accountID = model.currentUser?.id else { return false }
+        if case .success = JudgeFactory.make(accountID: accountID) {
+            return true
+        }
+        return false
     }
 
     @MainActor
@@ -1301,7 +1309,7 @@ struct StoredDataView: View {
 
             SectionLabel("Where it goes")
             Card {
-                Text("Your record and saved photos live in this account’s protected storage on this device. During a model comparison, only the photos needed for that comparison are sent to Google’s Gemini service. Axis does not upload your local history to its own server.")
+                Text("Your record and saved photos live in this account’s protected storage on this device. During a model comparison, only the two photos needed for that comparison are sent directly to the provider you choose. Axis does not upload your local history to its own server.")
                     .font(YouFont.body())
                     .foregroundStyle(Tokens.textMuted2)
             }
@@ -1633,10 +1641,16 @@ private struct YouInlineMessage: View {
                     retryButton
                 }
             } else {
-                HStack(spacing: 10) {
-                    message
-                    Spacer()
-                    retryButton
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        message
+                        Spacer()
+                        retryButton
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        message
+                        retryButton
+                    }
                 }
             }
         }
@@ -1660,7 +1674,7 @@ private struct YouInlineMessage: View {
         Button(actionTitle, action: action)
             .font(YouFont.caption())
             .foregroundStyle(Tokens.ink)
-            .frame(minHeight: 44, alignment: .leading)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
     }
 }

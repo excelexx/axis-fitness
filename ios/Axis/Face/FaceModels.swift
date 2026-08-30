@@ -5,8 +5,10 @@ enum TargetGoal: String, Codable {
     case increase, decrease, unspecified
 }
 
-/// A broad, user-selected Face focus. The raw values are persisted, so keep
-/// them stable when labels or presentation copy change.
+/// A broad, user-selected kind of Face focus.
+///
+/// The stored raw values are deliberately stable and separate from the
+/// user-facing labels so copy can evolve without changing persisted data.
 enum FaceTrackingCategory: String, Codable, CaseIterable, Identifiable {
     case acne
     case inflammation
@@ -118,8 +120,8 @@ struct FaceTarget: Codable, Identifiable, Equatable {
     var goal: TargetGoal
     var createdAt: Date
     var cadenceDays: Int?
-    /// Optional so targets written before categories existed continue to
-    /// decode as-is instead of invalidating an account's local store.
+    /// Optional so targets saved by older builds continue to decode and can
+    /// be categorized the next time the user edits them.
     var category: FaceTrackingCategory? = nil
 }
 
