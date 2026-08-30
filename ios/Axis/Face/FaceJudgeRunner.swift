@@ -58,7 +58,12 @@ enum FaceJudgeRunner {
         // answer measured with a different instrument.
         let cache = await JudgeCache.shared(for: accountID)
         let cacheKey = JudgeCache.key(request: request, judgeId: judge.id)
+        let ledger = await JudgeLedgers.shared(for: accountID)
+
         if let hit = await cache.verdict(for: cacheKey) {
+            // A cached answer costs nothing, so it is recorded but never
+            // charged against the daily ceiling.
+            await ledger.recordCacheHit()
             return FaceJudgeOutcome(
                 verdict: hit,
                 judgeId: judge.id,
@@ -67,7 +72,14 @@ enum FaceJudgeRunner {
             )
         }
 
+        // Checked only on the paying path, and only after the cache misses.
+        let decision = await ledger.check()
+        if let blocked = decision.message {
+            return .failed(blocked)
+        }
+
         do {
+            await ledger.recordCall()
             let verdict = try await judge.compare(request)
             await cache.store(verdict, judgeId: judge.id, for: cacheKey)
             return FaceJudgeOutcome(verdict: verdict, judgeId: judge.id, errorText: nil)
@@ -76,6 +88,9 @@ enum FaceJudgeRunner {
             // outcome here never reaches a record.
             return FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: nil)
         } catch let error as JudgeError {
+            // Back off rather than letting a rate limit become three more
+            // rate-limited calls.
+            if case .busy = error { await ledger.recordBusy() }
             return .failed(error.localizedDescription)
         } catch {
             return .failed(error.localizedDescription)

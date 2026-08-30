@@ -1,0 +1,513 @@
+import SwiftUI
+
+/// Everything about how comparisons are made: which model answers, the key it
+/// answers with, what the cache has saved, and what has been spent.
+///
+/// Kept as `ComparisonSettingsView` because it is presented from two places
+/// that are not this module's to edit — the You tab and the Face check-in
+/// sheet. The name and the `showsDismissButton` initialiser are the contract;
+/// everything behind them is the judge layer's.
+///
+/// Built on the shared `Components`/`AxisFont` vocabulary rather than the You
+/// tab's private one, so this file does not depend on internals of a view it
+/// no longer lives in.
+struct ComparisonSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var showsDismissButton = false
+
+    @State private var selectedProvider: JudgeProvider = JudgeSettings.selectedProvider
+    @State private var selectedModel: JudgeModel = JudgeSettings.selectedModel
+    @State private var keyDraft = ""
+    @State private var storedKeys: [JudgeProvider: String] = [:]
+    @State private var note: Note?
+    @State private var testing = false
+    @State private var usage: JudgeBudgetLedger.Snapshot?
+    @State private var cachedCount = 0
+
+    #if AXIS_MOCK_AUTH
+    @State private var useScripted = JudgeSettings.useScriptedJudge
+    @State private var scriptedBehaviour = JudgeSettings.scriptedBehaviour
+    #endif
+
+    private struct Note: Identifiable, Equatable {
+        enum Tone { case neutral, good, bad }
+        let id = UUID()
+        let text: String
+        let tone: Tone
+    }
+
+    private var accountID: String { model.currentUser?.id ?? "" }
+    private var storedKey: String { storedKeys[selectedProvider] ?? "" }
+
+    var body: some View {
+        Screen {
+            header
+            providerPicker
+            modelPicker
+            keyCard
+            usageCard
+            cacheCard
+            #if AXIS_MOCK_AUTH
+            scriptedCard
+            #endif
+            footnote
+        }
+        .navigationTitle("Model comparisons")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsDismissButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .task { await reload() }
+    }
+
+    // MARK: - Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Model comparisons")
+                .font(AxisFont.display(28))
+                .foregroundStyle(Tokens.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(
+                """
+                To compare two photos, Axis sends just those two images to the model \
+                you choose. Your key is held in this device's keychain, for this \
+                account only, and never leaves the device.
+                """
+            )
+            .font(AxisFont.text(14, .regular))
+            .foregroundStyle(Tokens.textMuted2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var providerPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Provider")
+            Segmented(
+                options: JudgeProvider.allCases,
+                label: \.shortName,
+                selection: Binding(
+                    get: { selectedProvider },
+                    set: { newValue in
+                        selectedProvider = newValue
+                        // Switching provider selects that provider's default
+                        // model rather than leaving a model that belongs to
+                        // another one.
+                        selectedModel = newValue.defaultModel
+                        JudgeSettings.selectedModel = selectedModel
+                        keyDraft = ""
+                        note = nil
+                    }
+                ),
+                accessibilityLabel: "Comparison provider"
+            )
+        }
+    }
+
+    private var modelPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Model")
+            Card {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(selectedProvider.models.enumerated()), id: \.element.id) { index, candidate in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(Tokens.hairline)
+                                .frame(height: 1)
+                                .accessibilityHidden(true)
+                        }
+                        Button {
+                            selectedModel = candidate
+                            JudgeSettings.selectedModel = candidate
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(candidate.displayName)
+                                        .font(AxisFont.text(15, .semibold))
+                                        .foregroundStyle(Tokens.ink)
+                                    Text(candidate.note)
+                                        .font(AxisFont.text(13, .regular))
+                                        .foregroundStyle(Tokens.textMuted2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 8)
+                                if candidate.id == selectedModel.id {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Tokens.ink)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(
+                            candidate.id == selectedModel.id ? [.isButton, .isSelected] : .isButton
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var keyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("\(selectedProvider.displayName) key")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    if storedKey.isEmpty {
+                        FieldCard(label: "API key") {
+                            SecureField("Paste your key", text: $keyDraft)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        PrimaryButton(title: "Save key") {
+                            Task { await saveKey() }
+                        }
+                        .disabled(keyDraft.isEmpty)
+                    } else {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Saved in the keychain")
+                                    .font(AxisFont.text(15, .semibold))
+                                    .foregroundStyle(Tokens.ink)
+                                Text(maskKey(storedKey))
+                                    .font(AxisFont.text(13, .regular))
+                                    .foregroundStyle(Tokens.textMuted2)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Tokens.ink)
+                                .accessibilityHidden(true)
+                        }
+                        .accessibilityElement(children: .combine)
+
+                        HStack(spacing: 16) {
+                            // A key that saves but does not work is the most
+                            // confusing state available, and without this the
+                            // only way to find out is to take a photograph.
+                            TextButton(title: testing ? "Testing…" : "Test key") {
+                                Task { await testKey() }
+                            }
+                            .disabled(testing)
+                            TextButton(title: "Remove", role: .destructive) {
+                                Task { await removeKey() }
+                            }
+                        }
+                    }
+
+                    if let note {
+                        Text(note.text)
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(note.tone == .bad ? Tokens.ink : Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Text("Get a key at \(selectedProvider.keyOrigin).")
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+        }
+    }
+
+    private var usageCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Usage")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let usage {
+                        settingRow(
+                            "Today",
+                            value: usage.dailyLimit == .max
+                                ? "\(usage.usedToday)"
+                                : "\(usage.usedToday) of \(usage.dailyLimit)"
+                        )
+                        settingRow("Comparisons made", value: "\(usage.lifetimeCalls)")
+                        settingRow(
+                            "Answered from cache",
+                            value: usage.lifetimeCacheHits == 0
+                                ? "None yet"
+                                : "\(usage.lifetimeCacheHits) (\(Int(usage.cacheHitRate * 100))%)"
+                        )
+                        if let until = usage.coolingDownUntil {
+                            Text(
+                                "Waiting until \(until.formatted(date: .omitted, time: .standard)) "
+                                    + "because the provider asked Axis to slow down."
+                            )
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        Text("Loading…")
+                            .font(AxisFont.text(13, .regular))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+                }
+            }
+            Text(
+                """
+                The daily limit exists to catch a runaway loop, not to ration normal use. \
+                Check-ins are still saved when it is reached.
+                """
+            )
+            .font(AxisFont.text(12, .regular))
+            .foregroundStyle(Tokens.textFaint)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var cacheCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Cache")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    settingRow(
+                        "Stored verdicts",
+                        value: cachedCount == 0 ? "None" : "\(cachedCount)"
+                    )
+                    Text(
+                        """
+                        The same two photos judged twice give the same answer, so Axis \
+                        keeps it rather than paying for it again. Changing model clears \
+                        nothing — it simply stops matching.
+                        """
+                    )
+                    .font(AxisFont.text(13, .regular))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if cachedCount > 0 {
+                        TextButton(title: "Clear cache", role: .destructive) {
+                            Task { await clearCache() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #if AXIS_MOCK_AUTH
+    private var scriptedCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Development")
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle(isOn: $useScripted) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Offline judge")
+                                .font(AxisFont.text(15, .semibold))
+                                .foregroundStyle(Tokens.ink)
+                            Text("Answer from the photos themselves, with no key and no network.")
+                                .font(AxisFont.text(13, .regular))
+                                .foregroundStyle(Tokens.textMuted2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .onChange(of: useScripted) { _, newValue in
+                        JudgeSettings.useScriptedJudge = newValue
+                    }
+
+                    if useScripted {
+                        Segmented(
+                            options: ScriptedJudge.Behaviour.allCases,
+                            label: \.shortName,
+                            selection: Binding(
+                                get: { scriptedBehaviour },
+                                set: {
+                                    scriptedBehaviour = $0
+                                    JudgeSettings.scriptedBehaviour = $0
+                                }
+                            ),
+                            accessibilityLabel: "Offline judge behaviour"
+                        )
+                        Text(scriptedBehaviour.displayName)
+                            .font(AxisFont.text(12, .regular))
+                            .foregroundStyle(Tokens.textFaint)
+                    }
+                }
+            }
+            Text("Debug builds only. Never present in a release build.")
+                .font(AxisFont.text(12, .regular))
+                .foregroundStyle(Tokens.textFaint)
+        }
+    }
+    #endif
+
+    private var footnote: some View {
+        Text(
+            """
+            Face check-ins are still saved when no key is configured — Axis simply \
+            cannot compare them, and says so on the check-in.
+            """
+        )
+        .font(AxisFont.text(12, .regular))
+        .foregroundStyle(Tokens.textFaint)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func settingRow(_ label: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(AxisFont.text(14, .regular))
+                .foregroundStyle(Tokens.textMuted2)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(AxisFont.text(14, .semibold))
+                .foregroundStyle(Tokens.ink)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Actions
+
+    @MainActor
+    private func reload() async {
+        var found: [JudgeProvider: String] = [:]
+        for provider in JudgeProvider.allCases {
+            if let key = JudgeCredentials.key(for: provider, accountID: accountID) {
+                found[provider] = key
+            }
+        }
+        storedKeys = found
+        selectedModel = JudgeSettings.selectedModel
+        selectedProvider = selectedModel.provider
+        await refreshCounters()
+    }
+
+    @MainActor
+    private func refreshCounters() async {
+        usage = await JudgeLedgers.shared(for: accountID).snapshot()
+        cachedCount = await JudgeCache.shared(for: accountID).count()
+    }
+
+    @MainActor
+    private func saveKey() async {
+        guard looksLikeApiKey(keyDraft) else {
+            note = Note(
+                text: "That does not look like a key. Paste the whole thing, with no spaces.",
+                tone: .bad
+            )
+            return
+        }
+        guard JudgeCredentials.save(keyDraft, for: selectedProvider, accountID: accountID) else {
+            note = Note(text: "The key could not be saved to the keychain.", tone: .bad)
+            return
+        }
+        storedKeys[selectedProvider] = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        keyDraft = ""
+        note = Note(text: "Saved. Test it to confirm the provider accepts it.", tone: .good)
+    }
+
+    @MainActor
+    private func removeKey() async {
+        guard JudgeCredentials.remove(provider: selectedProvider, accountID: accountID) else {
+            note = Note(text: "The key could not be removed.", tone: .bad)
+            return
+        }
+        storedKeys[selectedProvider] = nil
+        note = Note(
+            text: "Removed. New check-ins are saved but not compared.",
+            tone: .neutral
+        )
+    }
+
+    /// Sends the smallest real request the provider will accept and reports
+    /// what came back. Two 1×1 JPEGs cost effectively nothing and answer the
+    /// only question that matters: does this key work.
+    @MainActor
+    private func testKey() async {
+        testing = true
+        defer { testing = false }
+        note = nil
+
+        switch JudgeFactory.make(accountID: accountID) {
+        case .failure(let reason):
+            note = Note(text: reason.message, tone: .bad)
+        case .success(let judge):
+            do {
+                _ = try await judge.compare(
+                    CompareRequest(
+                        baselineJPEG: JudgeProbe.tinyJPEG,
+                        currentJPEG: JudgeProbe.tinyJPEG,
+                        target: "a test pattern",
+                        goal: .unspecified,
+                        daysApart: nil
+                    )
+                )
+                note = Note(text: "The provider accepted the key and answered.", tone: .good)
+            } catch let error as JudgeError {
+                // A refusal still proves the key works — the provider
+                // authenticated the request before declining the images.
+                if case .refused = error {
+                    note = Note(
+                        text: "The key works. The provider declined the test images, which is expected.",
+                        tone: .good
+                    )
+                } else {
+                    note = Note(text: error.localizedDescription, tone: .bad)
+                }
+            } catch {
+                note = Note(text: error.localizedDescription, tone: .bad)
+            }
+            await refreshCounters()
+        }
+    }
+
+    @MainActor
+    private func clearCache() async {
+        await JudgeCache.shared(for: accountID).clear()
+        await refreshCounters()
+        note = Note(text: "Cache cleared.", tone: .neutral)
+    }
+}
+
+// MARK: - Supporting
+
+private extension JudgeProvider {
+    /// Short enough for a segmented control at an accessibility text size.
+    var shortName: String {
+        switch self {
+        case .gemini: "Gemini"
+        case .openAI: "OpenAI"
+        case .anthropic: "Claude"
+        }
+    }
+}
+
+#if AXIS_MOCK_AUTH
+private extension ScriptedJudge.Behaviour {
+    var shortName: String {
+        switch self {
+        case .derived: "Real"
+        case .refused: "Refused"
+        case .busy: "Busy"
+        case .malformed: "Bad JSON"
+        case .offline: "Offline"
+        }
+    }
+}
+#endif
+
+/// The smallest valid JPEG, for a key round trip that costs nothing.
+enum JudgeProbe {
+    /// A 1×1 pixel baseline JPEG. Small enough that a test call is free in
+    /// every practical sense, and valid enough that a provider will accept it
+    /// rather than rejecting the request for a malformed image.
+    static let tinyJPEG: Data = {
+        let base64 = """
+            /9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a\
+            HBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAA\
+            AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==
+            """
+        return Data(base64Encoded: base64.replacingOccurrences(of: "\n", with: "")) ?? Data()
+    }()
+}
