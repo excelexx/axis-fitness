@@ -1,0 +1,106 @@
+// A minimal stand-in for the iOS-only surface the Skin screens touch, used only
+// by Tools/check-skin-ui.sh.
+//
+// The design system and the readout are SwiftUI, and SwiftUI exists on macOS —
+// so almost all of that code can be compiled on a machine with no Xcode. What
+// stands in the way is a handful of symbols: `UIFont`, which `AxisFont` uses
+// only to ask whether a face is registered; two navigation modifiers that are
+// iOS-only; and the account plumbing the screen reads its data through.
+//
+// Everything here has the shape the real thing has, so a file that compiles
+// against this compiles against the real one. What it does not check is
+// behaviour or layout — only that every call still exists and still type-checks,
+// which is the failure mode that actually bites when a screen is written on a
+// machine that cannot build it.
+//
+// Never compiled into the app or the real test target.
+
+import AVFoundation
+import Foundation
+import SwiftUI
+
+// MARK: - UIKit
+
+/// `AxisFont` uses this only to ask whether a custom face is registered, and
+/// answers "no" when it is not — which is the fallback path, so the shim
+/// exercises the same branch a machine without the TTFs would.
+struct UIFont {
+    init?(name: String, size: CGFloat) { nil }
+}
+
+// MARK: - iOS-only SwiftUI
+
+enum NavigationBarItemTitleDisplayMode { case inline, large, automatic }
+
+extension View {
+    func navigationBarTitleDisplayMode(_ mode: NavigationBarItemTitleDisplayMode) -> some View { self }
+
+    func fullScreenCover<Content: View>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
+    }
+}
+
+// MARK: - Images and capture
+
+/// Only the two entry points the scan screen uses.
+final class UIImage {
+    init?(data: Data) { nil }
+}
+
+/// The decode step, which is the whole of `SkinRaster+Image.swift`. Stubbed
+/// rather than excluded, so `SkinStore.analyse` is still compiled.
+extension SkinRaster {
+    init?(image: UIImage, maxEdge: Int = SkinRaster.workingEdge) { nil }
+}
+
+/// From `FaceModels.swift`, which is not otherwise part of this check.
+func newId(_ prefix: String) -> String { "\(prefix)_stub" }
+
+/// Mirrors `CameraController`'s public surface exactly. If the real one gains a
+/// member the screen starts using, this stops compiling — which is the point.
+@MainActor
+final class CameraController: NSObject, ObservableObject {
+    let session = AVCaptureSession()
+    @Published var isRunning = false
+    @Published var authorizationDenied = false
+    @Published var liveSkinFraction: Double?
+    @Published private(set) var positionName: String = "front-wide"
+
+    func start() {}
+    func stop() {}
+    func capture() -> UIImage? { nil }
+}
+
+struct CameraPreviewView: View {
+    let session: AVCaptureSession
+    var body: some View { Color.black }
+}
+
+// MARK: - Account plumbing
+
+/// Only what `SkinView` and `SkinStore` actually reach for.
+final class AccountStore {
+    private var data = AccountStoreData()
+
+    func loadData() throws -> AccountStoreData { data }
+
+    @discardableResult
+    func updateData<Result>(_ update: (inout AccountStoreData) throws -> Result) throws -> Result {
+        try update(&data)
+    }
+}
+
+struct AccountStoreData: Codable {
+    var skinProfiles: [SkinProfile] = []
+    var skinCorrections: [SkinCorrection] = []
+    var skinPreferences: SkinPreferences = .default
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var store: AccountStore?
+}
