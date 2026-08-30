@@ -12,6 +12,9 @@ struct OpenAIJudge: VisualJudge {
     private let model: String
     private let transport: JudgeTransport
     private let policy: JudgeRetryPolicy
+    /// The question to ask. Defaults to the shipping prompt; overridden only by
+    /// the prompt-variant harness, never in production.
+    private let promptText: @Sendable (CompareRequest) -> String
 
     private static let endpoint = "https://api.openai.com/v1/chat/completions"
 
@@ -19,12 +22,14 @@ struct OpenAIJudge: VisualJudge {
         apiKey: String,
         model: String = JudgeProvider.openAI.defaultModel.identifier,
         transport: JudgeTransport = URLSessionJudgeTransport(),
-        policy: JudgeRetryPolicy = .default
+        policy: JudgeRetryPolicy = .default,
+        promptText: @escaping @Sendable (CompareRequest) -> String = JudgePrompt.text(for:)
     ) {
         self.apiKey = apiKey
         self.model = model
         self.transport = transport
         self.policy = policy
+        self.promptText = promptText
         self.id = "openai:\(model)"
     }
 
@@ -44,7 +49,7 @@ struct OpenAIJudge: VisualJudge {
             "messages": [[
                 "role": "user",
                 "content": [
-                    ["type": "text", "text": JudgePrompt.text(for: request)],
+                    ["type": "text", "text": promptText(request)],
                     ["type": "text", "text": JudgePrompt.baselineCaption],
                     imagePart(request.baselineJPEG),
                     ["type": "text", "text": JudgePrompt.currentCaption],

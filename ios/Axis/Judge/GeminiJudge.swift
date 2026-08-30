@@ -14,6 +14,9 @@ struct GeminiJudge: VisualJudge {
     private let model: String
     private let transport: JudgeTransport
     private let policy: JudgeRetryPolicy
+    /// The question to ask. Defaults to the shipping prompt; overridden only by
+    /// the prompt-variant harness, never in production.
+    private let promptText: @Sendable (CompareRequest) -> String
 
     private static let endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -21,12 +24,14 @@ struct GeminiJudge: VisualJudge {
         apiKey: String,
         model: String = JudgeProvider.gemini.defaultModel.identifier,
         transport: JudgeTransport = URLSessionJudgeTransport(),
-        policy: JudgeRetryPolicy = .default
+        policy: JudgeRetryPolicy = .default,
+        promptText: @escaping @Sendable (CompareRequest) -> String = JudgePrompt.text(for:)
     ) {
         self.apiKey = apiKey
         self.model = model
         self.transport = transport
         self.policy = policy
+        self.promptText = promptText
         self.id = "gemini:\(model)"
     }
 
@@ -38,7 +43,7 @@ struct GeminiJudge: VisualJudge {
             "contents": [[
                 "role": "user",
                 "parts": [
-                    ["text": JudgePrompt.text(for: request)],
+                    ["text": promptText(request)],
                     ["text": JudgePrompt.baselineCaption],
                     ["inlineData": [
                         "mimeType": "image/jpeg",
