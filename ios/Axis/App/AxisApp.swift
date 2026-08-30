@@ -131,7 +131,15 @@ struct MainTabView: View {
                 .tag(Tab.you)
         }
         .tint(tab.tint)
-        .background(Tokens.bg)
+        .background {
+            ZStack {
+                Tokens.bg
+                if tab == .body && bodyFirstScanCoachVisible {
+                    Color.black.opacity(0.62)
+                }
+            }
+            .ignoresSafeArea()
+        }
         // The system's translucent tab bar samples whatever is behind it. A
         // dark Body route could therefore leave the bar dark after moving to
         // a light tab. Give it the selected screen's surface explicitly so

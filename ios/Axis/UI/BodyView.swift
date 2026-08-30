@@ -31,7 +31,7 @@ struct BodyRootView: View {
         _firstScanCoachVisible = firstScanCoachVisible
         _hasDismissedFirstScanCoach = AppStorage(
             wrappedValue: false,
-            "axis.body.firstScanCoach.\(AccountStore.accountKey(for: accountID))"
+            "axis.body.firstScanCoach.v2.\(AccountStore.accountKey(for: accountID))"
         )
     }
 
@@ -178,12 +178,17 @@ struct BodyRootView: View {
             await library.load()
             await loadGoals()
         }
-        .overlay {
-            if shouldShowFirstScanTutorial {
-                BodyFirstScanCoachOverlay {
-                    hasDismissedFirstScanCoach = true
+        .overlayPreferenceValue(BodyTutorialTargetPreferenceKey.self) { targets in
+            GeometryReader { geometry in
+                if shouldShowFirstScanTutorial {
+                    BodyFirstScanCoachOverlay(
+                        scanFrame: targets[.newScan].map { geometry[$0] },
+                        goalFrame: targets[.setGoal].map { geometry[$0] }
+                    ) {
+                        hasDismissedFirstScanCoach = true
+                    }
+                    .transition(.opacity)
                 }
-                .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.22), value: shouldShowFirstScanTutorial)

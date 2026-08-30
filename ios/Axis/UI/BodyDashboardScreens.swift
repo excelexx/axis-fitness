@@ -5,6 +5,22 @@ enum BodyLayout {
     static let readableMaxWidth: CGFloat = 680
 }
 
+enum BodyTutorialTarget: Hashable {
+    case newScan
+    case setGoal
+}
+
+struct BodyTutorialTargetPreferenceKey: PreferenceKey {
+    static var defaultValue: [BodyTutorialTarget: Anchor<CGRect>] = [:]
+
+    static func reduce(
+        value: inout [BodyTutorialTarget: Anchor<CGRect>],
+        nextValue: () -> [BodyTutorialTarget: Anchor<CGRect>]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, newest in newest })
+    }
+}
+
 // Body screens use scalable semantic text styles without changing typography
 // in the other tabs that are being developed independently.
 enum BodyFont {
@@ -557,21 +573,25 @@ struct BodyDashboardScreen: View {
 
     @ViewBuilder
     private var emptyContent: some View {
-        Text(recoveryWarning == nil
-             ? "Your progress photos and validation-gated Body stats will appear here after your first check-in."
-             : "No recoverable Body check-ins remain. You can start a new check-in when you are ready.")
-            .font(BodyFont.text(13.5, .medium))
-            .foregroundStyle(Tokens.textMuted2)
-            .lineSpacing(5)
-        BodyDashboardHeroSkeleton()
+        BodyDashboardNoDataCard(
+            title: "No data yet",
+            detail: recoveryWarning == nil
+                ? "Start a scan to create your first Body check-in."
+                : "No recoverable Body check-ins remain. Start a new scan when you are ready.",
+            systemImage: "figure.stand"
+        )
         BodySectionLabel("Measurements")
-        metricSkeletonGrid
+        BodyDashboardNoDataCard(
+            title: "No measurement data yet",
+            detail: "Validated Body measurements will appear here after a compatible scan.",
+            systemImage: "ruler"
+        )
         BodySectionLabel("Photos")
-        LazyVGrid(columns: dashboardColumns, spacing: 10) {
-            ForEach(0..<2, id: \.self) { _ in
-                BodyDashboardPhotoSkeleton()
-            }
-        }
+        BodyDashboardNoDataCard(
+            title: "No photos yet",
+            detail: "Your saved progress photos will appear here.",
+            systemImage: "photo"
+        )
     }
 
     private var metricSkeletonGrid: some View {
@@ -695,83 +715,64 @@ private struct BodyDashboardActions: View {
     var body: some View {
         if #available(iOS 26.0, *) {
             GlassEffectContainer(spacing: 11) {
-                responsiveActions
+                actions
             }
+            .frame(maxWidth: .infinity)
         } else {
-            responsiveActions
+            actions
         }
     }
 
-    private var responsiveActions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 11) { actions }
-            VStack(spacing: 10) { actions }
+    private var actions: some View {
+        HStack(spacing: 11) {
+            BodyDashboardActionButton(
+                title: "New scan",
+                systemImage: "plus",
+                action: onNewScan
+            )
+            .accessibilityLabel("New Body scan")
+            .accessibilityHint("Choose progress photos or a full body scan")
+            .accessibilityIdentifier("body.new-scan")
+            .anchorPreference(
+                key: BodyTutorialTargetPreferenceKey.self,
+                value: .bounds,
+                transform: { [.newScan: $0] }
+            )
+
+            BodyDashboardActionButton(
+                title: "Set a goal",
+                systemImage: "scope",
+                action: onSetGoal
+            )
+            .accessibilityHint("Creates a Body goal without opening the camera")
+            .accessibilityIdentifier("body.set-goal")
+            .anchorPreference(
+                key: BodyTutorialTargetPreferenceKey.self,
+                value: .bounds,
+                transform: { [.setGoal: $0] }
+            )
         }
+        .frame(maxWidth: .infinity)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.48)
         .accessibilityElement(children: .contain)
     }
-
-    @ViewBuilder
-    private var actions: some View {
-        BodyDashboardActionButton(
-            title: "New scan",
-            systemImage: "plus",
-            emphasis: .prominent,
-            action: onNewScan
-        )
-        .accessibilityLabel("New Body scan")
-        .accessibilityHint("Choose progress photos or a full body scan")
-        .accessibilityIdentifier("body.new-scan")
-
-        BodyDashboardActionButton(
-            title: "Set a goal",
-            systemImage: "scope",
-            emphasis: .standard,
-            action: onSetGoal
-        )
-        .accessibilityHint("Creates a Body goal without opening the camera")
-        .accessibilityIdentifier("body.set-goal")
-    }
 }
 
 private struct BodyDashboardActionButton: View {
-    enum Emphasis: Equatable { case prominent, standard }
-
     let title: String
     let systemImage: String
-    let emphasis: Emphasis
     let action: () -> Void
 
     @ViewBuilder
     var body: some View {
         if #available(iOS 26.0, *) {
-            switch emphasis {
-            case .prominent:
-                buttonLabel
-                    .buttonStyle(.glassProminent)
-                    .tint(Module.body.accent.accent)
-            case .standard:
-                buttonLabel
-                    .buttonStyle(.glass)
-                    .tint(Module.body.accent.deep)
-            }
+            buttonLabel
+                .buttonStyle(.glass)
         } else {
             buttonLabel
                 .buttonStyle(.plain)
-                .background {
-                    if emphasis == .prominent {
-                        RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
-                            .fill(Module.body.accent.deep)
-                    } else {
-                        RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
-                                    .stroke(.white.opacity(0.45), lineWidth: 0.75)
-                            }
-                    }
-                }
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
     }
 
@@ -780,15 +781,52 @@ private struct BodyDashboardActionButton: View {
             HStack(spacing: 9) {
                 Image(systemName: systemImage)
                     .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(Module.body.accent.deep)
                 Text(title)
                     .font(BodyFont.text(14, .bold))
+                    .foregroundStyle(Tokens.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(emphasis == .prominent ? Color.white : Tokens.ink)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 10)
             .contentShape(Rectangle())
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct BodyDashboardNoDataCard: View {
+    let title: String
+    let detail: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Module.body.accent.deep)
+                .frame(width: 42, height: 42)
+                .background(Module.body.accent.tint, in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(BodyFont.text(15, .bold))
+                    .foregroundStyle(Tokens.ink)
+                Text(detail)
+                    .font(BodyFont.text(13, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -867,42 +905,98 @@ private struct BodyRecoveryNotice: View {
 }
 
 struct BodyFirstScanCoachOverlay: View {
+    let scanFrame: CGRect?
+    let goalFrame: CGRect?
     let onDismiss: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            // The dim layer reaches behind the status and native tab bars, but
-            // does not own their hit regions. The transparent button below is
-            // limited to Body's content, so the system taskbar stays usable.
-            Color.black.opacity(0.62)
-                .ignoresSafeArea()
+        GeometryReader { geometry in
+            let availableWidth = geometry.size.width - (Tokens.screenPad * 2) - 11
+            let fallbackButtonWidth = max(120, availableWidth / 2)
+            let fallbackY = geometry.safeAreaInsets.top + 72
+            let resolvedScanFrame = scanFrame ?? CGRect(
+                x: Tokens.screenPad,
+                y: fallbackY,
+                width: fallbackButtonWidth,
+                height: 54
+            )
+            let resolvedGoalFrame = goalFrame ?? CGRect(
+                x: Tokens.screenPad + fallbackButtonWidth + 11,
+                y: fallbackY,
+                width: fallbackButtonWidth,
+                height: 54
+            )
+
+            ZStack(alignment: .topLeading) {
+                // Keep this scrim inside Body's content bounds. MainTab paints
+                // the same dimmed surface in any exposed status/tab-bar area,
+                // avoiding both white gaps and compounded translucent bands.
+                coachScrim(
+                    size: geometry.size,
+                    scanFrame: resolvedScanFrame,
+                    goalFrame: resolvedGoalFrame
+                )
                 .allowsHitTesting(false)
 
-            Button(action: onDismiss) {
-                Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss first Body scan guide")
-            .accessibilityHint("Shows the empty Body dashboard and its measurement placeholders")
-            .accessibilityIdentifier("body.first-scan-coach.dismiss")
+                Button(action: onDismiss) {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss first Body scan guide")
+                .accessibilityHint("Shows the empty Body dashboard")
+                .accessibilityIdentifier("body.first-scan-coach.dismiss")
 
-            VStack(alignment: .leading, spacing: 9) {
-                BodyCoachArrow()
-                Text("Do your first scan")
-                    .font(BodyFont.display(22, .heavy))
-                Text("Tap anywhere to close this guide. Then choose New scan for guided photos or the fullest scan this iPhone supports.")
-                    .font(BodyFont.text(14, .semibold))
-                    .lineSpacing(4)
+                coachCallout(
+                    title: "Start your first scan",
+                    targetFrame: resolvedScanFrame
+                )
+                coachCallout(
+                    title: "Set your first goal",
+                    targetFrame: resolvedGoalFrame
+                )
             }
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: 300, alignment: .leading)
-            .padding(.top, 106)
-            .padding(.leading, Tokens.screenPad)
-            .allowsHitTesting(false)
         }
+    }
+
+    private func coachCallout(title: String, targetFrame: CGRect) -> some View {
+        let calloutWidth = max(118, targetFrame.width)
+
+        return VStack(spacing: 7) {
+            BodyCoachArrow()
+            Text(title)
+                .font(BodyFont.text(14, .bold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: calloutWidth)
+        .offset(
+            x: targetFrame.midX - (calloutWidth / 2),
+            y: targetFrame.maxY + 8
+        )
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func coachScrim(
+        size: CGSize,
+        scanFrame: CGRect,
+        goalFrame: CGRect
+    ) -> some View {
+        var path = Path()
+        path.addRect(CGRect(origin: .zero, size: size))
+        for target in [scanFrame, goalFrame] {
+            path.addRoundedRect(
+                in: target.insetBy(dx: -4, dy: -4),
+                cornerSize: CGSize(width: 28, height: 28)
+            )
+        }
+        return path.fill(
+            Color.black.opacity(0.62),
+            style: FillStyle(eoFill: true)
+        )
     }
 }
 
@@ -911,19 +1005,18 @@ private struct BodyCoachArrow: View {
     var body: some View {
         if #available(iOS 26.0, *) {
             arrow
-                .glassEffect(.regular.tint(Module.body.accent.accent), in: Circle())
+                .glassEffect(.regular, in: Circle())
         } else {
             arrow
                 .background(.ultraThinMaterial, in: Circle())
-                .overlay { Circle().stroke(.white.opacity(0.35), lineWidth: 0.75) }
         }
     }
 
     private var arrow: some View {
-        Image(systemName: "arrow.up.left")
-            .font(.system(size: 22, weight: .bold))
+        Image(systemName: "arrow.up")
+            .font(.system(size: 19, weight: .bold))
             .foregroundStyle(.white)
-            .frame(width: 52, height: 52)
+            .frame(width: 46, height: 46)
             .accessibilityHidden(true)
     }
 }
