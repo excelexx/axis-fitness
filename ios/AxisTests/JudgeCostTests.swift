@@ -161,6 +161,63 @@ final class JudgeCostTests: XCTestCase {
             "a token count must never be dressed up as a cost")
     }
 
+    /// The failure this nearly shipped with.
+    ///
+    /// At a tenth of a dollar per million tokens, one comparison is worth about
+    /// fourteen hundredths of a cent — which a currency formatter renders as
+    /// "$0.00". A person reading that concludes the feature is free. The
+    /// misleading underestimate arrives through the formatter rather than
+    /// through a price table, and it is no less misleading for that.
+    func testACostBelowOneCentIsQuotedPerBatchRatherThanAsZero() {
+        JudgeCost.Rates.set(
+            .init(inputPerMillion: 0.10, outputPerMillion: 0.40, enteredAt: Date()),
+            for: .gemini)
+
+        let estimate = JudgeCost.estimate(
+            pair: pair(width: 768, height: 1024), request: request, provider: .gemini)
+        let projection = JudgeCost.project(estimate, provider: .gemini)
+
+        XCTAssertTrue(projection.isSubCent, "this rate really is sub-cent per comparison")
+        XCTAssertFalse(
+            projection.summary.contains("$0.00"),
+            "a real cost rendered as zero reads as free: \(projection.summary)")
+        XCTAssertTrue(
+            projection.summary.contains("per \(JudgeCost.Projection.batchSize) comparisons"),
+            projection.summary)
+    }
+
+    /// And the other side: a cost the formatter can express is quoted directly,
+    /// not padded into a batch nobody asked about.
+    func testACostAboveOneCentIsQuotedPerComparison() {
+        JudgeCost.Rates.set(
+            .init(inputPerMillion: 50, outputPerMillion: 200, enteredAt: Date()),
+            for: .gemini)
+
+        let estimate = JudgeCost.estimate(
+            pair: pair(width: 768, height: 1024), request: request, provider: .gemini)
+        let projection = JudgeCost.project(estimate, provider: .gemini)
+
+        XCTAssertFalse(projection.isSubCent)
+        XCTAssertFalse(
+            projection.summary.contains("comparisons"),
+            projection.summary)
+        XCTAssertTrue(projection.summary.contains("per comparison"), projection.summary)
+    }
+
+    /// An entered zero is genuinely free and stays zero. "You told me it costs
+    /// nothing" is not the same as "this is too small to show".
+    func testAnExplicitlyFreeRateIsNotDressedUpAsABatch() {
+        JudgeCost.Rates.set(
+            .init(inputPerMillion: 0, outputPerMillion: 0, enteredAt: Date()), for: .gemini)
+
+        let estimate = JudgeCost.estimate(
+            pair: pair(width: 768, height: 1024), request: request, provider: .gemini)
+        let projection = JudgeCost.project(estimate, provider: .gemini)
+
+        XCTAssertEqual(projection.money, 0)
+        XCTAssertFalse(projection.isSubCent)
+    }
+
     func testARateTheyEnteredProducesAFigureAttributedToThem() {
         JudgeCost.Rates.set(
             .init(inputPerMillion: 0.10, outputPerMillion: 0.40, enteredAt: Date()),

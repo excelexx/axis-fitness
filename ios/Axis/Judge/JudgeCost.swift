@@ -239,25 +239,61 @@ enum JudgeCost {
         let money: Double?
         let rateIsStale: Bool
 
-        /// One sentence. Never presents a token count as a cost, and never
-        /// presents an entered rate as though Axis knew it.
+        /// How many comparisons to quote when one of them is worth less than a
+        /// cent.
+        ///
+        /// At a tenth of a dollar per million tokens, one comparison costs
+        /// about fourteen hundredths of a cent — which a currency formatter
+        /// renders as **$0.00**. That is not a rounding nicety, it is the
+        /// misleading underestimate this whole file exists to avoid, arriving
+        /// through the formatter instead of through a price table. Somebody
+        /// reading "$0.00" concludes the feature is free.
+        ///
+        /// A hundred is chosen because it is a plausible amount of use — a
+        /// daily check-in for three months — rather than a round number picked
+        /// to make the arithmetic tidy.
+        static let batchSize = 100
+
+        /// True when one comparison costs less than the smallest unit the
+        /// currency can express.
+        var isSubCent: Bool {
+            guard let money else { return false }
+            return money > 0 && money < 0.01
+        }
+
+        private var currencyCode: String {
+            Locale.current.currency?.identifier ?? "USD"
+        }
+
+        /// One sentence. Never presents a token count as a cost, never presents
+        /// an entered rate as though Axis knew it, and never rounds a real cost
+        /// down to nothing.
         var summary: String {
             let tokenText = "About \(tokens.formatted()) input tokens"
             guard let money else {
                 return """
-                    \(tokenText) per comparison. Axis does not know what \
-                    your key is billed at — free tiers, credits and negotiated rates all \
-                    differ — so it counts tokens rather than guessing at money.
+                    \(tokenText) per comparison. Axis does not know what your key is \
+                    billed at — free tiers, credits and negotiated rates all differ — so \
+                    it counts tokens rather than guessing at money.
                     """
             }
-            let amount = money.formatted(.currency(code: Locale.current.currency?.identifier ?? "USD"))
+
+            let amount: String
+            if isSubCent {
+                let batch = (money * Double(Self.batchSize))
+                    .formatted(.currency(code: currencyCode))
+                amount = "about \(batch) per \(Self.batchSize) comparisons"
+            } else {
+                amount = money.formatted(.currency(code: currencyCode))
+            }
+
             guard rateIsStale else {
                 return "\(tokenText) per comparison — \(amount) at the rate you entered."
             }
             return """
-                \(tokenText) per comparison — \(amount) at the rate you \
-                entered, which is now more than three months old. Check it against your \
-                provider's billing page.
+                \(tokenText) per comparison — \(amount) at the rate you entered, which is \
+                now more than three months old. Check it against your provider's billing \
+                page.
                 """
         }
     }

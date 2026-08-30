@@ -57,6 +57,7 @@ struct ComparisonSettingsView: View {
             #if AXIS_MOCK_AUTH
             scriptedCard
             #endif
+            ratesLink
             transparencyLink
             panelLink
             evaluationLink
@@ -76,6 +77,12 @@ struct ComparisonSettingsView: View {
             }
         }
         .task { await reload() }
+        // `.task` does not run again when a pushed screen is popped, so a rate
+        // entered on "Your rates" — or a panel changed on "Panel" — would leave
+        // the figures above describing the previous configuration. Recomputing
+        // on appearance is cheap: the projection is arithmetic over constants,
+        // with no I/O and no network.
+        .onAppear { projection = Self.projectCost() }
     }
 
     // MARK: - Sections
@@ -514,6 +521,18 @@ struct ComparisonSettingsView: View {
             return "Ask several models and treat disagreement as information."
         }
         return "\(members.count) models, \(members.count) requests per check-in."
+    }
+
+    /// Directly under the usage card, because that is where the token count
+    /// appears and where "what does that cost me" is being asked.
+    private var ratesLink: some View {
+        navigationCard(
+            title: "Your rates",
+            detail: JudgeCost.Rates.configured.isEmpty
+                ? "Turn the token count into money, using your own numbers."
+                : "\(JudgeCost.Rates.configured.count) entered.",
+            destination: { JudgeRateView() }
+        )
     }
 
     private var promptLabLink: some View {
