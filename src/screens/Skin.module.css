@@ -162,6 +162,18 @@
   color: var(--text-muted-2);
 }
 
+/*
+ * The shared text button is a full-width centred footer control. Inside an
+ * axis row it is an action attached to that row, so it reads as a stray label
+ * unless it is pulled left and given the accent.
+ */
+.axis button[type='button']:not(.correctOption) {
+  width: auto;
+  padding: 4px 0;
+  text-align: left;
+  color: var(--accent);
+}
+
 .correct {
   margin-top: 8px;
   padding: 12px;
