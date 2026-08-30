@@ -11,6 +11,7 @@ import { CaptureScreen } from './screens/Capture';
 import { ReadoutScreen } from './screens/Readout';
 import { DashboardScreen } from './screens/Dashboard';
 import { TimelineScreen } from './screens/Timeline';
+import { SkinScreen } from './screens/Skin';
 import { ProfileScreen } from './screens/Profile';
 
 export function App() {
@@ -74,6 +75,8 @@ function renderScreen(screen: ReturnType<typeof useNavigation>['screen']) {
       return <DashboardScreen module="body" />;
     case 'faceDash':
       return <DashboardScreen module="face" />;
+    case 'skin':
+      return <SkinScreen />;
     case 'timeline':
       return <TimelineScreen />;
     case 'profile':

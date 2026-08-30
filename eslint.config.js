@@ -150,9 +150,11 @@ export default tseslint.config(
   },
 
   // Pixel loops. Indexed iteration over typed arrays is the idiom in the image
-  // code and avoids an iterator allocation per pixel in the hottest paths.
+  // code and avoids an iterator allocation per pixel in the hottest paths. The
+  // face pipeline and the model's matrix code are the same idiom over the same
+  // kind of buffer.
   {
-    files: ['src/analysis/**/*.ts'],
+    files: ['src/analysis/**/*.ts', 'src/face/**/*.ts'],
     rules: { '@typescript-eslint/prefer-for-of': 'off' },
   },
 

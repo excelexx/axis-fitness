@@ -1,0 +1,507 @@
+.skin {
+  padding-bottom: 24px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.title {
+  font: 800 30px / 1.05 var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.blank {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note {
+  font: 400 13px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+/* --- type card ------------------------------------------------------ */
+
+.typeCard {
+  background: var(--accent-tint);
+  border-radius: 18px;
+  padding: 20px;
+}
+
+.code {
+  font: 800 44px / 1 var(--font-display);
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.typeName {
+  margin-top: 6px;
+  font: 700 16px / 1.25 var(--font-text);
+}
+
+.typeDescription {
+  margin-top: 8px;
+  font: 400 13px / 1.5 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+/* --- probabilities -------------------------------------------------- */
+
+.probabilities {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.probability {
+  display: grid;
+  grid-template-columns: 92px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+}
+
+.probabilityLabel {
+  font: 600 12px var(--font-text);
+  text-transform: capitalize;
+}
+
+.probabilityTrack {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent-track);
+  overflow: hidden;
+}
+
+.probabilityFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.probabilityValue {
+  font: 700 12px var(--font-text);
+  color: var(--text-muted-2);
+  text-align: right;
+}
+
+/* --- axes ----------------------------------------------------------- */
+
+.axis {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+}
+
+.axisTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.letter {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font: 800 15px var(--font-display);
+  flex: none;
+}
+
+.letterUnsure {
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.axisText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.axisLabel {
+  font: 600 11px var(--font-text);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.axisValue {
+  font: 700 14px var(--font-text);
+}
+
+.axisConfidence {
+  font: 700 13px var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.axisRationale {
+  margin: 6px 0 2px;
+  font: 400 12.5px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.correct {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.correctHint {
+  font: 400 12px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.correctOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.correctOption {
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: 600 12px var(--font-text);
+  text-transform: capitalize;
+  cursor: pointer;
+}
+
+.correctOption:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* --- face map ------------------------------------------------------- */
+
+.mapHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map {
+  width: 100%;
+  max-width: 280px;
+  align-self: center;
+}
+
+.mapOutline {
+  fill: var(--surface);
+  stroke: var(--hairline);
+  stroke-width: 1.5;
+}
+
+.mapRegion {
+  fill: var(--accent);
+}
+
+.mapUnmeasured {
+  fill: none;
+  stroke: var(--hairline);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.mapFeature {
+  fill: var(--text-faint);
+  opacity: 0.55;
+}
+
+/* --- signs ---------------------------------------------------------- */
+
+.sign {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+}
+
+.signTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.signLabel {
+  font: 700 14px var(--font-text);
+}
+
+.signSeverity {
+  font: 800 16px var(--font-display);
+}
+
+.signTrack {
+  display: block;
+  height: 6px;
+  margin: 6px 0;
+  border-radius: 3px;
+  background: var(--accent-track);
+  overflow: hidden;
+}
+
+.signFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.signMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.band {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: 700 10px var(--font-text);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.bandClear {
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.bandMild {
+  background: var(--accent-tint);
+  color: var(--accent-deep, var(--accent));
+}
+
+.bandModerate {
+  background: var(--warn);
+  color: var(--ink);
+}
+
+.bandMarked {
+  background: var(--accent);
+  color: #fff;
+}
+
+.signConfidence {
+  font: 600 11px var(--font-text);
+  color: var(--text-muted);
+}
+
+.signDetail {
+  margin-top: 6px;
+  font: 400 12.5px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.signDrivers {
+  margin-top: 2px;
+  font: 400 11.5px / 1.4 var(--font-text);
+  color: var(--text-faint);
+}
+
+/* --- referrals ------------------------------------------------------ */
+
+.referral {
+  border-left: 3px solid var(--warn);
+  padding-left: 12px;
+}
+
+.referralHead {
+  font: 700 13px var(--font-text);
+}
+
+.referralBody {
+  margin-top: 4px;
+  font: 400 12.5px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+/* --- plan ----------------------------------------------------------- */
+
+.warning {
+  background: var(--warn);
+  border-radius: 14px;
+  padding: 14px;
+  font: 500 13px / 1.45 var(--font-text);
+  color: var(--ink);
+}
+
+.step {
+  display: flex;
+  gap: 10px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+}
+
+.stepIndex {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font: 700 12px var(--font-text);
+  flex: none;
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stepName {
+  font: 700 14px var(--font-text);
+}
+
+.stepFrequency {
+  font: 600 11px var(--font-text);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.stepReason,
+.stepUse {
+  font: 400 12.5px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.stepUse {
+  color: var(--text-faint);
+}
+
+.week {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.night {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.nightName {
+  font: 700 12px var(--font-text);
+  color: var(--accent);
+}
+
+.nightNote {
+  font: 400 12.5px / 1.4 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.ramp {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 8px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+}
+
+.rampWeek {
+  font: 700 12px var(--font-text);
+  color: var(--accent);
+}
+
+.rampBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rampInstruction {
+  font: 500 12.5px / 1.45 var(--font-text);
+}
+
+.rampWatch {
+  font: 400 12px / 1.4 var(--font-text);
+  color: var(--text-muted);
+}
+
+.shopping {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+}
+
+.shoppingTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shoppingName {
+  font: 700 14px var(--font-text);
+}
+
+.shoppingPhase {
+  font: 700 10px var(--font-text);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.shoppingLook {
+  margin-top: 4px;
+  font: 500 12.5px / 1.45 var(--font-text);
+}
+
+.shoppingWhy,
+.shoppingInci,
+.evidence,
+.shoppingNote {
+  margin-top: 3px;
+  font: 400 12px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.shoppingInci,
+.evidence {
+  color: var(--text-faint);
+}
+
+.omission,
+.caution {
+  font: 400 12.5px / 1.45 var(--font-text);
+  color: var(--text-muted-2);
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+}
+
+.standing {
+  font: 400 11.5px / 1.45 var(--font-text);
+  color: var(--text-faint);
+}

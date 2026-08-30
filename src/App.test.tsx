@@ -108,6 +108,43 @@ describe('once unlocked', () => {
     expect(await screen.findByText(/does not open this vault/iu)).toBeInTheDocument();
   }, 60_000);
 
+  /**
+   * The skin analysis all the way through the real stack: the sample history
+   * writes a profile with each face scan, the vault validator lets it back out,
+   * and the screen rebuilds the type, the readings and the routine from the
+   * stored feature vector rather than from a cached copy of the prose.
+   */
+  it('shows the skin analysis, rebuilt from what the vault stored', async () => {
+    const user = await createVaultThroughTheUi();
+    await waitFor(
+      () => {
+        expect(screen.getByText(/^Day \d+$/u)).toBeInTheDocument();
+      },
+      { timeout: 20_000 },
+    );
+
+    await user.click(screen.getByRole('button', { name: /^face$/iu }));
+    await user.click(await screen.findByText(/skin analysis/iu));
+
+    // The type panel: a four-letter code, its axes, and the correction control
+    // that is the only route a real label has into the model.
+    expect(await screen.findByRole('heading', { name: /^skin$/iu })).toBeInTheDocument();
+    expect(screen.getByText(/the four axes/iu)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /not right\?/iu }).length).toBeGreaterThan(0);
+
+    // The readings, with the face map drawn from the measured regions.
+    await user.click(screen.getByRole('button', { name: /^signs$/iu }));
+    expect(await screen.findByText(/readings/iu)).toBeInTheDocument();
+    expect(
+      screen.getByText(/does not screen for skin cancer|not check moles/iu),
+    ).toBeInTheDocument();
+
+    // The plan, which names ingredients and never a brand.
+    await user.click(screen.getByRole('button', { name: /^plan$/iu }));
+    expect(await screen.findByText(/what to buy/iu)).toBeInTheDocument();
+    expect(screen.getByText(/never brands/iu)).toBeInTheDocument();
+  }, 60_000);
+
   it('turns a typed goal into a measurement plan without leaving the device', async () => {
     const user = await createVaultThroughTheUi(false);
     await waitFor(

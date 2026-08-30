@@ -28,6 +28,13 @@ function frameSummary(scans: readonly Scan[]): string {
   return `${frames} frames · day 1 → today`;
 }
 
+/** The subtitle under the skin-analysis link, honest about scans without one. */
+function skinSummary(scans: readonly Scan[]): string {
+  const latest = [...scans].reverse().find((scan) => scan.face !== undefined);
+  if (!latest?.face) return 'no reading yet — scan to build one';
+  return `${latest.face.code} · type, signs and a plan`;
+}
+
 const RANGES = ['30D', '90D', 'ALL'] as const;
 type Range = (typeof RANGES)[number];
 
@@ -35,7 +42,7 @@ const RANGE_DAYS: Record<Range, number> = { '30D': 30, '90D': 90, ALL: 3650 };
 
 const GRID_METRICS: Record<ModuleId, readonly MetricId[]> = {
   body: ['calfLeft', 'calfRight', 'waist', 'shoulderWaistIndex'],
-  face: ['lesionCount', 'rednessIndex', 'textureUniformity', 'pihCoverage'],
+  face: ['lesionCount', 'rednessIndex', 'oilinessIndex', 'darkCircleIndex'],
 };
 
 export function DashboardScreen({ module }: { module: ModuleId }) {
@@ -133,7 +140,24 @@ export function DashboardScreen({ module }: { module: ModuleId }) {
               </span>
             </button>
           ) : (
-            <LesionZones scans={scans} />
+            <>
+              <button
+                type="button"
+                className={styles.timelineLink}
+                onClick={() => {
+                  go('skin');
+                }}
+              >
+                <span>
+                  <span className={styles.timelineTitle}>Skin analysis</span>
+                  <span className={styles.timelineSub}>{skinSummary(scans)}</span>
+                </span>
+                <span className={styles.timelineArrow}>
+                  <ArrowRight size={20} />
+                </span>
+              </button>
+              <LesionZones scans={scans} />
+            </>
           )}
         </>
       )}

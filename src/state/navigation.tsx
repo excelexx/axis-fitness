@@ -18,6 +18,7 @@ export const SCREENS = [
   'timeline',
   'faceEmpty',
   'faceDash',
+  'skin',
   'profile',
 ] as const;
 
@@ -36,6 +37,7 @@ export const SCREEN_TAB: Record<ScreenId, TabId | null> = {
   timeline: 'body',
   faceEmpty: 'face',
   faceDash: 'face',
+  skin: 'face',
   profile: 'profile',
 };
 
