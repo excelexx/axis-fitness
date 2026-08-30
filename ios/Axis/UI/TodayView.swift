@@ -578,6 +578,7 @@ struct TrackerListView: View {
     @State private var loadError: String?
     @State private var showingCreate = false
     @State private var createdTargetId: String?
+    @State private var latestSkinCode: String?
 
     private var visible: [TrackerRow] {
         scope == .all ? rows : rows.filter { $0.cadenceInfo.state != .waiting }
@@ -591,6 +592,19 @@ struct TrackerListView: View {
                 PrimaryButton(title: "New face scan") { showingCreate = true }
                     .disabled(!loaded || loadError != nil)
                     .padding(.bottom, 2)
+
+                // Skin analysis is a different question from a tracker — "what
+                // is my skin like" rather than "has this one thing changed" —
+                // so it sits above the list rather than inside it.
+                if scope == .all {
+                    NavigationLink {
+                        SkinView()
+                    } label: {
+                        skinCard
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens your skin type, readings and routine")
+                }
 
                 if !loaded {
                     ProgressView("Opening Face history…")
@@ -640,6 +654,27 @@ struct TrackerListView: View {
             .refreshable { await reload() }
         }
         .module(scope.module)
+    }
+
+    private var skinCard: some View {
+        Card(style: .tint) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Skin analysis")
+                    .font(AxisFont.display(20, .heavy))
+                Text(skinSubtitle)
+                    .font(AxisFont.text(13, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+            }
+        }
+    }
+
+    /// Honest about a tab that has never been scanned, rather than implying a
+    /// reading is waiting behind it.
+    private var skinSubtitle: String {
+        guard let code = latestSkinCode else {
+            return "No reading yet — scan on bare skin to build one"
+        }
+        return "\(code) · type, fourteen readings and a plan"
     }
 
     private func trackerCard(_ row: TrackerRow) -> some View {
@@ -702,6 +737,10 @@ struct TrackerListView: View {
                 ))
             }
             rows = built.sorted { byUrgency($0.cadenceInfo, $1.cadenceInfo) }
+            // Cheap: one decode of the account record, already in memory from
+            // the calls above, and it keeps the card honest about whether there
+            // is a reading behind it.
+            latestSkinCode = try SkinStore.latest(in: vault)?.code
             loadError = nil
             loaded = true
         } catch {

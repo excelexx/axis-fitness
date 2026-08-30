@@ -119,6 +119,24 @@ struct SkinFrame {
         chinV = clamp(localV(geometry.chin), mouth + 0.25, mouth + 1.40)
     }
 
+    /// A frame with no face behind it, for the schematic the readout draws.
+    ///
+    /// The map is built through the same `SkinRegions.shape` the measurement
+    /// uses, so it cannot drift out of step with where a region actually is —
+    /// but it has to draw the same picture whoever is looking at it, so the
+    /// vertical anchors are the anthropometric means rather than the last
+    /// face's.
+    init(schematic: (browV: Double, mouthV: Double, chinV: Double, noseV: Double)) {
+        origin = .zero
+        unit = 1
+        cos = 1
+        sin = 0
+        browV = schematic.browV
+        noseV = schematic.noseV
+        mouthV = schematic.mouthV
+        chinV = schematic.chinV
+    }
+
     func toLocal(x: Int, y: Int) -> (u: Double, v: Double) {
         let dx = Double(x) - Double(origin.x)
         let dy = Double(y) - Double(origin.y)

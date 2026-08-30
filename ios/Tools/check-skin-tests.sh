@@ -20,7 +20,11 @@ trap 'rm -rf "$WORK"' EXIT
 
 SOURCES=()
 for file in Axis/Skin/*.swift; do
-  [[ "$file" == *"+Image.swift" ]] && continue
+  # UIKit and AccountStore are not available against the macOS SDK, and the
+  # whole point of the split is that everything else is.
+  case "$file" in
+    *"+Image.swift"|*"SkinStore.swift") continue ;;
+  esac
   SOURCES+=("$file")
 done
 for file in AxisTests/Skin*.swift; do
