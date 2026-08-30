@@ -85,16 +85,28 @@ enum SkinTexture {
         return out
     }
 
-    /// Replace everything outside the mask with the mask's own mean.
+    /// Extend the masked values outwards, so no filter ever sees the boundary.
     ///
     /// Not tidiness — necessity. The skin mask's boundary is the silhouette,
     /// the lash line and the edge of the lips, and across all three the luma
-    /// steps by a hundred units in one pixel. A Gaussian at sigma 5 reaches
-    /// fifteen pixels, so a forehead pixel well inside the mask still has the
-    /// hairline inside its kernel, and that step swamps the two-unit ridge of
-    /// an actual wrinkle. Masking *after* filtering cannot help: by then the
-    /// boundary has already leaked into every pixel within the kernel's reach.
-    static func fillOutside(_ values: [Double], mask: [UInt8]) -> [Double] {
+    /// steps sharply. A Gaussian at sigma 5 reaches fifteen pixels, so a
+    /// forehead pixel well inside the mask still has the hairline inside its
+    /// kernel, and that step swamps the two-unit ridge of an actual wrinkle.
+    /// Masking *after* filtering cannot help: by then the boundary has already
+    /// leaked into every pixel within the kernel's reach.
+    ///
+    /// Filling with the region's mean is not enough either, and that is worth
+    /// stating because it was tried. Skin near the silhouette is darker than
+    /// skin at the centre — that is the shape of a face — so a constant fill
+    /// leaves a step of its own at the boundary, tens of luma units tall.
+    /// Measured on a fixture, that residual step alone put a crow's-feet
+    /// reading of 71/100 on a face with no lines drawn on it at all.
+    ///
+    /// So the values are pushed outward instead: each ring of empty pixels
+    /// takes the mean of its filled neighbours, repeatedly, until the fill
+    /// reaches past the largest kernel. The boundary stops existing rather than
+    /// being moved.
+    static func fillOutside(_ values: [Double], mask: [UInt8], width: Int, rings: Int = 18) -> [Double] {
         var sum = 0.0
         var count = 0
         for index in 0..<mask.count where mask[index] == 1 {
@@ -103,9 +115,35 @@ enum SkinTexture {
         }
         guard count > 0 else { return values }
         let mean = sum / Double(count)
+        let height = values.count / max(1, width)
 
-        var out = [Double](repeating: mean, count: values.count)
-        for index in 0..<mask.count where mask[index] == 1 { out[index] = values[index] }
+        var out = values
+        var filled = mask
+        for index in 0..<out.count where filled[index] != 1 { out[index] = mean }
+
+        for _ in 0..<rings {
+            var next = filled
+            var changed = false
+            for y in 0..<height {
+                for x in 0..<width {
+                    let index = y * width + x
+                    guard filled[index] != 1 else { continue }
+                    var total = 0.0
+                    var neighbours = 0
+                    if x > 0, filled[index - 1] == 1 { total += out[index - 1]; neighbours += 1 }
+                    if x < width - 1, filled[index + 1] == 1 { total += out[index + 1]; neighbours += 1 }
+                    if y > 0, filled[index - width] == 1 { total += out[index - width]; neighbours += 1 }
+                    if y < height - 1, filled[index + width] == 1 { total += out[index + width]; neighbours += 1 }
+                    guard neighbours > 0 else { continue }
+                    out[index] = total / Double(neighbours)
+                    next[index] = 1
+                    changed = true
+                }
+            }
+            filled = next
+            if !changed { break }
+        }
+
         return out
     }
 
@@ -143,6 +181,24 @@ enum SkinTexture {
         sigma: Double
     ) -> RidgeField {
         let smoothed = gaussianBlur(grey, width: width, height: height, sigma: sigma)
+        /*
+         * Why the curvature test alone is not enough.
+         *
+         * Frangi accepts a positive principal curvature — the signature of a
+         * dark valley. The rim of a *bright* patch has one too: walking outward
+         * from a highlight the luma falls and then flattens, which is concave
+         * up. So an oily forehead grows a ring of apparent wrinkle around every
+         * patch of shine, and the lines reading rises with the oil rather than
+         * with the lines. Comparing against a local background does not fix it,
+         * because a background that includes the bright interior is above the
+         * rim by construction.
+         *
+         * What actually separates them is that a valley has higher ground on
+         * *both* sides and a rim has it on one. So each candidate is sampled
+         * across its own principal direction, and both shoulders have to be
+         * brighter than the floor. That is the definition of a crease.
+         */
+        let shoulder = max(1.5, sigma * 2)
         var strength = [Double](repeating: 0, count: grey.count)
         var orientation = [Double](repeating: 0, count: grey.count)
         var structure = [Double](repeating: 0, count: grey.count)
@@ -177,11 +233,21 @@ enum SkinTexture {
                 // negative one and is dropped rather than counted as a crease.
                 guard big > 0 else { continue }
 
+                // Both shoulders brighter than the floor, sampled across the
+                // principal direction. This is what rejects the rim of a
+                // highlight, which has higher ground on one side only.
+                let across = 0.5 * atan2(2 * lxy, lxx - lyy)
+                let nx = Foundation.cos(across) * shoulder
+                let ny = Foundation.sin(across) * shoulder
+                let floorValue = smoothed[i]
+                guard let left = sample(smoothed, width, height, Double(x) - nx, Double(y) - ny),
+                      let right = sample(smoothed, width, height, Double(x) + nx, Double(y) + ny),
+                      left > floorValue, right > floorValue else { continue }
+
                 principal[i] = big
                 blobness[i] = abs(small) / abs(big)
                 structure[i] = hypot(first, second)
 
-                let across = 0.5 * atan2(2 * lxy, lxx - lyy)
                 orientation[i] = wrap(across + .pi / 2)
             }
         }
@@ -475,7 +541,7 @@ enum SkinTexture {
         let minArea = 3
         let blobs = SkinMorphology.labelBlobs(
             spots, width: width, height: height,
-            minArea: minArea, maxArea: maxArea, maxElongation: 2.2
+            minArea: minArea, maxArea: maxArea, maxElongation: 2.2, minFill: 0.5
         )
         guard !blobs.isEmpty else { return .none }
 
@@ -567,6 +633,16 @@ enum SkinTexture {
         var delta = abs(wrap(a) - wrap(b))
         if delta > .pi / 2 { delta = .pi - delta }
         return delta
+    }
+
+    /// Nearest-neighbour sample, nil outside the frame.
+    private static func sample(
+        _ values: [Double], _ width: Int, _ height: Int, _ x: Double, _ y: Double
+    ) -> Double? {
+        let ix = Int(x.rounded())
+        let iy = Int(y.rounded())
+        guard ix >= 0, iy >= 0, ix < width, iy < height else { return nil }
+        return values[iy * width + ix]
     }
 
     private static func wrap(_ angle: Double) -> Double {

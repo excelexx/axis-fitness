@@ -87,27 +87,36 @@ struct SkinFrame {
     let chinV: Double
 
     init(geometry: SkinGeometry) {
-        origin = CGPoint(
+        // Computed into locals first: a closure over `self` before every stored
+        // property is assigned is not allowed, and the helper below needs the
+        // frame it is about to define.
+        let centre = CGPoint(
             x: (geometry.leftPupil.x + geometry.rightPupil.x) / 2,
             y: (geometry.leftPupil.y + geometry.rightPupil.y) / 2
         )
-        unit = max(4, geometry.interocular)
+        let scale = max(4, geometry.interocular)
         let radians = geometry.roll * .pi / 180
-        cos = Foundation.cos(radians)
-        sin = Foundation.sin(radians)
+        let cosine = Foundation.cos(radians)
+        let sine = Foundation.sin(radians)
 
         func localV(_ point: CGPoint) -> Double {
-            let dx = Double(point.x - origin.x)
-            let dy = Double(point.y - origin.y)
-            return (-dx * sin + dy * cos) / unit
+            let dx = Double(point.x - centre.x)
+            let dy = Double(point.y - centre.y)
+            return (-dx * sine + dy * cosine) / scale
         }
 
         // Clamped to ranges a face can actually have. A landmark Vision placed
         // badly should degrade the region map, not invert it.
+        let mouth = clamp(localV(geometry.mouthCentre), 0.70, 1.70)
+
+        origin = centre
+        unit = scale
+        cos = cosine
+        sin = sine
         browV = clamp(localV(geometry.browCentre), -0.85, -0.08)
         noseV = clamp(localV(geometry.noseTip), 0.35, 1.25)
-        mouthV = clamp(localV(geometry.mouthCentre), 0.70, 1.70)
-        chinV = clamp(localV(geometry.chin), mouthV + 0.25, mouthV + 1.40)
+        mouthV = mouth
+        chinV = clamp(localV(geometry.chin), mouth + 0.25, mouth + 1.40)
     }
 
     func toLocal(x: Int, y: Int) -> (u: Double, v: Double) {
@@ -205,9 +214,14 @@ enum SkinRegions {
         case .periorbitalRight:
             return SkinRegionShape(u: 0.50, v: em * 0.27, ru: 0.40, rv: em * 0.17)
         case .crowsFeetLeft:
-            return SkinRegionShape(u: -1.02, v: em * 0.04, ru: 0.28, rv: 0.26)
+            // At the outer canthus, not on the temple. The pupil sits half a
+            // unit from centre and the eye is about a quarter of a unit wide, so
+            // the outer corner is near 0.85 — pushing this out to 1.02 put the
+            // region on the curve of the temple, where the falloff of the face
+            // itself reads as line structure on everyone.
+            return SkinRegionShape(u: -0.88, v: em * 0.04, ru: 0.26, rv: 0.24)
         case .crowsFeetRight:
-            return SkinRegionShape(u: 1.02, v: em * 0.04, ru: 0.28, rv: 0.26)
+            return SkinRegionShape(u: 0.88, v: em * 0.04, ru: 0.26, rv: 0.24)
         case .cheekLeft:
             return SkinRegionShape(u: -0.78, v: em * 0.68, ru: 0.42, rv: em * 0.32)
         case .cheekRight:

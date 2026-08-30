@@ -49,7 +49,7 @@ enum SkinFeatureExtractor {
 
         // Filled once and reused: this is the image every derivative operator
         // below actually reads.
-        let greyFilled = SkinTexture.fillOutside(grey, mask: geometry.skinMask)
+        let greyFilled = SkinTexture.fillOutside(grey, mask: geometry.skinMask, width: width)
 
         // Scales: a wrinkle at this working resolution is two to five pixels
         // across, expressed in interocular units to stay independent of how
@@ -480,7 +480,7 @@ enum SkinFeatureExtractor {
         let maxArea = max(minArea + 2, Int((Double.pi * (unit / 9) * (unit / 9)).rounded()))
         let blobs = SkinMorphology.labelBlobs(
             spots, width: width, height: height,
-            minArea: minArea, maxArea: maxArea, maxElongation: 2.5
+            minArea: minArea, maxArea: maxArea, maxElongation: 2.5, minFill: 0.45
         )
         guard !blobs.isEmpty else { return SpotMeasure() }
 
@@ -514,7 +514,7 @@ enum SkinFeatureExtractor {
         for index in negated.indices { negated[index] = -redness[index] }
 
         let field = SkinTexture.multiScaleRidges(
-            SkinTexture.fillOutside(negated, mask: mask),
+            SkinTexture.fillOutside(negated, mask: mask, width: width),
             width: width, height: height, sigmas: [max(0.8, unit / 50)]
         )
 
@@ -544,7 +544,7 @@ enum SkinFeatureExtractor {
     ) -> LesionMeasure {
         let redness = raster.redness()
         let detail = SkinTexture.bandPass(
-            SkinTexture.fillOutside(redness, mask: mask),
+            SkinTexture.fillOutside(redness, mask: mask, width: width),
             width: width, height: height, sigma: max(1.0, unit / 24), ratio: 2.0
         )
 
@@ -564,7 +564,7 @@ enum SkinFeatureExtractor {
         let maxArea = max(minArea + 4, Int((Double.pi * (unit / 8) * (unit / 8)).rounded()))
         let blobs = SkinMorphology.labelBlobs(
             spots, width: width, height: height,
-            minArea: minArea, maxArea: maxArea, maxElongation: 2.5
+            minArea: minArea, maxArea: maxArea, maxElongation: 2.5, minFill: 0.45
         )
         guard !blobs.isEmpty else { return LesionMeasure() }
 

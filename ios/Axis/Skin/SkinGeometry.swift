@@ -83,6 +83,32 @@ enum SkinGeometryError: Error, LocalizedError {
     }
 }
 
+/// The landmarks the mask builder needs, independent of who found them.
+///
+/// This seam exists so the geometry is testable. Vision's detector is a CNN
+/// trained on photographs: it will not fire on a drawn fixture, and there are no
+/// photographs in this repository to give it. Testing mask construction through
+/// it would therefore mean either shipping a face or not testing at all.
+///
+/// Splitting the two lets Vision do the job it is good at — finding a real face
+/// — while everything downstream of "here are the points" is exercised against
+/// known ground truth. It is also the honest division of labour: Apple's
+/// detector is not the part of this that needs my test coverage.
+struct SkinFacePoints {
+    var leftPupil: CGPoint
+    var rightPupil: CGPoint
+    var browCentre: CGPoint
+    var mouthCentre: CGPoint
+    var chin: CGPoint
+    var noseTip: CGPoint
+    /// Jaw and lower cheeks. Vision's contour does not go over the forehead.
+    var contour: [CGPoint]
+    /// Eyes, brows and lips — cut out of the skin mask by position.
+    var occluders: [[CGPoint]]
+    /// How much to trust all of the above, 0..1.
+    var confidence: Double
+}
+
 enum SkinLandmarks {
 
     /// Locate the face and build its masks.
@@ -146,15 +172,49 @@ enum SkinLandmarks {
         let roll = Double(atan2(rightPupil.y - leftPupil.y, max(1, rightPupil.x - leftPupil.x)))
             * 180 / .pi
 
+        let eyeMid = CGPoint(x: (leftPupil.x + rightPupil.x) / 2, y: (leftPupil.y + rightPupil.y) / 2)
+        let points = SkinFacePoints(
+            leftPupil: leftPupil,
+            rightPupil: rightPupil,
+            browCentre: browCentre == .zero
+                ? CGPoint(x: eyeMid.x, y: eyeMid.y - CGFloat(interocular) * 0.35)
+                : browCentre,
+            mouthCentre: mouthCentre == .zero
+                ? CGPoint(x: eyeMid.x, y: eyeMid.y + CGFloat(interocular) * 1.12)
+                : mouthCentre,
+            chin: chin,
+            noseTip: noseTip,
+            contour: contourPoints,
+            occluders: [leftEyePoints, rightEyePoints, leftBrowPoints, rightBrowPoints, outerLipPoints],
+            confidence: Double(face.confidence)
+        )
+        _ = roll
+        return try geometry(in: raster, points: points)
+    }
+
+    /// Build the masks and the frame from landmarks that have already been
+    /// found. The Vision path above funnels into this, and so do the tests.
+    static func geometry(in raster: SkinRaster, points: SkinFacePoints) throws -> SkinGeometry {
+        let interocular = Double(hypot(
+            points.rightPupil.x - points.leftPupil.x,
+            points.rightPupil.y - points.leftPupil.y
+        ))
+        guard interocular > 8 else { throw SkinGeometryError.tooSmall }
+
+        let roll = Double(atan2(
+            points.rightPupil.y - points.leftPupil.y,
+            max(1, points.rightPupil.x - points.leftPupil.x)
+        )) * 180 / .pi
+
         let masks = buildMasks(
             raster: raster,
             interocular: interocular,
-            leftPupil: leftPupil,
-            rightPupil: rightPupil,
-            browCentre: browCentre,
-            chin: chin,
-            contour: contourPoints,
-            occluders: [leftEyePoints, rightEyePoints, leftBrowPoints, rightBrowPoints, outerLipPoints]
+            leftPupil: points.leftPupil,
+            rightPupil: points.rightPupil,
+            browCentre: points.browCentre,
+            chin: points.chin,
+            contour: points.contour,
+            occluders: points.occluders
         )
 
         let coverage = Double(count(of: masks.face)) / Double(max(1, raster.count))
@@ -164,16 +224,16 @@ enum SkinLandmarks {
             raster: raster,
             faceMask: masks.face,
             skinMask: masks.skin,
-            leftPupil: leftPupil,
-            rightPupil: rightPupil,
-            browCentre: browCentre == .zero ? CGPoint(x: (leftPupil.x + rightPupil.x) / 2, y: (leftPupil.y + rightPupil.y) / 2 - CGFloat(interocular) * 0.35) : browCentre,
-            mouthCentre: mouthCentre == .zero ? CGPoint(x: (leftPupil.x + rightPupil.x) / 2, y: (leftPupil.y + rightPupil.y) / 2 + CGFloat(interocular) * 1.12) : mouthCentre,
-            chin: chin,
-            noseTip: noseTip,
+            leftPupil: points.leftPupil,
+            rightPupil: points.rightPupil,
+            browCentre: points.browCentre,
+            mouthCentre: points.mouthCentre,
+            chin: points.chin,
+            noseTip: points.noseTip,
             interocular: interocular,
             roll: roll,
             box: bounds(of: masks.face, width: raster.width, height: raster.height),
-            confidence: Double(face.confidence),
+            confidence: points.confidence,
             faceCoverage: coverage
         )
     }

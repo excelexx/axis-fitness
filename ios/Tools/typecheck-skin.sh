@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Typecheck the platform-independent half of the Skin subsystem.
+# Compile the platform-independent half of the Skin subsystem.
 #
 # `make verify` needs Xcode. This does not: everything below the image decoder
 # and the Vision call is pure arithmetic on a byte buffer, so it compiles
@@ -35,6 +35,7 @@ PURE=(
   Axis/Skin/SkinIngredients.swift
   Axis/Skin/SkinRoutine.swift
   Axis/Skin/SkinSafety.swift
+  Axis/Skin/SkinAnalysis.swift
 )
 
 # Deduplicated: swiftc rejects the same filename twice, and the list is edited
@@ -44,6 +45,11 @@ for file in $(printf '%s\n' "${PURE[@]}" | awk '!seen[$0]++'); do
   [ -f "$file" ] && EXISTING+=("$file")
 done
 
-echo "Typechecking ${#EXISTING[@]} platform-independent Skin files…"
-swiftc -typecheck "${EXISTING[@]}"
+echo "Compiling ${#EXISTING[@]} platform-independent Skin files…"
+# A real compile, not `-typecheck`. Definite initialisation — using a property
+# before every stored one is assigned — is a SIL diagnostic, so `-typecheck`
+# reports a clean bill of health on code that will not build.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+swiftc -c -O -wmo -module-name AxisSkinCheck -o "$WORK/skin.o" "${EXISTING[@]}"
 echo "OK — note this does not cover UIKit, Vision, SwiftUI or the tests."

@@ -144,6 +144,17 @@ enum SkinMorphology {
         var elongation: Double {
             Double(max(width, height)) / Double(max(1, min(width, height)))
         }
+
+        /// Share of the bounding box the blob actually fills.
+        ///
+        /// A filled disc is about 0.79. A band-pass run over the *edge* of
+        /// something larger than the filter's scale produces curved ring
+        /// fragments, and those have a squarish bounding box they barely
+        /// occupy — so elongation alone lets them through, and a field of
+        /// pigmented marks gets counted a second time as pores.
+        var fill: Double {
+            Double(area) / Double(max(1, width * height))
+        }
     }
 
     /// 8-connected blobs inside an area gate, optionally rejecting elongated
@@ -160,7 +171,8 @@ enum SkinMorphology {
         height: Int,
         minArea: Int,
         maxArea: Int,
-        maxElongation: Double = .infinity
+        maxElongation: Double = .infinity,
+        minFill: Double = 0
     ) -> [Blob] {
         var seen = [UInt8](repeating: 0, count: mask.count)
         var stack: [Int] = []
@@ -204,7 +216,7 @@ enum SkinMorphology {
 
             guard area >= minArea, area <= maxArea else { continue }
             let blob = Blob(area: area, width: maxX - minX + 1, height: maxY - minY + 1)
-            guard blob.elongation <= maxElongation else { continue }
+            guard blob.elongation <= maxElongation, blob.fill >= minFill else { continue }
             blobs.append(blob)
         }
 
