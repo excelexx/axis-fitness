@@ -8,8 +8,8 @@ a clearly labeled Body cadence preference boundary, unit preferences, model-key
 settings, account-wide storage reporting, Face backup/restore, and account
 controls. Reminder preferences and connected services remain omitted until those
 capabilities exist, following the unavailable-capability rule below. The native
-project still needs a dedicated test target before the persistence scenarios in
-Phase 1 can be automated in XCTest.
+project now includes an `AxisTests` target for Body-roadmap persistence and
+analysis coverage; broader You-tab persistence scenarios remain future work.
 
 Scope: redesign the native iOS `You` tab as the place where a person teaches Axis about themselves and controls how Axis works for them. This work must not alter the Body tab or its data flow.
 
@@ -106,7 +106,10 @@ Move the existing operational controls from `ProfileView` into a separate Settin
 - account/sign-out controls when authentication exists;
 - help, privacy, terms, and app information.
 
-Preserve the current key, backup, restore, storage, lock, and erase behavior during the visual reorganization. Authentication and passphrase removal are separate projects; the You redesign must not silently change either system.
+Preserve model-key, backup, restore, storage, and erase behavior during visual
+reorganization. Authentication is now Apple/Google through Firebase; You owns
+sign-out and freshly reauthenticated account deletion, while local scan data
+remains partitioned by account.
 
 ## 3. Navigation model
 
@@ -159,7 +162,10 @@ struct AxisRoutine: Codable, Equatable {
 
 Final field names should reuse existing domain types where they already exist. Do not couple this work to unfinished Body models. Store Body cadence as a preference boundary until the Body implementation exposes a stable interface.
 
-For the first implementation, persist profile preferences locally using the same account/vault boundary as the rest of the app. Avoid scattering individual settings across `@AppStorage`; expose them through one store so account scoping and future migration remain possible.
+For the first implementation, persist profile preferences locally using the same
+account-scoped store boundary as the rest of the app. Avoid scattering individual
+settings across `@AppStorage`; expose them through one store so account scoping
+and future migration remain possible.
 
 ## 5. Screen states
 
@@ -267,7 +273,7 @@ Privacy                                       >
 - The root screen contains no progress score, due card, recommendation, trend, or recent-evidence feed.
 - Profile, focus, routine, and unit changes persist across relaunches.
 - Optional personal information can be skipped.
-- Existing backup, restore, comparison key, storage, lock, and erase controls remain reachable and functional.
+- Existing backup, restore, comparison key, storage, sign-out, and account-deletion controls remain reachable and functional.
 - Destructive controls require confirmation and are not placed beside routine preferences.
 - The screen works with no Body scan implementation and does not modify Body-owned files.
 - VoiceOver exposes meaningful labels and values for every editable row.
@@ -280,6 +286,6 @@ Privacy                                       >
 - Face progress presentation;
 - Apple Health implementation;
 - cloud sync;
-- authentication backend selection;
+- additional identity providers beyond Apple and Google;
 - subscription management;
 - progress badges or social profiles.

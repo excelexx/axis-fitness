@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Axis — a goal-driven body & face scan tracker. Fully local, encrypted at rest, zero network egress.",
+  "description": "Axis — an account-scoped body and face scan tracker with local scan history.",
   "license": "MIT",
   "engines": {
     "node": ">=20.11"
@@ -26,6 +26,7 @@
     "check:no-key": "node tools/check-no-key.mjs"
   },
   "dependencies": {
+    "firebase": "12.18.0",
     "react": "19.2.0",
     "react-dom": "19.2.0"
   },

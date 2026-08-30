@@ -40,7 +40,8 @@ export interface StorageStatus {
  * Asks for persistent storage, and reports what was granted.
  *
  * Safe to call repeatedly: `persist()` returns the existing grant rather than
- * re-prompting, so this can run on every unlock without pestering anyone.
+ * re-prompting, so this can run whenever an account store opens without
+ * pestering anyone.
  */
 export async function requestPersistence(): Promise<PersistenceState> {
   const storage = navigator.storage as StorageManager | undefined;

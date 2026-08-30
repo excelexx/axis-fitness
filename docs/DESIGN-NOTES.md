@@ -26,11 +26,11 @@ colour. Orange and blue are never mixed inside a screen.
 original copy describes a product with a server, and this build has none, so it
 first became "Nothing syncs, because there is nowhere to sync to."
 
-That then became false in the other direction. Face check-ins now send a
+That then became false in the other direction. Face check-ins can send a
 photograph to a model API, so a blanket "nothing leaves" line would be the same
 error with the opposite sign. The copy now names which flow it is about: the
-measured-metrics flow on the Body tab uploads nothing and says so, while the
-setup screen states plainly that check-in photos are sent to Gemini. A privacy
+measured-metrics flow on the Body tab uploads nothing, while the You and legal
+surfaces state plainly that check-in photos can be sent to Gemini. A privacy
 claim in the product's own voice has to survive the product changing under it.
 
 **Hard-coded numbers became computed ones.** The design shows `.486` for the
@@ -55,8 +55,18 @@ include them. They are inline SVG that inherit `currentColor`.
 
 **The status bar shows the real clock,** not 9:41.
 
-**Two screens were added.** Setup and unlock. The prototype had nothing to
-protect; a build that stores daily body photographs does.
+**The entrance is account based.** The passphrase setup, lock, and unlock
+screens were removed. A signed-out person sees one welcome surface with Apple
+and Google; a returning Firebase session is restored before the matching local
+data partition is opened.
+
+**The tab bar has four equal destinations.** The handoff's raised centre plus
+was removed. Body and Face each own a bounded new-scan action inside their own
+screen, so an action never has ambiguous module context.
+
+**Desktop and landscape layouts are bounded.** A phone fills a narrow viewport;
+larger viewports centre a 390-point app frame. Primary actions have a useful
+maximum width instead of stretching across the full screen.
 
 **Copy was added where the design had no state for it.** An empty Today screen,
 a dashboard with no scans, a timeline with fewer than two scans, a capture screen
@@ -85,5 +95,6 @@ written in the handoff's voice.
   "Frame 1 of 2" and then jumps to the readout; this build walks all the poses
   and only then measures, but there is no per-frame review step.
 - **Timeline scrubbing** is a play button, not a draggable scrubber.
-- **Onboarding before the first goal**, low-confidence recovery flows, and the
-  missed-day/streak-break state are still product questions, as the handoff says.
+- **The guided tutorial is deferred.** No coach mark or blocking first-run tour
+  ships in this phase. Low-confidence recovery flows and the missed-day /
+  streak-break state are still product questions, as the handoff says.

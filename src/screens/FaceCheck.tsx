@@ -98,11 +98,12 @@ export function FaceCheckScreen() {
   const trendLine = describeTrend(trend);
   const weight = weightOf(checkIns);
   const standingLine = describeStanding(trend);
+  const cameraActive = target !== null && !adding;
 
-  // The key lives in the vault, so it is only readable while unlocked.
+  // The key lives in the current account's local store, never in the bundle.
   useEffect(() => {
     void (async () => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen) return;
       const stored = await loadApiKey(vault);
       if (stored.length > 0) setApiKey(stored);
@@ -112,7 +113,7 @@ export function FaceCheckScreen() {
   // --- load ----------------------------------------------------------------
   useEffect(() => {
     void (async () => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen) return;
       const loaded = await listTargets(vault);
       setTargets(loaded);
@@ -130,7 +131,7 @@ export function FaceCheckScreen() {
     setNotice(null);
     setConfirmRemove(false);
     void (async () => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen || targetId === null) {
         setCheckIns([]);
         return;
@@ -145,7 +146,7 @@ export function FaceCheckScreen() {
     baselineSkinRef.current = null;
     setHint(null);
     void (async () => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen || !baseline) return;
       const stored = await vault.getBlob(baseline.blobId).catch(() => undefined);
       if (!stored) return;
@@ -178,6 +179,12 @@ export function FaceCheckScreen() {
 
   // --- camera --------------------------------------------------------------
   useEffect(() => {
+    // The creation screen has no <video>. Wait until a tracker exists so the
+    // resolved stream can be attached to an actual preview element.
+    if (!cameraActive) {
+      setCamera('starting');
+      return;
+    }
     let cancelled = false;
     void (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -209,10 +216,10 @@ export function FaceCheckScreen() {
       for (const track of streamRef.current?.getTracks() ?? []) track.stop();
       streamRef.current = null;
     };
-  }, []);
+  }, [cameraActive]);
 
   const addTarget = async () => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!vault?.isOpen || draft.trim() === '') return;
     // Everything on a face that people track is something they want less of;
     // "unspecified" stays available for anything that does not fit.
@@ -226,14 +233,14 @@ export function FaceCheckScreen() {
   };
 
   const changeCadence = async (choice: CadenceChoice) => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!vault?.isOpen || target === null) return;
     const updated = await setCadence(vault, target, daysForChoice(choice));
     setTargets((current) => current.map((item) => (item.id === updated.id ? updated : item)));
   };
 
   const removeTarget = async () => {
-    const vault = actions.vault();
+    const vault = actions.store();
     if (!vault?.isOpen || target === null) return;
     await deleteTarget(vault, target.id);
     const remaining = targets.filter((item) => item.id !== target.id);
@@ -251,7 +258,7 @@ export function FaceCheckScreen() {
    */
   const submit = useCallback(
     async (capture: () => Promise<{ bytes: Uint8Array; mimeType: string }>) => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen || target === null || busy) return;
 
       setBusy(true);
@@ -374,7 +381,7 @@ export function FaceCheckScreen() {
   // --- render --------------------------------------------------------------
   if (target === null || adding) {
     return (
-      <Screen label="Start a face check-in">
+      <Screen className={styles.faceCheck} label="Start a face check-in">
         <ScreenTitle>What do you want to watch?</ScreenTitle>
         <Paragraph>
           Name it the way you would say it — “my acne”, “under-eye puffiness”, “redness on my
@@ -419,7 +426,7 @@ export function FaceCheckScreen() {
             }}
             disabled={draft.trim() === ''}
           >
-            Start tracking
+            New face scan
           </PrimaryButton>
         </Card>
         {adding && (
@@ -444,7 +451,7 @@ export function FaceCheckScreen() {
   }
 
   return (
-    <Screen label={`Check in on ${target.label}`}>
+    <Screen className={styles.faceCheck} label={`Check in on ${target.label}`}>
       <ScreenTitle>{target.label}</ScreenTitle>
 
       <div className={styles.viewfinder}>
@@ -595,22 +602,25 @@ export function FaceCheckScreen() {
             setAdding(true);
           }}
         >
-          + Track something else
+          Track something else
         </QuietButton>
       </div>
 
-      {/* Deleting is permanent — it removes encrypted photographs with no
+      {/* Deleting is permanent — it removes locally stored photographs with no
           undo — so it gets the same tap-twice pattern as erasing the device,
           not a single click. */}
       <TextButton
+        aria-label={
+          confirmRemove
+            ? `Confirm permanent deletion of “${target.label}” and its photos`
+            : `Stop tracking “${target.label}” and delete its photos`
+        }
         onClick={() => {
           if (confirmRemove) void removeTarget();
           else setConfirmRemove(true);
         }}
       >
-        {confirmRemove
-          ? `Tap again to permanently delete “${target.label}”`
-          : `Stop tracking “${target.label}” and delete its photos`}
+        {confirmRemove ? 'Tap again to permanently delete' : 'Stop tracking and delete photos'}
       </TextButton>
       {confirmRemove && (
         <TextButton
@@ -692,8 +702,8 @@ function NoKeyNotice({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <div className={styles.keyPrompt}>
       <p className={styles.keyPromptText}>
-        No model key yet, so check-ins are saved but not compared. The key is yours, stored
-        encrypted on this device.
+        No model key yet, so check-ins are saved but not compared. The key is yours and stays in
+        this account&rsquo;s local device storage.
       </p>
       <QuietButton onClick={onOpenSettings}>Add a model key</QuietButton>
     </div>

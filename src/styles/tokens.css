@@ -54,8 +54,7 @@
 
   /* Default accent: the Body palette. Screens that belong to a module set
      .moduleBody or .moduleFace and override these; screens outside a module
-     (setup, unlock) inherit the primary accent rather than rendering with an
-     undefined colour. */
+     inherit the primary accent rather than rendering with an undefined colour. */
   --accent: #ff5a3d;
   --accent-tint: #ffe7e1;
   --accent-deep: #c4402a;

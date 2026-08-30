@@ -42,19 +42,19 @@ The implementation foundation is complete. It supports capture, protected local
 history, photo comparison, guarded analysis records, export, and deletion. It is
 not a validated anthropometric product.
 
-| Capability | Current status | User-visible claim allowed |
-| --- | --- | --- |
-| Guided progress photos | Implemented | Real front/back photos and dates |
-| Camera-guided full capture | Implemented | Calibrated front/side/back RGB views |
-| LiDAR-assisted full capture | Implemented on supported devices | Saved RGB/depth provenance when depth was actually captured |
-| Live/post-capture quality evidence | Implemented foundation | Capture guidance and input-quality status only |
-| Protected account-scoped history | Implemented | Saved locally for the signed-in account |
-| Photo timeline and visual comparison | Implemented | Same-angle visual comparison |
-| Candidate analysis record | Implemented foundation | No candidate is shown without a validation claim |
-| Circumference extraction | Not implemented for release | Withheld |
-| Body composition or fitness score | Not in scope | Never shown |
-| Numeric longitudinal change | Guarded but not enabled | Visual-only until route-specific repeatability and MDC are established |
-| Validation study | **Not executed** | No measurement claim |
+| Capability                           | Current status                   | User-visible claim allowed                                             |
+| ------------------------------------ | -------------------------------- | ---------------------------------------------------------------------- |
+| Guided progress photos               | Implemented                      | Real front/back photos and dates                                       |
+| Camera-guided full capture           | Implemented                      | Calibrated front/side/back RGB views                                   |
+| LiDAR-assisted full capture          | Implemented on supported devices | Saved RGB/depth provenance when depth was actually captured            |
+| Live/post-capture quality evidence   | Implemented foundation           | Capture guidance and input-quality status only                         |
+| Protected account-scoped history     | Implemented                      | Saved locally for the signed-in account                                |
+| Photo timeline and visual comparison | Implemented                      | Same-angle visual comparison                                           |
+| Candidate analysis record            | Implemented foundation           | No candidate is shown without a validation claim                       |
+| Circumference extraction             | Not implemented for release      | Withheld                                                               |
+| Body composition or fitness score    | Not in scope                     | Never shown                                                            |
+| Numeric longitudinal change          | Guarded but not enabled          | Visual-only until route-specific repeatability and MDC are established |
+| Validation study                     | **Not executed**                 | No measurement claim                                                   |
 
 ## 3. Delivered implementation foundation
 
@@ -63,8 +63,9 @@ not a validated anthropometric product.
 - The Body tab opens on a dashboard rather than directly in the camera.
 - Loading, empty, and populated dashboard states are backed by the protected
   Body library.
-- A first-check-in coach points to the add control without inserting fake data.
-- The add sheet offers two explicit choices:
+- A bounded **New body scan** action lives inside the Body dashboard; there is
+  no floating global add control or first-run coach in this release.
+- Its chooser offers two explicit choices:
   - **Progress photos:** guided front and back photographs.
   - **Full body scan:** guided front, side, and back held views using the most
     complete route the device can actually supply.

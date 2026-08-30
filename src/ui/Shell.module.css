@@ -5,8 +5,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: var(--device-w);
-  height: var(--device-h);
+  width: min(var(--device-w), 100vw);
+  height: min(var(--device-h), 100dvh);
   overflow: hidden;
   color: var(--ink);
   background: var(--bg);
@@ -14,7 +14,11 @@
   box-shadow: 0 30px 80px rgb(28 28 30 / 22%);
 }
 
-@media (max-width: 430px), (max-height: 860px) {
+/* Only phone-width viewports become edge-to-edge. A short desktop window is
+   still a desktop: expanding the 390px app to the full laptop width made every
+   card and action look stretched. The min() sizing above already lets the
+   frame shorten gracefully when vertical space is limited. */
+@media (max-width: 430px) {
   .frame {
     width: 100%;
     height: 100dvh;
@@ -83,6 +87,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .screen::-webkit-scrollbar {
@@ -92,9 +97,9 @@
 .tabBar {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   align-items: center;
-  padding: 10px 10px 20px;
+  padding: 8px 10px 12px;
   padding-bottom: max(20px, env(safe-area-inset-bottom));
   background: var(--bg);
   border-top: 1px solid var(--hairline);
@@ -105,7 +110,11 @@
   flex-direction: column;
   gap: 5px;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 48px;
   color: var(--tab-inactive);
+  touch-action: manipulation;
 }
 
 .tab[aria-current='page'] {
@@ -115,21 +124,4 @@
 .tabLabel {
   font: 700 10.5px var(--font-text);
   color: inherit;
-}
-
-.tabCentre {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.centreButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 58px;
-  height: 42px;
-  color: #fff;
-  background: var(--body);
-  border-radius: 16px;
 }

@@ -13,7 +13,15 @@ import { formatShortDate } from '../domain/time';
 import type { MetricId, ModuleId, Scan } from '../domain/types';
 import { useNavigation } from '../state/navigation';
 import { useAppState } from '../state/store';
-import { Axis, Bars, Grid2, MetricTile, Overline, Segmented } from '../ui/components';
+import {
+  Axis,
+  Bars,
+  Grid2,
+  MetricTile,
+  Overline,
+  PrimaryButton,
+  Segmented,
+} from '../ui/components';
 import { ArrowRight } from '../ui/icons';
 import { Screen } from '../ui/Shell';
 import { chartBars, metricView } from './derive';
@@ -40,7 +48,7 @@ const GRID_METRICS: Record<ModuleId, readonly MetricId[]> = {
 
 export function DashboardScreen({ module }: { module: ModuleId }) {
   const { data } = useAppState();
-  const { go } = useNavigation();
+  const { go, goCapture } = useNavigation();
   const [range, setRange] = useState<Range>('30D');
   const now = Date.now();
 
@@ -65,6 +73,14 @@ export function DashboardScreen({ module }: { module: ModuleId }) {
         <h1 className={styles.title}>{module === 'body' ? 'Body' : 'Face'}</h1>
         <Segmented options={RANGES} value={range} onChange={setRange} label="Range" />
       </header>
+
+      <PrimaryButton
+        onClick={() => {
+          goCapture(module);
+        }}
+      >
+        {module === 'body' ? 'New body scan' : 'New face scan'}
+      </PrimaryButton>
 
       {scans.length === 0 ? (
         <p className={styles.blank}>

@@ -96,7 +96,9 @@ struct BodyPrimaryButton: View {
         Button(action: action) {
             Group {
                 if busy {
-                    ProgressView().tint(.white)
+                    ProgressView()
+                        .tint(.white)
+                        .accessibilityHidden(true)
                 } else {
                     Text(title)
                         .font(BodyFont.display(18, .heavy))
@@ -111,6 +113,10 @@ struct BodyPrimaryButton: View {
             .opacity(isEnabled ? 1 : 0.46)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(title)
+        .accessibilityValue(busy ? "In progress" : "")
     }
 }
 
@@ -131,6 +137,9 @@ struct BodyQuietButton: View {
                 .opacity(isEnabled ? 1 : 0.46)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(title)
     }
 }
 
@@ -192,7 +201,7 @@ struct BodyScanChooser: View {
                             Spacer(minLength: 4)
                             Image(systemName: "arrow.right")
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(Module.body.accent.accent)
+                                .foregroundStyle(Module.body.accent.deep)
                         }
                         .padding(15)
                         .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
@@ -231,7 +240,6 @@ struct BodyDashboardScreen: View {
     let isLoaded: Bool
     let loadFailed: Bool
     let recoveryWarning: String?
-    let showFirstScanTutorial: Bool
     let onAdd: () -> Void
     let onRetryLoad: () -> Void
     let onDismissRecoveryWarning: () -> Void
@@ -251,67 +259,43 @@ struct BodyDashboardScreen: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Body")
-                        .font(BodyFont.display(31, .heavy))
-                        .tracking(-0.5)
-                        .foregroundStyle(Tokens.ink)
-                        .padding(.trailing, 66)
-                        .accessibilityAddTraits(.isHeader)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Body")
+                    .font(BodyFont.display(31, .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(Tokens.ink)
+                    .accessibilityAddTraits(.isHeader)
 
-                    if let recoveryWarning, isLoaded, !loadFailed {
-                        BodyRecoveryNotice(
-                            message: recoveryWarning,
-                            onDismiss: onDismissRecoveryWarning
-                        )
-                    }
+                BodyPrimaryButton(title: "New body scan", action: onAdd)
+                    .disabled(!isLoaded || loadFailed)
+                    .accessibilityHint("Choose progress photos or a full scan")
 
-                    if !isLoaded {
-                        loadingContent
-                    } else if loadFailed {
-                        loadFailureContent
-                    } else if !hasCaptures {
-                        emptyContent
-                    } else {
-                        populatedContent
-                    }
+                if let recoveryWarning, isLoaded, !loadFailed {
+                    BodyRecoveryNotice(
+                        message: recoveryWarning,
+                        onDismiss: onDismissRecoveryWarning
+                    )
                 }
-                .padding(.horizontal, Tokens.screenPad)
-                .padding(.top, 18)
-                .padding(.bottom, 112)
-                .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityHidden(showFirstScanTutorial)
 
-            if showFirstScanTutorial {
-                BodyFirstScanCoachOverlay()
-                    .zIndex(2)
+                if !isLoaded {
+                    loadingContent
+                } else if loadFailed {
+                    loadFailureContent
+                } else if !hasCaptures {
+                    emptyContent
+                } else {
+                    populatedContent
+                }
             }
-
-            Button(action: onAdd) {
-                Image(systemName: "plus")
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
-                    .background(Module.body.accent.deep, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 10)
-            .padding(.trailing, Tokens.screenPad)
-            .disabled(!isLoaded || loadFailed)
-            .opacity((!isLoaded || loadFailed) ? 0.48 : 1)
-            .accessibilityLabel("New Body check-in")
-            .accessibilityHint(showFirstScanTutorial
-                ? "Start your first guided Body scan or progress photos"
-                : "Choose progress photos or a full scan")
-            .zIndex(3)
+            .padding(.horizontal, Tokens.screenPad)
+            .padding(.top, 18)
+            .padding(.bottom, 112)
+            .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Tokens.bg)
     }
 
@@ -526,32 +510,6 @@ private struct BodyRecoveryNotice: View {
         .padding(14)
         .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         .accessibilityElement(children: .contain)
-    }
-}
-
-private struct BodyFirstScanCoachOverlay: View {
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.opacity(0.62)
-                .ignoresSafeArea()
-
-            VStack(alignment: .trailing, spacing: 8) {
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 30, weight: .bold))
-                Text("Do your first scan")
-                    .font(BodyFont.display(22, .heavy))
-                Text("Tap + to save guided photos or start the fullest scan this iPhone supports.")
-                    .font(BodyFont.text(14, .semibold))
-                    .lineSpacing(4)
-            }
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.trailing)
-            .frame(maxWidth: 285, alignment: .trailing)
-            .padding(.top, 72)
-            .padding(.trailing, Tokens.screenPad)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Do your first scan. Tap the plus button to save guided photos or start the fullest scan this iPhone supports.")
     }
 }
 

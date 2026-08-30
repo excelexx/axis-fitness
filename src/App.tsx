@@ -1,66 +1,89 @@
-import { useAppActions, useAppState, AppProvider } from './state/store';
-import { NavigationProvider, useNavigation } from './state/navigation';
 import { useEffect } from 'react';
-import { useAutoLock } from './state/useAutoLock';
-import { requestPersistence } from './storage/durability';
-import { seedSampleHistory } from './sample/history';
-import { Shell } from './ui/Shell';
-import { LockScreen, SetupScreen } from './screens/Gate';
-import { TodayScreen } from './screens/Today';
-import { ChatScreen } from './screens/Chat';
-import { ModuleEmptyScreen } from './screens/ModuleEmpty';
-import { CaptureScreen } from './screens/Capture';
-import { ReadoutScreen } from './screens/Readout';
+import { AuthProvider, useAuthState } from './auth/AuthContext';
+import { getDefaultAuthClient } from './auth/firebaseClient';
+import type { AuthClient, AuthUser } from './auth/types';
 import { DashboardScreen } from './screens/Dashboard';
-import { TimelineScreen } from './screens/Timeline';
-import { ProfileScreen } from './screens/Profile';
 import { FaceCheckScreen } from './screens/FaceCheck';
+import { RestoringScreen, StorageFailureScreen, WelcomeScreen } from './screens/Gate';
+import { ModuleEmptyScreen } from './screens/ModuleEmpty';
+import { ProfileScreen } from './screens/Profile';
+import { ReadoutScreen } from './screens/Readout';
+import { TimelineScreen } from './screens/Timeline';
+import { TodayScreen } from './screens/Today';
+import { CaptureScreen } from './screens/Capture';
+import { ChatScreen } from './screens/Chat';
+import { NavigationProvider, useNavigation } from './state/navigation';
+import { AppProvider, useAppState } from './state/store';
+import { requestPersistence } from './storage/durability';
+import { Shell } from './ui/Shell';
 
-export function App() {
+export function App({ authClient = getDefaultAuthClient() }: { authClient?: AuthClient }) {
   return (
-    <AppProvider seedSampleHistory={seedSampleHistory}>
+    <AuthProvider client={authClient}>
+      <AccountEntrance />
+    </AuthProvider>
+  );
+}
+
+function AccountEntrance() {
+  const auth = useAuthState();
+
+  if (auth.status === 'restoring') {
+    return (
+      <Shell tabs={false}>
+        <RestoringScreen />
+      </Shell>
+    );
+  }
+
+  if (!auth.user) {
+    return (
+      <Shell tabs={false}>
+        <WelcomeScreen />
+      </Shell>
+    );
+  }
+
+  // Firebase can publish account A -> account B directly (for example after
+  // another tab changes the persisted session). The key makes the account
+  // boundary synchronous: no reducer state, navigation, or open store from A
+  // survives even one render under B's identity.
+  return <SignedInApp key={auth.user.id} account={auth.user} />;
+}
+
+function SignedInApp({ account }: { account: AuthUser }) {
+  return (
+    <AppProvider account={account}>
       <NavigationProvider>
-        <Root />
+        <SignedInRoot />
       </NavigationProvider>
     </AppProvider>
   );
 }
 
-function Root() {
-  const { phase, data } = useAppState();
-  const actions = useAppActions();
+function SignedInRoot() {
+  const { phase, error } = useAppState();
   const { screen } = useNavigation();
 
-  // Ask the browser to keep this origin's storage. The whole record lives in
-  // IndexedDB with no server copy, so eviction is not a cache miss — it is the
-  // loss of the only baseline the app has. Safe to re-run: an existing grant
-  // short-circuits before any prompt.
+  // Ask the browser to retain this origin's storage. The current account owns
+  // one local partition and there is no server copy of scans or photographs.
   useEffect(() => {
     if (phase !== 'ready') return;
     void requestPersistence();
   }, [phase]);
 
-  useAutoLock({
-    enabled: phase === 'ready',
-    minutes: data.settings.autoLockMinutes,
-    lockOnHide: data.settings.lockOnHide,
-    onLock: actions.lock,
-  });
-
   if (phase === 'loading') {
-    return <Shell tabs={false}>{null}</Shell>;
-  }
-  if (phase === 'setup') {
     return (
       <Shell tabs={false}>
-        <SetupScreen />
+        <RestoringScreen message="Opening your local history…" />
       </Shell>
     );
   }
-  if (phase === 'locked') {
+
+  if (phase === 'failed') {
     return (
       <Shell tabs={false}>
-        <LockScreen />
+        <StorageFailureScreen message={error} />
       </Shell>
     );
   }

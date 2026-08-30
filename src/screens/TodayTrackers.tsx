@@ -40,7 +40,7 @@ export function TodayTrackers() {
 
   useEffect(() => {
     void (async () => {
-      const vault = actions.vault();
+      const vault = actions.store();
       if (!vault?.isOpen) return;
       const targets = await listTargets(vault);
       const built = await Promise.all(

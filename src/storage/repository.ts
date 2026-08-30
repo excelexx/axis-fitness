@@ -1,7 +1,6 @@
 /**
- * The application's view of the vault: typed collections in, validated domain
- * objects out. Nothing above this layer ever sees an `unknown`, and nothing
- * below it ever sees a plaintext record.
+ * The application's view of account storage: typed collections in, validated
+ * domain objects out. Nothing above this layer ever sees an `unknown`.
  */
 
 import {
@@ -22,7 +21,7 @@ import {
   type Scan,
   type Settings,
 } from '../domain/types';
-import type { Vault } from './vault';
+import type { DataStore } from './dataStore';
 
 const COLLECTIONS = {
   goals: 'goals',
@@ -53,13 +52,13 @@ export interface AppData {
  * rather than taking the whole app down — one corrupt scan should not make a
  * year of history unreadable.
  */
-export async function loadAll(vault: Vault): Promise<AppData> {
+export async function loadAll(store: DataStore): Promise<AppData> {
   const [rawGoals, rawScans, rawModules, rawSettings, rawProfile] = await Promise.all([
-    vault.list(COLLECTIONS.goals),
-    vault.list(COLLECTIONS.scans),
-    vault.list(COLLECTIONS.modules),
-    vault.get(COLLECTIONS.app, 'settings'),
-    vault.get(COLLECTIONS.app, 'profile'),
+    store.list(COLLECTIONS.goals),
+    store.list(COLLECTIONS.scans),
+    store.list(COLLECTIONS.modules),
+    store.get(COLLECTIONS.app, 'settings'),
+    store.get(COLLECTIONS.app, 'profile'),
   ]);
 
   const goals = rawGoals.map((row) => safeParse(goalValidator, row)).filter(isPresent);
@@ -85,36 +84,36 @@ export async function loadAll(vault: Vault): Promise<AppData> {
   };
 }
 
-export async function saveGoal(vault: Vault, goal: Goal): Promise<void> {
-  await vault.put(COLLECTIONS.goals, goal.id, goalValidator(goal));
+export async function saveGoal(store: DataStore, goal: Goal): Promise<void> {
+  await store.put(COLLECTIONS.goals, goal.id, goalValidator(goal));
 }
 
-export async function deleteGoal(vault: Vault, id: string): Promise<void> {
-  await vault.delete(COLLECTIONS.goals, id);
+export async function deleteGoal(store: DataStore, id: string): Promise<void> {
+  await store.delete(COLLECTIONS.goals, id);
 }
 
-export async function saveScan(vault: Vault, scan: Scan): Promise<void> {
-  await vault.put(COLLECTIONS.scans, scan.id, scanValidator(scan));
+export async function saveScan(store: DataStore, scan: Scan): Promise<void> {
+  await store.put(COLLECTIONS.scans, scan.id, scanValidator(scan));
 }
 
 /** Removes a scan and the photographs it owns. */
-export async function deleteScan(vault: Vault, scan: Scan): Promise<void> {
+export async function deleteScan(store: DataStore, scan: Scan): Promise<void> {
   for (const frame of scan.frames) {
-    await vault.deleteBlob(frame.blobId);
+    await store.deleteBlob(frame.blobId);
   }
-  await vault.delete(COLLECTIONS.scans, scan.id);
+  await store.delete(COLLECTIONS.scans, scan.id);
 }
 
-export async function saveModule(vault: Vault, module: ModuleState): Promise<void> {
-  await vault.put(COLLECTIONS.modules, module.id, moduleStateValidator(module));
+export async function saveModule(store: DataStore, module: ModuleState): Promise<void> {
+  await store.put(COLLECTIONS.modules, module.id, moduleStateValidator(module));
 }
 
-export async function saveSettings(vault: Vault, settings: Settings): Promise<void> {
-  await vault.put(COLLECTIONS.app, 'settings', settingsValidator(settings));
+export async function saveSettings(store: DataStore, settings: Settings): Promise<void> {
+  await store.put(COLLECTIONS.app, 'settings', settingsValidator(settings));
 }
 
-export async function saveProfile(vault: Vault, profile: Profile): Promise<void> {
-  await vault.put(COLLECTIONS.app, 'profile', profileValidator(profile));
+export async function saveProfile(store: DataStore, profile: Profile): Promise<void> {
+  await store.put(COLLECTIONS.app, 'profile', profileValidator(profile));
 }
 
 function isPresent<T>(value: T | undefined): value is T {

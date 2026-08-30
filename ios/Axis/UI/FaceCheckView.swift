@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 
 /// The whole check-in loop on one screen: baseline, comparability gate, judge
 /// call, verdict, trend, history, cadence — mirroring `FaceCheck.tsx`.
@@ -15,6 +16,7 @@ struct FaceCheckView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var camera = CameraController()
 
     @State private var target: FaceTarget?
@@ -28,6 +30,7 @@ struct FaceCheckView: View {
     @State private var showingKeySheet = false
     @State private var photoPickerItem: PhotosPickerItem?
     @State private var apiKey = ""
+    @State private var announcedHints: Set<String> = []
 
     private var baseline: FaceCheckIn? { checkIns.first }
     private var latest: FaceCheckIn? { checkIns.count > 1 ? checkIns.last : nil }
@@ -75,17 +78,45 @@ struct FaceCheckView: View {
 
                     cadenceEditor(target: target)
                     deleteControl(target: target)
+                } else if let errorText {
+                    Card(style: .tint) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("Face history unavailable")
+                                .font(AxisFont.display(18, .heavy))
+                            Text(errorText)
+                                .font(AxisFont.text(13, .medium))
+                            Button("Try again") {
+                                Task { await loadAndStartCamera() }
+                            }
+                            .font(AxisFont.text(13.5, .bold))
+                            .foregroundStyle(Module.face.accent.deep)
+                            .frame(minWidth: 96, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                } else {
+                    ProgressView("Opening Face history…")
+                        .font(AxisFont.text(13, .medium))
+                        .frame(maxWidth: .infinity, minHeight: 120)
                 }
             }
-            .padding()
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 28)
+            .frame(maxWidth: Tokens.readableMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Tokens.bg)
         .navigationTitle(target?.label ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .module(.face)
-        .task { await load() }
-        .onAppear { camera.start() }
+        .task { await loadAndStartCamera() }
         .onDisappear { camera.stop() }
+        .onChange(of: liveHintText) { _, hint in
+            announceFramingHint(hint)
+        }
         .sheet(isPresented: $showingKeySheet, onDismiss: { Task { await loadKey() } }) {
             NavigationStack { ComparisonSettingsView(showsDismissButton: true) }
         }
@@ -116,11 +147,16 @@ struct FaceCheckView: View {
                         .background(.black.opacity(0.55), in: Capsule())
                         .foregroundStyle(.white)
                         .padding(.bottom, 14)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .aspectRatio(3.0 / 4.0, contentMode: .fit)
-        .frame(maxHeight: 380)
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Face scan camera")
+        .accessibilityValue(viewfinderAccessibilityValue)
     }
 
     private var liveHintText: String? {
@@ -131,6 +167,28 @@ struct FaceCheckView: View {
         return Comparability.framingHintText(hint)
     }
 
+    private var viewfinderAccessibilityValue: String {
+        if camera.authorizationDenied {
+            return "Camera unavailable or permission denied"
+        }
+        if let liveHintText {
+            return "Reference photo overlay active. Framing guidance: \(liveHintText)"
+        }
+        if referenceImage != nil {
+            return "Live preview with reference photo overlay"
+        }
+        return "Live camera preview"
+    }
+
+    private func announceFramingHint(_ hint: String?) {
+        guard let hint, announcedHints.count < 4,
+              announcedHints.insert(hint).inserted else { return }
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: "Framing guidance: \(hint)"
+        )
+    }
+
     @State private var referenceSkinFraction: Double?
 
     @ViewBuilder
@@ -139,6 +197,7 @@ struct FaceCheckView: View {
              ? "Take your first selfie — this becomes the baseline. If you already have older photos, start from one of those and you can see a comparison straight away instead of waiting."
              : "Line yourself up with the faded photo, then take the shot. Same spot and same light as last time is close enough.")
             .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -150,6 +209,10 @@ struct FaceCheckView: View {
             shoot(target: target)
         }
         .disabled(busy || !camera.isRunning)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .accessibilityLabel(baseline == nil ? "Set baseline" : "Check in")
+        .accessibilityValue(busy ? "In progress" : "")
 
         PhotosPicker(selection: $photoPickerItem, matching: .images) {
             Text(baseline == nil ? "Start from an existing photo" : "Use a photo from your library")
@@ -159,7 +222,11 @@ struct FaceCheckView: View {
                 .foregroundStyle(Tokens.textMuted2)
                 .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity, alignment: .center)
         .disabled(busy)
+        .accessibilityLabel(baseline == nil ? "Start from an existing photo" : "Use a photo from your library")
+        .accessibilityHint("Opens your photo library")
         .onChange(of: photoPickerItem) { _, item in
             guard let item else { return }
             Task {
@@ -178,6 +245,8 @@ struct FaceCheckView: View {
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Add a model key") { showingKeySheet = true }
                 .font(.footnote)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .padding(12)
         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
@@ -246,15 +315,28 @@ struct FaceCheckView: View {
     private func cadenceEditor(target: FaceTarget) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("CHECKING IN").font(.caption2.bold()).foregroundStyle(.tertiary)
-            Picker("Cadence", selection: Binding(
-                get: { choiceForDays(target.cadenceDays) },
-                set: { newChoice in changeCadence(newChoice) }
-            )) {
-                ForEach(CadenceChoice.allCases) { choice in Text(choice.rawValue).tag(choice) }
+            if dynamicTypeSize.isAccessibilitySize {
+                Picker("Cadence", selection: cadenceBinding(for: target)) {
+                    ForEach(CadenceChoice.allCases) { choice in Text(choice.rawValue).tag(choice) }
+                }
+                .pickerStyle(.menu)
+                .frame(minHeight: 44)
+                .disabled(busy || deleting)
+            } else {
+                Picker("Cadence", selection: cadenceBinding(for: target)) {
+                    ForEach(CadenceChoice.allCases) { choice in Text(choice.rawValue).tag(choice) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(busy || deleting)
             }
-            .pickerStyle(.segmented)
-            .disabled(busy || deleting)
         }
+    }
+
+    private func cadenceBinding(for target: FaceTarget) -> Binding<CadenceChoice> {
+        Binding(
+            get: { choiceForDays(target.cadenceDays) },
+            set: { newChoice in changeCadence(newChoice) }
+        )
     }
 
     private func deleteControl(target: FaceTarget) -> some View {
@@ -269,9 +351,14 @@ struct FaceCheckView: View {
                      : "Stop tracking \u{201c}\(target.label)\u{201d} and delete its photos")
                     .font(.footnote)
             }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
             .disabled(busy || deleting)
             if confirmRemove {
-                Button("Cancel") { confirmRemove = false }.font(.footnote)
+                Button("Cancel") { confirmRemove = false }
+                    .font(.footnote)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                     .disabled(deleting)
             }
         }
@@ -282,10 +369,19 @@ struct FaceCheckView: View {
 
     @MainActor
     private func load() async {
-        guard let vault = model.store else { return }
+        guard let vault = model.store else {
+            errorText = "This account's local record is unavailable."
+            return
+        }
         do {
             let targets = try await FaceStore.listTargets(in: vault)
             target = targets.first { $0.id == targetId }
+            guard target != nil else {
+                checkIns = []
+                errorText = "This tracker is no longer available."
+                await loadKey()
+                return
+            }
             checkIns = try await FaceStore.listCheckIns(targetId: targetId, in: vault)
             errorText = nil
             noticeText = nil
@@ -305,6 +401,12 @@ struct FaceCheckView: View {
             errorText = "Could not load this tracker."
         }
         await loadKey()
+    }
+
+    @MainActor
+    private func loadAndStartCamera() async {
+        await load()
+        if target != nil { camera.start() }
     }
 
     private func loadKey() async {
@@ -475,6 +577,8 @@ private struct HistoryThumbnail: View {
 
             Text(caption).font(.caption2).foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityDescription)
         .task {
             guard let vault, let data = try? await vault.getBlob(id: checkIn.blobId) else { return }
             image = UIImage(data: data)
@@ -495,5 +599,26 @@ private struct HistoryThumbnail: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "d MMM"
         return "\(mark) \(formatter.string(from: checkIn.at))"
+    }
+
+    private var accessibilityDescription: String {
+        let result: String
+        if isBaseline {
+            result = "Baseline photo"
+        } else if let verdict = checkIn.verdict {
+            switch verdict.direction {
+            case .improved: result = "Improved"
+            case .worse: result = "Worse"
+            case .unchanged: result = "No visible change"
+            case .unclear: result = "Unclear comparison"
+            }
+        } else {
+            result = "Photo without a comparison"
+        }
+
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return "\(result), \(formatter.string(from: checkIn.at))"
     }
 }

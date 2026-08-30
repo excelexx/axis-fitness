@@ -23,7 +23,33 @@ const ALLOWED_HOSTS = [
   // change to what the app promises — see src/security/egress.ts. It stays a
   // single named host so this check keeps its teeth for everything else.
   'generativelanguage.googleapis.com',
+  // Firebase Authentication's audited transport and popup helper. These
+  // strings remain in the tree-shaken SDK even in an unconfigured build; CSP,
+  // Trusted Types, the runtime guard, and the generated service-worker list
+  // decide which are callable for the configured deployment.
+  'identitytoolkit.googleapis.com',
+  'securetoken.googleapis.com',
+  'apis.google.com',
+  'www.google.com', // reCAPTCHA constants bundled by Firebase Auth; not allowed by Axis at runtime
+  'localhost', // Firebase's internal request-URI fallback constant
 ];
+
+const configuredAuthDomain = (process.env.VITE_FIREBASE_AUTH_DOMAIN ?? '').trim();
+if (configuredAuthDomain) {
+  if (configuredAuthDomain.includes('/') || configuredAuthDomain.includes(':')) {
+    console.error('Egress check failed: VITE_FIREBASE_AUTH_DOMAIN must be a bare HTTPS host.');
+    process.exit(1);
+  }
+  const configuredAuthUrl = new URL(`https://${configuredAuthDomain}`);
+  if (configuredAuthUrl.hostname !== configuredAuthDomain) {
+    console.error('Egress check failed: VITE_FIREBASE_AUTH_DOMAIN is not a valid hostname.');
+    process.exit(1);
+  }
+  // This must be the same environment used for the build. A configured dist
+  // checked without its exact auth domain therefore fails instead of silently
+  // accepting any firebaseapp.com or custom-domain suffix.
+  ALLOWED_HOSTS.push(configuredAuthDomain);
+}
 
 const files = [];
 (function walk(dir) {
@@ -62,4 +88,4 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`Egress check passed: ${files.length} files, no external origins.`);
+console.log(`Egress check passed: ${files.length} files, only approved external origins.`);

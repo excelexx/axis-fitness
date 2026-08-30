@@ -1,7 +1,7 @@
 {
   "name": "Axis — scan tracker",
   "short_name": "Axis",
-  "description": "Goal-driven body and face scan tracking. Everything stays on your device.",
+  "description": "Account-scoped body and face tracking with local scan history.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

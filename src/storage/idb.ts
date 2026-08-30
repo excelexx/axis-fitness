@@ -125,7 +125,7 @@ export function deleteDatabase(name: string): Promise<void> {
       reject(request.error ?? new Error('Could not delete the local database'));
     };
     request.onblocked = () => {
-      resolve(); // deletion completes once other tabs close
+      reject(new Error('Local history is still open in another Axis tab. Close it and try again.'));
     };
   });
 }

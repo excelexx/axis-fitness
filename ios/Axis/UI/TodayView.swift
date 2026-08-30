@@ -10,6 +10,29 @@ private struct TrackerRow: Identifiable {
     var latest: FaceCheckIn? { checkIns.last }
 }
 
+private struct LocalHistoryFailure: View {
+    let message: String
+    let retry: () -> Void
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        Card(style: .tint) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Local history unavailable")
+                    .font(AxisFont.display(18, .heavy))
+                Text(message)
+                    .font(AxisFont.text(13, .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Try again", action: retry)
+                    .font(AxisFont.text(13.5, .bold))
+                    .foregroundStyle(accent.deep)
+                    .frame(minWidth: 96, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+        }
+    }
+}
+
 /// The daily orientation surface.
 ///
 /// Today deliberately leads with meaning rather than measurements: the next
@@ -50,6 +73,10 @@ struct TodayDashboardView: View {
 
                 if !loaded {
                     loadingState
+                } else if let loadError {
+                    LocalHistoryFailure(message: loadError) {
+                        Task { await reload() }
+                    }
                 } else if rows.isEmpty {
                     firstRun
                 } else {
@@ -83,6 +110,7 @@ struct TodayDashboardView: View {
                         .font(AxisFont.display(30, .heavy))
                         .tracking(-0.6)
                         .foregroundStyle(Tokens.ink)
+                        .accessibilityAddTraits(.isHeader)
                 }
 
                 Spacer(minLength: 12)
@@ -100,7 +128,7 @@ struct TodayDashboardView: View {
                         }
                     }
                     .font(AxisFont.text(11, .bold))
-                    .foregroundStyle(Module.body.accent.accent)
+                    .foregroundStyle(Module.body.accent.deep)
                     .padding(.horizontal, 14)
                     .frame(height: 42)
                     .background(Module.body.accent.tint, in: Capsule())
@@ -137,7 +165,6 @@ struct TodayDashboardView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 11) {
                     Overline("Start here", tint: .white)
-                        .opacity(0.78)
                     Text("Choose something\nworth noticing")
                         .font(AxisFont.display(28, .heavy))
                         .tracking(-0.6)
@@ -145,7 +172,7 @@ struct TodayDashboardView: View {
                     Text("Your first photo becomes the reference. Axis will help you repeat the view and tell you when the evidence supports a direction.")
                         .font(AxisFont.text(13.5, .medium))
                         .lineSpacing(5)
-                        .foregroundStyle(.white.opacity(0.88))
+                        .foregroundStyle(.white)
                     HStack {
                         Text("Set my first focus")
                             .font(AxisFont.display(16, .heavy))
@@ -153,7 +180,7 @@ struct TodayDashboardView: View {
                         Image(systemName: "arrow.right")
                             .font(.system(size: 16, weight: .bold))
                             .frame(width: 44, height: 44)
-                            .foregroundStyle(Module.body.accent.accent)
+                            .foregroundStyle(Module.body.accent.deep)
                             .background(.white, in: Circle())
                     }
                     .foregroundStyle(.white)
@@ -161,7 +188,7 @@ struct TodayDashboardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
                 .background(
-                    Module.body.accent.accent,
+                    Module.body.accent.deep,
                     in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous)
                 )
             }
@@ -181,7 +208,7 @@ struct TodayDashboardView: View {
                     Spacer()
                     Image(systemName: "arrow.right")
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Module.body.accent.accent)
+                        .foregroundStyle(Module.body.accent.deep)
                 }
                 .padding(.vertical, 15)
                 .padding(.horizontal, 17)
@@ -239,31 +266,12 @@ struct TodayDashboardView: View {
             .buttonStyle(.plain)
         }
 
-        if let loadError {
-            Button {
-                Task { await reload() }
-            } label: {
-                HStack {
-                    Text(loadError)
-                        .font(AxisFont.text(12.5, .medium))
-                        .foregroundStyle(Tokens.textMuted2)
-                    Spacer()
-                    Text("Retry")
-                        .font(AxisFont.text(12.5, .bold))
-                        .foregroundStyle(Module.body.accent.accent)
-                }
-                .padding(14)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
     }
 
     private func primaryAction(_ row: TrackerRow) -> some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Overline(row.cadenceInfo.state == .noBaseline ? "Set your baseline" : "Check-in due", tint: .white)
-                    .opacity(0.76)
                 Text(row.target.label)
                     .font(AxisFont.display(24, .heavy))
                     .foregroundStyle(.white)
@@ -272,7 +280,7 @@ struct TodayDashboardView: View {
                      ? "One photo · about 30 sec"
                      : "Repeat the same view · about 30 sec")
                     .font(AxisFont.text(13, .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white)
             }
             Spacer(minLength: 4)
             Image(systemName: "arrow.right")
@@ -309,6 +317,9 @@ struct TodayDashboardView: View {
         .padding(.vertical, 15)
         .padding(.horizontal, 18)
         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(row.target.label), \(row.cadenceInfo.label)")
+        .accessibilityHint("Opens the check-in camera")
     }
 
     private func completedAction(_ row: TrackerRow) -> some View {
@@ -334,6 +345,7 @@ struct TodayDashboardView: View {
         .padding(.horizontal, 18)
         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the check-in history")
     }
 
     private func progressStory(_ row: TrackerRow) -> some View {
@@ -364,6 +376,7 @@ struct TodayDashboardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(row.target.label). \(storyTitle(for: row)). \(storyDetail(for: row))")
             .accessibilityHint("Opens the full history for \(row.target.label)")
         }
     }
@@ -562,6 +575,7 @@ struct TrackerListView: View {
     @EnvironmentObject private var model: AppModel
     @State private var rows: [TrackerRow] = []
     @State private var loaded = false
+    @State private var loadError: String?
     @State private var showingCreate = false
     @State private var createdTargetId: String?
 
@@ -572,12 +586,23 @@ struct TrackerListView: View {
     var body: some View {
         NavigationStack {
             Screen {
-                Overline("Axis", tint: scope.module.accent.accent)
+                Overline("Axis", tint: scope.module.accent.deep)
                 ScreenTitle(scope.title)
+                PrimaryButton(title: "New face scan") { showingCreate = true }
+                    .disabled(!loaded || loadError != nil)
+                    .padding(.bottom, 2)
 
-                if loaded && rows.isEmpty {
+                if !loaded {
+                    ProgressView("Opening Face history…")
+                        .font(AxisFont.text(13, .medium))
+                        .frame(maxWidth: .infinity, minHeight: 96)
+                } else if let loadError {
+                    LocalHistoryFailure(message: loadError) {
+                        Task { await reload() }
+                    }
+                } else if rows.isEmpty {
                     emptyState
-                } else if loaded && visible.isEmpty {
+                } else if visible.isEmpty {
                     Card {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Nothing due")
@@ -595,12 +620,10 @@ struct TrackerListView: View {
                             trackerCard(row)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(row.target.label), \(row.cadenceInfo.label)")
+                        .accessibilityHint("Opens the scan history and check-in camera")
                     }
-                }
-
-                if loaded && !rows.isEmpty {
-                    PrimaryButton(title: "New face scan") { showingCreate = true }
-                        .padding(.top, 2)
                 }
             }
             .navigationBarHidden(true)
@@ -654,13 +677,18 @@ struct TrackerListView: View {
                         .font(AxisFont.text(13.5, .medium))
                 }
             }
-            PrimaryButton(title: "New face scan") { showingCreate = true }
         }
     }
 
     @MainActor
     private func reload() async {
-        guard let vault = model.store else { return }
+        guard let vault = model.store else {
+            loadError = "This account's local record is unavailable."
+            loaded = true
+            return
+        }
+        loaded = false
+        loadError = nil
         do {
             let targets = try await FaceStore.listTargets(in: vault)
             var built: [TrackerRow] = []
@@ -674,8 +702,10 @@ struct TrackerListView: View {
                 ))
             }
             rows = built.sorted { byUrgency($0.cadenceInfo, $1.cadenceInfo) }
+            loadError = nil
             loaded = true
         } catch {
+            loadError = error.localizedDescription
             loaded = true
         }
     }
@@ -690,6 +720,8 @@ struct CreateTrackerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var cadenceChoice: CadenceChoice = .everyThreeDays
+    @State private var isSaving = false
+    @State private var errorMessage: String?
     var onCreated: (String) -> Void
 
     var body: some View {
@@ -707,7 +739,8 @@ struct CreateTrackerView: View {
                 Segmented(
                     options: CadenceChoice.allCases,
                     label: { $0.rawValue },
-                    selection: $cadenceChoice
+                    selection: $cadenceChoice,
+                    accessibilityLabel: "Check-in cadence"
                 )
                 Text(cadenceChoice == .daily
                      ? "Skin rarely changes overnight, so expect a lot of \u{201c}no change\u{201d}."
@@ -715,11 +748,19 @@ struct CreateTrackerView: View {
                     .font(AxisFont.text(12, .medium))
                     .foregroundStyle(Tokens.textMuted)
 
-                PrimaryButton(title: "Start tracking", action: create)
-                    .disabled(label.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(AxisFont.text(12.5, .medium))
+                        .foregroundStyle(.red)
+                        .accessibilityLabel("Could not create tracker. \(errorMessage)")
+                }
+
+                PrimaryButton(title: "Start tracking", busy: isSaving, action: create)
+                    .disabled(isSaving || label.trimmingCharacters(in: .whitespaces).isEmpty)
                     .padding(.top, 4)
 
                 TextButton(title: "Cancel") { dismiss() }
+                    .disabled(isSaving)
             }
             .navigationBarHidden(true)
         }
@@ -727,12 +768,23 @@ struct CreateTrackerView: View {
     }
 
     private func create() {
-        guard let vault = model.store else { return }
+        guard !isSaving else { return }
+        guard let vault = model.store else {
+            errorMessage = "This account's local record is unavailable."
+            return
+        }
         let target = FaceStore.createTarget(label: label, goal: .decrease, cadenceDays: daysForChoice(cadenceChoice))
-        Task {
-            try? await FaceStore.saveTarget(target, in: vault)
-            onCreated(target.id)
-            dismiss()
+        isSaving = true
+        errorMessage = nil
+        Task { @MainActor in
+            defer { isSaving = false }
+            do {
+                try await FaceStore.saveTarget(target, in: vault)
+                onCreated(target.id)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

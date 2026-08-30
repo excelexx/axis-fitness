@@ -6,7 +6,7 @@
  * re-encoded image carries none of the original's metadata. A photo picked from
  * a camera roll normally arrives with EXIF attached — timestamps, device
  * identifiers and, very often, GPS coordinates of the room it was taken in.
- * None of that survives this path, so it is never stored, even encrypted.
+ * None of that survives this path, so it is never stored at all.
  */
 
 import type { Raster } from '../analysis/pixels';
@@ -92,7 +92,7 @@ export async function rasterFromFile(
  * Decodes already-stored bytes back to pixels.
  *
  * Needed to compare a new capture against the stored baseline before deciding
- * whether the pair is worth judging — the baseline only exists as encrypted
+ * whether the pair is worth judging — the baseline only exists as locally stored
  * bytes by then, not as a File.
  */
 export async function rasterFromBytes(

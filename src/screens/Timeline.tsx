@@ -2,7 +2,7 @@
  * Photo timeline — the first frame against the latest one, and every frame
  * since.
  *
- * Photographs live encrypted in the vault; each tile decrypts on demand and its
+ * Photographs live in the current account's local store; each tile loads on demand and its
  * object URL is revoked when the tile goes away. Scans recorded without a
  * photograph (the sample history, or a session with photo storage turned off)
  * show a placeholder rather than a broken image, because the measurement is

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { __resetDatabaseHandleForTests, createVault } from '../storage/vault';
+import { openAccountStore } from '../storage/accountStore';
 import {
   BackupFormatError,
   BACKUP_VERSION,
@@ -14,7 +14,6 @@ import {
 import { createTarget, listCheckIns, listTargets, recordCheckIn, saveTarget } from './store';
 import type { Verdict } from '../judge';
 
-const PASSPHRASE = 'nine violet kettles orbit';
 const PIXELS = new Uint8Array([9, 8, 7, 6, 255, 0, 127]);
 
 const improved: Verdict = {
@@ -27,11 +26,10 @@ const improved: Verdict = {
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
-  __resetDatabaseHandleForTests();
 });
 
 async function seed() {
-  const vault = await createVault(PASSPHRASE);
+  const vault = openAccountStore('backup-source');
   const target = createTarget('my acne', 'decrease');
   await saveTarget(vault, target);
   const baseline = await recordCheckIn(vault, {
@@ -109,14 +107,15 @@ describe('parseBackup', () => {
 });
 
 describe('importBackup', () => {
-  it('restores a history into an empty vault', async () => {
+  it('restores a history into an empty account store', async () => {
     const { vault, target } = await seed();
     const file = JSON.stringify(await buildBackup(vault));
 
-    // A fresh device: new database, new vault, same passphrase.
+    // A fresh device with the same signed-in account.
+    vault.close();
+    await vault.whenClosed();
     globalThis.indexedDB = new IDBFactory();
-    __resetDatabaseHandleForTests();
-    const restored = await createVault(PASSPHRASE);
+    const restored = openAccountStore('backup-restored');
 
     const result = await importBackup(restored, parseBackup(file));
     expect(result).toMatchObject({ targets: 1, checkIns: 2, photos: 2, skipped: 0 });

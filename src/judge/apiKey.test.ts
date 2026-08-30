@@ -1,61 +1,58 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { __resetDatabaseHandleForTests, createVault, unlockVault } from '../storage/vault';
+import { openAccountStore } from '../storage/accountStore';
 import { clearApiKey, loadApiKey, looksLikeApiKey, saveApiKey } from './apiKey';
 import { maskKey } from './index';
 
-const PASSPHRASE = 'nine violet kettles orbit';
 const KEY = 'AIzaSyD-ExampleKeyForTestsOnly-1234567';
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
-  __resetDatabaseHandleForTests();
 });
 
 describe('storing the key', () => {
-  it('round-trips through the vault', async () => {
-    const vault = await createVault(PASSPHRASE);
-    await saveApiKey(vault, KEY);
-    await expect(loadApiKey(vault)).resolves.toBe(KEY);
+  it('round-trips through the signed-in account store', async () => {
+    const store = openAccountStore('key-round-trip');
+    await saveApiKey(store, KEY);
+    await expect(loadApiKey(store)).resolves.toBe(KEY);
   });
 
-  it('is unreadable until the vault is unlocked', async () => {
-    // The whole point of keeping it here rather than in the bundle: locking
-    // the app takes the key with it.
-    const vault = await createVault(PASSPHRASE);
-    await saveApiKey(vault, KEY);
-    vault.close();
-    await expect(loadApiKey(vault)).resolves.toBe('');
+  it('is unavailable after sign-out and returns for the same restored account', async () => {
+    const store = openAccountStore('key-restoration');
+    await saveApiKey(store, KEY);
+    store.close();
+    await store.whenClosed();
+    await expect(loadApiKey(store)).resolves.toBe('');
 
-    const reopened = await unlockVault(PASSPHRASE);
+    const reopened = openAccountStore('key-restoration');
     await expect(loadApiKey(reopened)).resolves.toBe(KEY);
   });
 
   it('trims stray whitespace from a paste', async () => {
-    const vault = await createVault(PASSPHRASE);
-    await saveApiKey(vault, `  ${KEY}\n`);
-    await expect(loadApiKey(vault)).resolves.toBe(KEY);
+    const store = openAccountStore('key-whitespace');
+    await saveApiKey(store, `  ${KEY}\n`);
+    await expect(loadApiKey(store)).resolves.toBe(KEY);
   });
 
   it('treats saving an empty value as removal', async () => {
-    const vault = await createVault(PASSPHRASE);
-    await saveApiKey(vault, KEY);
-    await saveApiKey(vault, '   ');
-    await expect(loadApiKey(vault)).resolves.toBe('');
+    const store = openAccountStore('key-empty');
+    await saveApiKey(store, KEY);
+    await saveApiKey(store, '   ');
+    await expect(loadApiKey(store)).resolves.toBe('');
   });
 
   it('removes cleanly and stays removed', async () => {
-    const vault = await createVault(PASSPHRASE);
-    await saveApiKey(vault, KEY);
-    await clearApiKey(vault);
-    await expect(loadApiKey(vault)).resolves.toBe('');
+    const store = openAccountStore('key-clear');
+    await saveApiKey(store, KEY);
+    await clearApiKey(store);
+    await expect(loadApiKey(store)).resolves.toBe('');
     // Clearing a key that is not there must not throw.
-    await expect(clearApiKey(vault)).resolves.toBeUndefined();
+    await expect(clearApiKey(store)).resolves.toBeUndefined();
   });
 
   it('returns empty rather than throwing on a missing key', async () => {
-    const vault = await createVault(PASSPHRASE);
-    await expect(loadApiKey(vault)).resolves.toBe('');
+    const store = openAccountStore('key-missing');
+    await expect(loadApiKey(store)).resolves.toBe('');
   });
 });
 

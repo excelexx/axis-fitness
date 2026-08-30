@@ -345,6 +345,9 @@ struct ProfileView: View {
                 .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Your focus")
+            .accessibilityValue("\(profile.primaryFocus?.title ?? "Not set"). \(focusSupportingText)")
         }
     }
 
@@ -377,6 +380,7 @@ struct ProfileView: View {
             .foregroundStyle(Tokens.ink)
             .frame(width: 42, height: 42)
             .background(Tokens.bg, in: Circle())
+            .accessibilityHidden(true)
     }
 
     private var focusText: some View {
@@ -744,6 +748,7 @@ private struct FocusChoiceRow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Tokens.ink)
                     .frame(width: 34)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(focus.title)
                         .font(YouFont.rowTitle())
@@ -757,13 +762,29 @@ private struct FocusChoiceRow: View {
                 Image(systemName: selectionSymbol)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(selected ? Tokens.ink : Tokens.textFaint)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 13)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(focus.title)
+        .accessibilityValue(accessibilityValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var accessibilityValue: String {
+        let state: String
+        switch (accessory, selected) {
+        case (.radio, true): state = "Selected as primary focus"
+        case (.radio, false): state = "Not selected as primary focus"
+        case (.check, true): state = "Selected as a supporting focus"
+        case (.check, false): state = "Not selected as a supporting focus"
+        }
+        return "\(focus.detail). \(state)"
     }
 
     private var selectionSymbol: String {
@@ -940,12 +961,17 @@ struct UnitsSettingsView: View {
                             Image(systemName: draft.unitSystem == units ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(draft.unitSystem == units ? Tokens.ink : Tokens.textFaint)
+                                .accessibilityHidden(true)
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(units.title)
+                    .accessibilityValue("\(units.detail). \(draft.unitSystem == units ? "Selected" : "Not selected")")
                     .accessibilityAddTraits(draft.unitSystem == units ? .isSelected : [])
                     if index < AxisUnitSystem.allCases.count - 1 { YouDivider() }
                 }
@@ -1078,7 +1104,9 @@ struct ComparisonSettingsView: View {
                                 Text(maskKey(storedKey)).font(YouFont.caption()).foregroundStyle(Tokens.textMuted2)
                             }
                             Spacer()
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Tokens.ink)
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Tokens.ink)
+                                .accessibilityHidden(true)
                         }
                         TextButton(title: "Remove key", role: .destructive) {
                             Task { await removeKey() }
@@ -1198,6 +1226,7 @@ private struct DataFact: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Tokens.textMuted2)
                 .frame(width: 24)
+                .accessibilityHidden(true)
             Text(text).font(YouFont.body()).foregroundStyle(Tokens.ink)
         }
     }
@@ -1441,6 +1470,7 @@ private struct YouRowButton: View {
                     .foregroundStyle(Tokens.textMuted2)
                     .frame(width: 32, height: 32)
                     .background(Tokens.bg, in: Circle())
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -1469,6 +1499,7 @@ private struct YouRowButton: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Tokens.textFaint)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 15)
             .padding(.vertical, 13)
@@ -1476,27 +1507,63 @@ private struct YouRowButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(accessibilityValue)
+    }
+
+    private var accessibilityValue: String {
+        [subtitle, value]
+            .compactMap { $0 }
+            .joined(separator: ". ")
     }
 }
 
 private struct YouInlineMessage: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let symbol: String
     let text: String
     let actionTitle: String
     let action: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(.red)
-            Text(text).font(YouFont.caption()).foregroundStyle(Tokens.textMuted2)
-            Spacer()
-            Button(actionTitle, action: action)
-                .font(YouFont.caption())
-                .foregroundStyle(Tokens.ink)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    message
+                    retryButton
+                }
+            } else {
+                HStack(spacing: 10) {
+                    message
+                    Spacer()
+                    retryButton
+                }
+            }
         }
         .padding(14)
         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
+    }
+
+    private var message: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(.red)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(YouFont.caption())
+                .foregroundStyle(Tokens.textMuted2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var retryButton: some View {
+        Button(actionTitle, action: action)
+            .font(YouFont.caption())
+            .foregroundStyle(Tokens.ink)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
 

@@ -64,6 +64,8 @@ struct ScreenTitle: View {
             .tracking(-0.6) // −0.02em at 30pt
             .foregroundStyle(Tokens.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -77,6 +79,7 @@ struct SectionLabel: View {
             .tracking(0.72) // 0.06em
             .foregroundStyle(Tokens.textMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -142,20 +145,28 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Group {
+            HStack(spacing: 9) {
                 if busy {
-                    ProgressView().tint(.white)
-                } else {
-                    Text(title).font(AxisFont.display(18, .heavy))
+                    ProgressView()
+                        .tint(.white)
+                        .accessibilityHidden(true)
                 }
+                Text(title)
+                    .font(AxisFont.display(18, .heavy))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .padding(.horizontal, 18)
             .foregroundStyle(.white)
             .background(accent.accent, in: RoundedRectangle(cornerRadius: Tokens.rTile, style: .continuous))
             .opacity(isEnabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(title)
+        .accessibilityValue(busy ? "In progress" : "")
     }
 }
 
@@ -168,13 +179,17 @@ struct DarkButton: View {
         Button(action: action) {
             Text(title)
                 .font(AxisFont.display(16, .heavy))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 17)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .padding(.horizontal, 18)
                 .foregroundStyle(.white)
                 .background(Tokens.ink, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
                 .opacity(isEnabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -187,13 +202,17 @@ struct QuietButton: View {
         Button(action: action) {
             Text(title)
                 .font(AxisFont.display(16, .heavy))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .padding(.horizontal, 18)
                 .foregroundStyle(Tokens.textMuted2)
                 .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
                 .opacity(isEnabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -206,11 +225,15 @@ struct TextButton: View {
         Button(role: role, action: action) {
             Text(title)
                 .font(AxisFont.text(13.5, .bold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 12)
                 .foregroundStyle(role == .destructive ? Color.red : Tokens.textMuted)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -220,29 +243,48 @@ struct Segmented<T: Hashable & Identifiable>: View {
     let options: [T]
     let label: (T) -> String
     @Binding var selection: T
+    var accessibilityLabel = "Options"
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ViewBuilder
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options) { option in
-                Button {
-                    selection = option
-                } label: {
-                    Text(label(option))
-                        .font(AxisFont.text(12, .bold))
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(selection == option ? .white : Tokens.textMuted)
-                        .background(
-                            selection == option ? Tokens.ink : .clear,
-                            in: Capsule()
-                        )
+        if dynamicTypeSize.isAccessibilitySize {
+            Picker(accessibilityLabel, selection: $selection) {
+                ForEach(options) { option in
+                    Text(label(option)).tag(option)
                 }
-                .buttonStyle(.plain)
             }
+            .pickerStyle(.menu)
+            .font(AxisFont.text(15, .bold))
+            .tint(Tokens.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 14)
+            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous))
+        } else {
+            HStack(spacing: 0) {
+                ForEach(options) { option in
+                    Button {
+                        selection = option
+                    } label: {
+                        Text(label(option))
+                            .font(AxisFont.text(12, .bold))
+                            .padding(.horizontal, 13)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(selection == option ? .white : Tokens.textMuted)
+                            .background(
+                                selection == option ? Tokens.ink : .clear,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                }
+            }
+            .padding(4)
+            .background(Tokens.surface, in: Capsule())
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel)
         }
-        .padding(4)
-        .background(Tokens.surface, in: Capsule())
     }
 }
 
@@ -308,6 +350,8 @@ struct FieldCard<Field: View>: View {
                 .font(AxisFont.text(17, .medium))
                 .foregroundStyle(Tokens.ink)
                 .textFieldStyle(.plain)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             if let footnote {
                 Text(footnote)
                     .font(AxisFont.text(12, .medium))
@@ -331,9 +375,14 @@ struct Screen<Content: View>: View {
                 content
             }
             .padding(.horizontal, Tokens.screenPad)
-            .padding(.vertical, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 28)
+            .frame(maxWidth: Tokens.readableMaxWidth)
+            .frame(maxWidth: .infinity)
         }
         .background(Tokens.bg)
         .scrollDismissesKeyboard(.interactively)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
     }
 }

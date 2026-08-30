@@ -70,13 +70,19 @@
 }
 
 .primaryButton {
-  width: 100%;
-  padding: 20px;
-  font: 800 18px var(--font-display);
+  display: block;
+  align-self: center;
+  min-width: min(220px, 100%);
+  max-width: 100%;
+  min-height: 50px;
+  padding: 14px 24px;
+  margin-inline: auto;
+  font: 800 16px var(--font-display);
   color: #fff;
   text-align: center;
   background: var(--accent);
   border-radius: var(--r-tile);
+  touch-action: manipulation;
 }
 
 .primaryButton:disabled {
@@ -84,22 +90,34 @@
 }
 
 .darkButton {
-  width: 100%;
-  padding: 17px;
+  display: block;
+  align-self: center;
+  min-width: min(220px, 100%);
+  max-width: 100%;
+  min-height: 48px;
+  padding: 13px 22px;
+  margin-inline: auto;
   font: 800 16px var(--font-display);
   color: #fff;
   text-align: center;
   background: var(--ink);
   border-radius: var(--r-card-sm);
+  touch-action: manipulation;
 }
 
 .quietButton {
-  padding: 18px 22px;
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 12px 20px;
   font: 800 16px var(--font-display);
   color: var(--text-muted-2);
   text-align: center;
   background: var(--surface);
   border-radius: var(--r-card-sm);
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
 }
 
 .quietButton:disabled {
@@ -107,11 +125,16 @@
 }
 
 .textButton {
-  width: 100%;
-  padding: 8px;
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
   font: 700 13.5px var(--font-text);
   color: var(--text-muted);
   text-align: center;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
 }
 
 .segmented {
@@ -122,10 +145,13 @@
 }
 
 .segment {
-  padding: 7px 13px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 12px;
   font: 700 12px var(--font-text);
   color: var(--text-muted);
   border-radius: var(--r-pill);
+  touch-action: manipulation;
 }
 
 .segmentActive {

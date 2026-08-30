@@ -33,7 +33,7 @@ describe('requestPersistence', () => {
   });
 
   it('does not re-ask when the grant already exists', async () => {
-    // persist() can show browser UI, so an app that calls this on every unlock
+    // persist() can show browser UI, so an app that calls this on every account open
     // must not prompt someone who already said yes.
     const persist = vi.fn().mockResolvedValue(true);
     fakeStorage({

@@ -18,6 +18,7 @@ struct BodyDataManagementView: View {
     @State private var deletingSessionID: UUID?
     @State private var isDeletingAll = false
     @State private var actionErrorMessage: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var sessionIDs: [UUID] { library.sessions.map(\.id) }
     private var hasAnyDepth: Bool { library.sessions.contains(where: \.hasDepth) }
@@ -143,11 +144,14 @@ struct BodyDataManagementView: View {
             Text("Body data")
                 .font(.system(.title2, design: .default, weight: .heavy))
                 .foregroundStyle(Tokens.ink)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Tokens.screenPad)
         .padding(.vertical, 10)
+        .frame(maxWidth: BodyLayout.readableMaxWidth)
+        .frame(maxWidth: .infinity)
         .background(Tokens.bg)
     }
 
@@ -177,9 +181,10 @@ struct BodyDataManagementView: View {
                 VStack(spacing: 14) {
                     Image(systemName: "archivebox")
                         .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(Module.body.accent.accent)
+                        .foregroundStyle(Module.body.accent.deep)
                         .frame(width: 64, height: 64)
                         .background(Module.body.accent.tint, in: Circle())
+                        .accessibilityHidden(true)
 
                     Text("No Body check-ins")
                         .font(.title3.weight(.bold))
@@ -201,9 +206,12 @@ struct BodyDataManagementView: View {
             }
             .padding(.horizontal, Tokens.screenPad)
             .padding(.top, 12)
-            .padding(.bottom, 110)
+            .padding(.bottom, 28)
+            .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var loadFailureState: some View {
@@ -214,6 +222,7 @@ struct BodyDataManagementView: View {
                     .foregroundStyle(Module.body.accent.deep)
                     .frame(width: 66, height: 66)
                     .background(Module.body.accent.tint, in: Circle())
+                    .accessibilityHidden(true)
                 Text("Body history didn’t load")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Tokens.ink)
@@ -235,9 +244,12 @@ struct BodyDataManagementView: View {
             .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous))
             .padding(.horizontal, Tokens.screenPad)
             .padding(.top, 12)
-            .padding(.bottom, 110)
+            .padding(.bottom, 28)
+            .frame(maxWidth: BodyLayout.readableMaxWidth)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .accessibilityElement(children: .contain)
     }
 
@@ -277,7 +289,9 @@ struct BodyDataManagementView: View {
             }
             .padding(.horizontal, Tokens.screenPad)
             .padding(.top, 8)
-            .padding(.bottom, 110)
+            .padding(.bottom, 28)
+            .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
@@ -397,26 +411,41 @@ struct BodyDataManagementView: View {
     }
 
     private var selectionHeader: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Check-ins")
-                    .font(.headline)
-                Text("\(selectedSessionIDs.count) of \(library.sessions.count) selected")
-                    .font(.caption)
-                    .foregroundStyle(Tokens.textMuted2)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    selectionSummary
+                    selectionButton
+                }
+            } else {
+                HStack(spacing: 10) {
+                    selectionSummary
+                    Spacer(minLength: 8)
+                    selectionButton
+                }
             }
-
-            Spacer(minLength: 8)
-
-            Button(allAreSelected ? "Clear" : "Select all") {
-                selectedSessionIDs = allAreSelected ? [] : Set(sessionIDs)
-            }
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(Module.body.accent.accent)
-            .frame(minWidth: 80, minHeight: 44)
-            .contentShape(Rectangle())
-            .disabled(isBusy)
         }
+    }
+
+    private var selectionSummary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Check-ins")
+                .font(.headline)
+            Text("\(selectedSessionIDs.count) of \(library.sessions.count) selected")
+                .font(.caption)
+                .foregroundStyle(Tokens.textMuted2)
+        }
+    }
+
+    private var selectionButton: some View {
+        Button(allAreSelected ? "Clear" : "Select all") {
+            selectedSessionIDs = allAreSelected ? [] : Set(sessionIDs)
+        }
+        .font(.subheadline.weight(.bold))
+        .foregroundStyle(Module.body.accent.deep)
+        .frame(minWidth: 80, minHeight: 44)
+        .contentShape(Rectangle())
+        .disabled(isBusy)
     }
 
     private var deleteAllSection: some View {
@@ -571,7 +600,9 @@ private struct BodyDataSessionRow: View {
             Button(action: onDelete) {
                 Group {
                     if isDeleting {
-                        ProgressView().tint(.red)
+                        ProgressView()
+                            .tint(.red)
+                            .accessibilityHidden(true)
                     } else {
                         Image(systemName: "trash")
                             .font(.body.weight(.semibold))
@@ -585,6 +616,7 @@ private struct BodyDataSessionRow: View {
             .buttonStyle(.plain)
             .disabled(controlsDisabled)
             .accessibilityLabel("Delete check-in from \(session.createdAt.formatted(date: .abbreviated, time: .omitted))")
+            .accessibilityValue(isDeleting ? "In progress" : "")
         }
         .padding(12)
         .background(
@@ -639,36 +671,53 @@ private struct BodyDataSessionRow: View {
 private struct BodyDataInlineError: View {
     let message: String
     let onDismiss: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.title3)
-                .foregroundStyle(.red)
-                .frame(width: 32, height: 44)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    errorMessage
+                    dismissButton
+                }
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.red)
+                        .frame(width: 32, height: 44)
+                        .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Some Body data could not be loaded")
-                    .font(.headline)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(Tokens.textMuted2)
+                    errorMessage
+                    Spacer(minLength: 4)
+                    dismissButton
+                }
             }
-
-            Spacer(minLength: 4)
-
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(Tokens.textMuted2)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss error")
         }
         .padding(14)
         .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+    }
+
+    private var errorMessage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Some Body data could not be loaded")
+                .font(.headline)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Tokens.textMuted2)
+        }
+    }
+
+    private var dismissButton: some View {
+        Button(action: onDismiss) {
+            Image(systemName: "xmark")
+                .font(.body.weight(.bold))
+                .foregroundStyle(Tokens.textMuted2)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss error")
     }
 }
 
@@ -690,10 +739,13 @@ private struct BodyDataActionButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if busy {
-                    ProgressView().tint(foreground)
+                    ProgressView()
+                        .tint(foreground)
+                        .accessibilityHidden(true)
                 } else {
                     Image(systemName: systemImage)
                         .font(.body.weight(.semibold))
+                        .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(.body.weight(.bold))
@@ -707,6 +759,10 @@ private struct BodyDataActionButton: View {
             .opacity(isEnabled ? 1 : 0.46)
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: Tokens.actionMaxWidth)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(title)
+        .accessibilityValue(busy ? "In progress" : "")
     }
 
     private var foreground: Color {

@@ -31,6 +31,11 @@ struct RootView: View {
                 WelcomeView()
             case .signedIn(let user):
                 MainTabView(user: user)
+                    // A failed or cancelled deletion replaces AccountStore so
+                    // the old, synchronously invalidated gate stays dead. Body
+                    // owns a StateObject backed by that gate, so give the whole
+                    // signed-in tree a new identity whenever the store changes.
+                    .id(model.store.map { ObjectIdentifier($0) })
             }
         }
         .animation(.default, value: model.phase)

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { __resetDatabaseHandleForTests, createVault, type Vault } from './vault';
+import { openAccountStore, type AccountStore } from './accountStore';
 import {
   defaultModuleState,
   loadAll,
@@ -11,8 +11,7 @@ import {
 } from './repository';
 import { DEFAULT_SETTINGS, type Goal, type Scan } from '../domain/types';
 
-const PASSPHRASE = 'nine violet kettles orbit';
-let vault: Vault;
+let store: AccountStore;
 
 const goal: Goal = {
   id: 'goal0000000000000001',
@@ -36,15 +35,14 @@ const scan: Scan = {
   lightDelta: -12,
 };
 
-beforeEach(async () => {
+beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
-  __resetDatabaseHandleForTests();
-  vault = await createVault(PASSPHRASE);
+  store = openAccountStore('repository-test-account');
 });
 
 describe('repository', () => {
   it('starts empty with sane defaults', async () => {
-    const data = await loadAll(vault);
+    const data = await loadAll(store);
     expect(data.goals).toEqual([]);
     expect(data.scans).toEqual([]);
     expect(data.settings).toEqual(DEFAULT_SETTINGS);
@@ -53,36 +51,39 @@ describe('repository', () => {
   });
 
   it('round-trips goals, scans, modules and settings', async () => {
-    await saveGoal(vault, goal);
-    await saveScan(vault, scan);
-    await saveModule(vault, { ...defaultModuleState('body'), started: true, startedAt: 1 });
-    await saveSettings(vault, { ...DEFAULT_SETTINGS, autoLockMinutes: 15 });
+    await saveGoal(store, goal);
+    await saveScan(store, scan);
+    await saveModule(store, { ...defaultModuleState('body'), started: true, startedAt: 1 });
+    await saveSettings(store, { ...DEFAULT_SETTINGS, keepPhotos: false });
 
-    const data = await loadAll(vault);
+    const data = await loadAll(store);
     expect(data.goals).toEqual([goal]);
     expect(data.scans).toEqual([scan]);
     expect(data.modules.body.started).toBe(true);
-    expect(data.settings.autoLockMinutes).toBe(15);
+    expect(data.settings.keepPhotos).toBe(false);
   });
 
   it('returns scans in chronological order however they were written', async () => {
-    await saveScan(vault, { ...scan, id: 'scan0000000000000003', capturedAt: 3_000 });
-    await saveScan(vault, { ...scan, id: 'scan0000000000000001', capturedAt: 1_000 });
-    await saveScan(vault, { ...scan, id: 'scan0000000000000002', capturedAt: 2_000 });
-    const data = await loadAll(vault);
+    await saveScan(store, { ...scan, id: 'scan0000000000000003', capturedAt: 3_000 });
+    await saveScan(store, { ...scan, id: 'scan0000000000000001', capturedAt: 1_000 });
+    await saveScan(store, { ...scan, id: 'scan0000000000000002', capturedAt: 2_000 });
+    const data = await loadAll(store);
     expect(data.scans.map((s) => s.capturedAt)).toEqual([1_000, 2_000, 3_000]);
   });
 
   it('refuses to persist a record that fails validation', async () => {
-    await expect(saveScan(vault, { ...scan, confidence: 12 })).rejects.toThrow();
+    await expect(saveScan(store, { ...scan, confidence: 12 })).rejects.toThrow();
   });
 
   it('drops a corrupted record but keeps the rest of the history', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await saveScan(vault, scan);
+    await saveScan(store, scan);
     // Write a structurally invalid record straight past the typed API.
-    await vault.put('scans', 'scan0000000000000002', { id: 'scan0000000000000002', broken: true });
-    const data = await loadAll(vault);
+    await store.put('scans', 'scan0000000000000002', {
+      id: 'scan0000000000000002',
+      broken: true,
+    });
+    const data = await loadAll(store);
     expect(data.scans).toHaveLength(1);
     expect(data.scans[0]?.id).toBe(scan.id);
   });

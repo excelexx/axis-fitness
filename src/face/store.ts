@@ -10,7 +10,7 @@
  * decision that wants evidence from real use, not a guess made up front.
  */
 
-import type { Vault } from '../storage/vault';
+import type { DataStore } from '../storage/dataStore';
 import type { Verdict } from '../judge';
 import { DEFAULT_CADENCE_DAYS } from './cadence';
 
@@ -87,13 +87,13 @@ export function createTarget(
   return { id: newId('tgt'), label: label.trim(), goal, createdAt: Date.now(), cadenceDays };
 }
 
-export async function saveTarget(vault: Vault, target: FaceTarget): Promise<void> {
+export async function saveTarget(vault: DataStore, target: FaceTarget): Promise<void> {
   await vault.put(FACE_TARGET_COLLECTION, target.id, target);
 }
 
 /** Changes only the cadence, leaving every other field as it was. */
 export async function setCadence(
-  vault: Vault,
+  vault: DataStore,
   target: FaceTarget,
   cadenceDays: number,
 ): Promise<FaceTarget> {
@@ -102,12 +102,12 @@ export async function setCadence(
   return updated;
 }
 
-export async function listTargets(vault: Vault): Promise<FaceTarget[]> {
+export async function listTargets(vault: DataStore): Promise<FaceTarget[]> {
   const rows = (await vault.list(FACE_TARGET_COLLECTION)) as FaceTarget[];
   return rows.sort((a, b) => a.createdAt - b.createdAt);
 }
 
-export async function deleteTarget(vault: Vault, targetId: string): Promise<void> {
+export async function deleteTarget(vault: DataStore, targetId: string): Promise<void> {
   for (const checkIn of await listCheckIns(vault, targetId)) {
     await vault.deleteBlob(checkIn.blobId).catch(() => undefined);
     await vault.delete(FACE_COLLECTION, checkIn.id);
@@ -115,12 +115,12 @@ export async function deleteTarget(vault: Vault, targetId: string): Promise<void
   await vault.delete(FACE_TARGET_COLLECTION, targetId);
 }
 
-export async function saveCheckIn(vault: Vault, checkIn: FaceCheckIn): Promise<void> {
+export async function saveCheckIn(vault: DataStore, checkIn: FaceCheckIn): Promise<void> {
   await vault.put(FACE_COLLECTION, checkIn.id, checkIn);
 }
 
 /** Oldest first, so `[0]` is always the baseline. */
-export async function listCheckIns(vault: Vault, targetId: string): Promise<FaceCheckIn[]> {
+export async function listCheckIns(vault: DataStore, targetId: string): Promise<FaceCheckIn[]> {
   const rows = (await vault.list(FACE_COLLECTION)) as FaceCheckIn[];
   return rows
     .filter((row) => row.targetId === targetId)
@@ -134,7 +134,7 @@ export async function listCheckIns(vault: Vault, targetId: string): Promise<Face
  * a broken check-in forever, whereas an orphan blob is invisible and harmless.
  */
 export async function recordCheckIn(
-  vault: Vault,
+  vault: DataStore,
   input: {
     targetId: string;
     bytes: Uint8Array;

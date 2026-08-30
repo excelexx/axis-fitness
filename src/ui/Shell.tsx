@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { formatClock } from '../domain/time';
 import { useAppState } from '../state/store';
 import { SCREEN_TAB, useNavigation, type TabId } from '../state/navigation';
-import { Plus, TabGlyph } from './icons';
+import { TabGlyph } from './icons';
 import styles from './Shell.module.css';
 import { cx } from './cx';
 
@@ -17,7 +17,7 @@ export function Shell({
 }: {
   children: ReactNode;
   dark?: boolean | undefined;
-  /** The setup and lock screens stand outside the app's navigation. */
+  /** Welcome and restoration stand outside the signed-in navigation. */
   tabs?: boolean | undefined;
 }) {
   return (
@@ -65,9 +65,9 @@ const TABS: readonly { id: TabId; label: string }[] = [
 ];
 
 function TabBar() {
-  const { screen, go, goModule } = useNavigation();
+  const { screen, captureModule, go, goModule } = useNavigation();
   const { data } = useAppState();
-  const active = SCREEN_TAB[screen];
+  const active = screen === 'capture' || screen === 'readout' ? captureModule : SCREEN_TAB[screen];
 
   const openTab = (tab: TabId) => {
     if (tab === 'today') go('today');
@@ -75,30 +75,10 @@ function TabBar() {
     else goModule(tab, data.modules[tab].started);
   };
 
-  const [today, body, face, profile] = TABS;
-
   return (
     <nav className={styles.tabBar} aria-label="Main">
-      {[today, body].map((tab) => (
-        <TabButton key={tab?.id} tab={tab} active={active} onOpen={openTab} />
-      ))}
-      <div className={styles.tabCentre}>
-        <button
-          type="button"
-          className={styles.centreButton}
-          onClick={() => {
-            // The most prominent control in the app does the app's main
-            // thing. It used to open the measured-metrics goal parser, which
-            // is a different product reached from the Body tab.
-            go('faceCheck');
-          }}
-          aria-label="Track something new"
-        >
-          <Plus size={24} />
-        </button>
-      </div>
-      {[face, profile].map((tab) => (
-        <TabButton key={tab?.id} tab={tab} active={active} onOpen={openTab} />
+      {TABS.map((tab) => (
+        <TabButton key={tab.id} tab={tab} active={active} onOpen={openTab} />
       ))}
     </nav>
   );
@@ -109,11 +89,10 @@ function TabButton({
   active,
   onOpen,
 }: {
-  tab: { id: TabId; label: string } | undefined;
+  tab: { id: TabId; label: string };
   active: TabId | null;
   onOpen: (tab: TabId) => void;
 }) {
-  if (!tab) return null;
   return (
     <button
       type="button"

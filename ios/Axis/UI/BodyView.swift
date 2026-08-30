@@ -14,15 +14,10 @@ struct BodyRootView: View {
     @State private var latestSavedSession: BodyScanSession?
     @StateObject private var library: BodyLibrary
     @Binding private var usesDarkSurface: Bool
-    @AppStorage private var hasDismissedFirstScanCoach: Bool
 
     init(accountID: String, usesDarkSurface: Binding<Bool>) {
         _library = StateObject(wrappedValue: BodyLibrary(accountID: accountID))
         _usesDarkSurface = usesDarkSurface
-        _hasDismissedFirstScanCoach = AppStorage(
-            wrappedValue: false,
-            "axis.body.firstScanCoach.\(AccountStore.accountKey(for: accountID))"
-        )
     }
 
     private var screenUsesDarkSurface: Bool {
@@ -38,15 +33,6 @@ struct BodyRootView: View {
         }
     }
 
-    private var shouldShowFirstScanTutorial: Bool {
-        route == .dashboard
-            && library.isLoaded
-            && !library.loadFailed
-            && library.sessions.isEmpty
-            && library.recoveryWarning == nil
-            && !hasDismissedFirstScanCoach
-    }
-
     var body: some View {
         Group {
             switch route {
@@ -58,13 +44,11 @@ struct BodyRootView: View {
                     isLoaded: library.isLoaded,
                     loadFailed: library.loadFailed,
                     recoveryWarning: library.recoveryWarning,
-                    showFirstScanTutorial: shouldShowFirstScanTutorial,
                     onAdd: showScanChooser,
                     onRetryLoad: {
                         Task { await library.load(force: true) }
                     },
                     onDismissRecoveryWarning: {
-                        hasDismissedFirstScanCoach = true
                         Task { await library.acknowledgeRecoveryWarning() }
                     },
                     onTimeline: { route = .timeline },
@@ -168,7 +152,6 @@ struct BodyRootView: View {
         .animation(.easeInOut(duration: 0.22), value: route)
         .module(.body)
         .environmentObject(library)
-        .toolbar(shouldShowFirstScanTutorial ? .hidden : .automatic, for: .tabBar)
         .onChange(of: screenUsesDarkSurface, initial: true) { _, isDark in
             usesDarkSurface = isDark
         }
@@ -211,9 +194,10 @@ struct BodyRootView: View {
 
         do {
             let saved = try await library.save(pendingCapture)
-            guard !Task.isCancelled else { return }
+            // Once the durable save returns, consume this draft even if the
+            // view task was cancelled during a root teardown. Leaving it here
+            // would run the processing task again and duplicate the check-in.
             latestSavedSession = saved
-            hasDismissedFirstScanCoach = true
             self.pendingCapture = nil
             route = .readout
         } catch is CancellationError {
@@ -325,6 +309,8 @@ private struct BodyPreparationView: View {
                 .padding(.horizontal, Tokens.screenPad)
                 .padding(.top, 8)
                 .padding(.bottom, 20)
+                .frame(maxWidth: BodyLayout.readableMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
@@ -495,7 +481,7 @@ private struct BodyChecklistRow: View {
         HStack(spacing: 13) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Module.body.accent.accent)
+                .foregroundStyle(Module.body.accent.deep)
                 .frame(width: 42, height: 42)
                 .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityHidden(true)
@@ -1187,6 +1173,7 @@ private struct BodyReadoutView: View {
                                 .foregroundStyle(Module.body.accent.deep)
                                 .frame(width: 52, height: 52)
                                 .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                                .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(session?.route.title ?? "Body check-in")
@@ -1299,10 +1286,13 @@ private struct BodyTopBar: View {
             Text(title)
                 .font(BodyFont.display(26, .heavy))
                 .foregroundStyle(Tokens.ink)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
         }
         .padding(.horizontal, Tokens.screenPad)
         .padding(.vertical, 12)
+        .frame(maxWidth: BodyLayout.readableMaxWidth)
+        .frame(maxWidth: .infinity)
         .background(Tokens.bg)
     }
 }

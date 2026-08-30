@@ -90,19 +90,19 @@ export default tseslint.config(
         {
           object: 'window',
           property: 'localStorage',
-          message: 'Persist through the encrypted vault (src/storage) instead.',
+          message: 'Persist through the account-scoped store (src/storage) instead.',
         },
         {
           object: 'window',
           property: 'sessionStorage',
-          message: 'Persist through the encrypted vault (src/storage) instead.',
+          message: 'Persist through the account-scoped store (src/storage) instead.',
         },
       ],
       'no-restricted-syntax': [
         'error',
         {
           selector: "MemberExpression[object.name='document'][property.name='cookie']",
-          message: 'Cookies are never used; all state is local and encrypted.',
+          message: 'Do not add app-owned cookies; durable app state belongs in account storage.',
         },
         {
           selector: "CallExpression[callee.object.name='document'][callee.property.name='write']",

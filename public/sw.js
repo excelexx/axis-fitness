@@ -1,23 +1,34 @@
 /*
  * Axis service worker.
  *
- * Its whole job is to make the app open without a network, which for this app
- * is the normal case rather than a fallback: there is no API to be offline
- * from. It caches this origin's own GET responses and nothing else — a request
- * to another origin is not passed through, it is refused, mirroring the egress
- * guard in the page so the two cannot disagree.
+ * It caches this origin's own GET responses. Firebase Auth's exact build-time
+ * allowlist is passed through without caching; every other cross-origin GET is
+ * refused, mirroring the page guard and CSP.
  *
- * No user data is ever cached here. Measurements and photographs live encrypted
- * in IndexedDB and never travel through the network layer at all.
+ * No user data is ever cached here. Measurements and photographs live in the
+ * signed-in account's local IndexedDB and never travel through this layer.
  */
 
-const CACHE = 'axis-shell-v1';
+const CACHE = 'axis-shell-v3';
+// Replaced by the Vite build. No Firebase configuration means an empty list.
+const FIREBASE_AUTH_ORIGINS = '__AXIS_FIREBASE_AUTH_ORIGINS__'.split(',').filter(Boolean);
+// Kept as valid JavaScript in public/; the production build replaces the
+// marked empty array with every emitted/static shell file, including hashes.
+const SHELL_ASSETS = /* __AXIS_SHELL_ASSETS__ */ [];
+const PRECACHE_URLS = ['/', ...SHELL_ASSETS];
+const PRECACHE_PATHS = new Set(
+  PRECACHE_URLS.map((path) => new URL(path, self.location.origin).pathname),
+);
+const APPROVED_CROSS_ORIGINS = [
+  'https://generativelanguage.googleapis.com',
+  ...FIREBASE_AUTH_ORIGINS,
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon.svg']))
+      .then((cache) => cache.addAll(PRECACHE_URLS))
       .then(() => self.skipWaiting()),
   );
 });
@@ -35,12 +46,32 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  const url = new URL(request.url);
+
+  // Firebase Hosting serves its popup helper and callback under the app's own
+  // origin. Those responses can carry one-time auth state and must never enter
+  // the shell cache, even though they are same-origin GETs.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/__/auth/')) {
+    event.respondWith(fetch(request));
+    return;
+  }
+
+  if (url.origin !== self.location.origin) {
+    if (APPROVED_CROSS_ORIGINS.includes(url.origin)) {
+      event.respondWith(fetch(request));
+      return;
+    }
+    event.respondWith(new Response('Blocked by Axis: destination not approved.', { status: 403 }));
+    return;
+  }
+
   if (request.method !== 'GET') return;
 
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
-    // Same rule as the page: nothing leaves this origin.
-    event.respondWith(new Response('Blocked by Axis: this app is local-only.', { status: 403 }));
+  // This worker is a shell cache, not a general response cache. Future
+  // same-origin endpoints therefore stay network-only unless the build has
+  // explicitly listed them as part of the deploy.
+  if (request.mode !== 'navigate' && !PRECACHE_PATHS.has(url.pathname)) {
+    event.respondWith(fetch(request));
     return;
   }
 
@@ -67,15 +98,20 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() =>
-          caches
+        .catch(() => {
+          if (request.mode !== 'navigate') {
+            return new Response('Axis is offline and this asset is not cached yet.', {
+              status: 504,
+            });
+          }
+          return caches
             .match('/index.html')
             .then(
               (fallback) =>
                 fallback ??
                 new Response('Axis is offline and this page is not cached yet.', { status: 504 }),
-            ),
-        );
+            );
+        });
     }),
   );
 });

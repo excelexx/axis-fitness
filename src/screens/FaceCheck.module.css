@@ -1,3 +1,8 @@
+.faceCheck {
+  gap: 14px;
+  padding-bottom: 16px;
+}
+
 .viewfinder {
   position: relative;
   width: 100%;
@@ -182,11 +187,15 @@
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 28px);
   padding: 7px 14px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
   pointer-events: none;
   backdrop-filter: blur(8px);
   background: rgb(0 0 0 / 55%);

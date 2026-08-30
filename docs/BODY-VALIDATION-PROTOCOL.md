@@ -81,23 +81,23 @@ Every `TBD` below must be resolved, dated, reviewed, and frozen before enrollmen
 or access to confirmatory outcomes. The final registration will include the
 completed values rather than this placeholder table.
 
-| Field | Draft state |
-| --- | --- |
-| Sponsor and accountable study owner | TBD before registration |
-| Independent statistical reviewer | TBD before registration |
-| Ethics/privacy determination and consent version | TBD before registration |
-| Primary metric(s) and anatomical definitions | TBD before registration |
-| Algorithm identifier/version and source revision | TBD before registration |
-| Metric-definition version(s) | TBD before registration |
-| Supported routes and exact device models/OS versions | TBD before registration |
-| Input-confidence operating range | TBD before registration |
-| Reference method and adjudication thresholds | TBD before registration |
+| Field                                                          | Draft state             |
+| -------------------------------------------------------------- | ----------------------- |
+| Sponsor and accountable study owner                            | TBD before registration |
+| Independent statistical reviewer                               | TBD before registration |
+| Ethics/privacy determination and consent version               | TBD before registration |
+| Primary metric(s) and anatomical definitions                   | TBD before registration |
+| Algorithm identifier/version and source revision               | TBD before registration |
+| Metric-definition version(s)                                   | TBD before registration |
+| Supported routes and exact device models/OS versions           | TBD before registration |
+| Input-confidence operating range                               | TBD before registration |
+| Reference method and adjudication thresholds                   | TBD before registration |
 | Sample size per claim unit and its precision/power calculation | TBD before registration |
-| Primary agreement and repeatability thresholds | TBD before registration |
-| Minimum acceptable result yield | TBD before registration |
-| Cohort/fairness thresholds | TBD before registration |
-| Missing-data, exclusion, and multiplicity rules | TBD before registration |
-| Public registration location and timestamp | TBD before registration |
+| Primary agreement and repeatability thresholds                 | TBD before registration |
+| Minimum acceptable result yield                                | TBD before registration |
+| Cohort/fairness thresholds                                     | TBD before registration |
+| Missing-data, exclusion, and multiplicity rules                | TBD before registration |
+| Public registration location and timestamp                     | TBD before registration |
 
 No threshold may be selected after inspecting confirmatory results.
 
@@ -463,18 +463,18 @@ are available.
 
 For each claim unit, the registration must fill this table:
 
-| Criterion | Frozen threshold required before registration |
-| --- | --- |
-| MAE and its confidence bound | TBD |
-| Absolute signed bias and its confidence bound | TBD |
-| Lower/upper limits of agreement | TBD |
-| Within-subject SD / repeatability coefficient | TBD |
-| `MDC95` | TBD |
-| Minimum complete-capture and candidate yield | TBD |
-| Maximum critical failure/corruption rate | TBD |
-| Device-stratum acceptance | TBD |
-| Pre-specified cohort disparity acceptance | TBD |
-| Reference-repeatability adequacy | TBD |
+| Criterion                                     | Frozen threshold required before registration |
+| --------------------------------------------- | --------------------------------------------- |
+| MAE and its confidence bound                  | TBD                                           |
+| Absolute signed bias and its confidence bound | TBD                                           |
+| Lower/upper limits of agreement               | TBD                                           |
+| Within-subject SD / repeatability coefficient | TBD                                           |
+| `MDC95`                                       | TBD                                           |
+| Minimum complete-capture and candidate yield  | TBD                                           |
+| Maximum critical failure/corruption rate      | TBD                                           |
+| Device-stratum acceptance                     | TBD                                           |
+| Pre-specified cohort disparity acceptance     | TBD                                           |
+| Reference-repeatability adequacy              | TBD                                           |
 
 A claim passes only if **all** mandatory criteria pass for that exact
 metric/route/version/scope. A favorable average cannot offset a failed safety,

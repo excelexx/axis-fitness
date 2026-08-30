@@ -32,7 +32,7 @@ const COPY: Record<ModuleId, Copy> = {
       },
       { title: 'Read the trend', text: 'Daily noise filtered out. You see the 7-day slope.' },
     ],
-    cta: 'Start tracking my body',
+    cta: 'New body scan',
   },
   face: {
     overline: 'Face module',
@@ -43,7 +43,7 @@ const COPY: Record<ModuleId, Copy> = {
       { title: 'Fixed light', text: 'Colour is normalised, but the same room helps.' },
       { title: 'Weekly readout', text: 'Lesion count and redness, mapped by zone.' },
     ],
-    cta: 'Start tracking my face',
+    cta: 'New face scan',
   },
 };
 
@@ -84,10 +84,8 @@ export function ModuleEmptyScreen({ module }: { module: ModuleId }) {
           These photos stay on your device — this flow measures them here and uploads nothing.
         </p>
         <PrimaryButton onClick={start}>{copy.cta}</PrimaryButton>
-        <TextButton onClick={start}>Import existing photos</TextButton>
-        {/* The goal parser used to hang off the tab bar's + button, which now
-            creates a tracker. Kept reachable here, beside the flow it drives,
-            rather than deleted along with its entry point. */}
+        {/* Goal entry belongs beside the Body flow it drives, rather than in
+            destination navigation. */}
         <TextButton
           onClick={() => {
             go('chat');

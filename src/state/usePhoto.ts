@@ -3,10 +3,10 @@ import { objectUrlFor } from '../media/image';
 import { useAppActions } from './store';
 
 /**
- * Decrypts one stored photograph and hands back an object URL for it.
+ * Reads one stored photograph and hands back an object URL for it.
  *
  * The URL is revoked when the component unmounts or the id changes, so a
- * decrypted frame never outlives the screen showing it. Object URLs are
+ * local frame never outlives the screen showing it. Object URLs are
  * same-origin blobs — nothing about this makes the image reachable from
  * anywhere else.
  */
@@ -23,9 +23,9 @@ export function usePhoto(blobId: string | undefined): string | undefined {
     let created: string | undefined;
 
     void (async () => {
-      const vault = actions.vault();
-      if (!vault?.isOpen) return;
-      const stored = await vault.getBlob(blobId).catch(() => undefined);
+      const store = actions.store();
+      if (!store?.isOpen) return;
+      const stored = await store.getBlob(blobId).catch(() => undefined);
       if (!stored || revoked) return;
       created = objectUrlFor(stored.bytes, stored.mimeType);
       setUrl(created);

@@ -17,7 +17,7 @@
  * is why the copy around the button has to be blunt about where it lands.
  */
 
-import type { Vault } from '../storage/vault';
+import type { DataStore } from '../storage/dataStore';
 import {
   FACE_COLLECTION,
   FACE_TARGET_COLLECTION,
@@ -80,7 +80,7 @@ export function fromBase64(value: string): Uint8Array {
   return bytes;
 }
 
-export async function buildBackup(vault: Vault, now = Date.now()): Promise<Backup> {
+export async function buildBackup(vault: DataStore, now = Date.now()): Promise<Backup> {
   const targets = await listTargets(vault);
   const checkIns: FaceCheckIn[] = [];
   const photos: BackupPhoto[] = [];
@@ -147,14 +147,14 @@ export function parseBackup(text: string): Backup {
 }
 
 /**
- * Merges a backup into the vault.
+ * Merges a backup into the signed-in account store.
  *
  * Additive on purpose. Restoring must never be able to destroy a history that
  * is already here — someone importing an old file into a live app should gain
  * what they lost, not lose what they have. Anything already present by id is
  * left exactly as it is.
  */
-export async function importBackup(vault: Vault, backup: Backup): Promise<ImportResult> {
+export async function importBackup(vault: DataStore, backup: Backup): Promise<ImportResult> {
   const existingTargets = new Set((await listTargets(vault)).map((t) => t.id));
   let targets = 0;
   let checkIns = 0;

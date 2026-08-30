@@ -158,6 +158,12 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
         // the last valid local session usable; explicit revocation, expiry,
         // disablement, or deletion clears it and returns to Welcome.
         do {
+            _ = try await restoredUser.getIDToken(forcingRefresh: true)
+            guard Auth.auth().currentUser?.uid == restoredUser.uid else {
+                GIDSignIn.sharedInstance.signOut()
+                try? Auth.auth().signOut()
+                return nil
+            }
             try await restoredUser.reload()
         } catch {
             let nsError = error as NSError
@@ -168,11 +174,32 @@ final class FirebaseAuthenticationService: NSObject, AuthenticationService {
                 AuthErrorCode.userTokenExpired.rawValue,
             ]
             if nsError.domain == "FIRAuthErrorDomain" && invalidSessionCodes.contains(nsError.code) {
+                GIDSignIn.sharedInstance.signOut()
+                try? Auth.auth().signOut()
+                return nil
+            }
+            guard nsError.domain == "FIRAuthErrorDomain",
+                  nsError.code == AuthErrorCode.networkError.rawValue else {
+                GIDSignIn.sharedInstance.signOut()
                 try? Auth.auth().signOut()
                 return nil
             }
         }
-        return Auth.auth().currentUser.map(Self.mapUser)
+        guard let currentUser = Auth.auth().currentUser,
+              currentUser.uid == restoredUser.uid else {
+            GIDSignIn.sharedInstance.signOut()
+            try? Auth.auth().signOut()
+            return nil
+        }
+        let providerIDs = Set(currentUser.providerData.map(\.providerID))
+        guard !providerIDs.isDisjoint(with: ["apple.com", "google.com"]) else {
+            // Axis deliberately has no password or anonymous entrance. Do not
+            // let a legacy Firebase credential bypass that product boundary.
+            GIDSignIn.sharedInstance.signOut()
+            try? Auth.auth().signOut()
+            return nil
+        }
+        return Self.mapUser(currentUser)
     }
 
     func prepareAppleRequest(_ request: ASAuthorizationAppleIDRequest) throws {
