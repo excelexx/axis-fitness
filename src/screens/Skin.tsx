@@ -23,7 +23,7 @@ import { HEAD_CLASSES, type HeadId } from '../face/model/classifier';
 import { MIN_CORRECTIONS, personalisationSummary } from '../face/model/personalise';
 import { REGION_IDS, REGION_LABEL, REGION_SHAPES, type RegionId } from '../face/regions';
 import { EVIDENCE_LABEL, EVIDENCE_NOTE, PHASE_LABEL } from '../face/ingredients';
-import { FREQUENCY_LABEL, type RoutineStep } from '../face/routine';
+import { FREQUENCY_LABEL, type Routine, type RoutineStep } from '../face/routine';
 import { ROUTINE_NOTE, STANDING_NOTES } from '../face/safety';
 import { BAND_LABEL, describeDrivers, type SignScore } from '../face/signs';
 import { HEAD_TO_AXIS, type AxisReading } from '../face/skinType';
@@ -453,17 +453,25 @@ function PlanPanel({ analysis }: { analysis: FaceAnalysis }) {
         ))}
       </section>
 
-      <section className={styles.section}>
-        <Overline muted>The week</Overline>
-        <div className={styles.week}>
-          {routine.week.map((night) => (
-            <div key={night.night} className={styles.night}>
-              <span className={styles.nightName}>{night.night}</span>
-              <span className={styles.nightNote}>{night.note}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      {/*
+       * The week is here to resolve alternation and conflicts. When every
+       * night is the same it resolves nothing, and seven identical rows are
+       * noise that teaches the reader to skip the section on the routines
+       * where it matters.
+       */}
+      {varies(routine) ? (
+        <section className={styles.section}>
+          <Overline muted>The week</Overline>
+          <div className={styles.week}>
+            {routine.week.map((night) => (
+              <div key={night.night} className={styles.night}>
+                <span className={styles.nightName}>{night.night}</span>
+                <span className={styles.nightNote}>{night.note}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className={styles.section}>
         <Overline muted>Introducing it</Overline>
@@ -525,6 +533,13 @@ function PlanPanel({ analysis }: { analysis: FaceAnalysis }) {
       <StandingNotes />
     </div>
   );
+}
+
+/** True when at least one night differs from the others. */
+function varies(routine: Routine): boolean {
+  const first = routine.week[0];
+  if (!first) return false;
+  return routine.week.some((night) => night.note !== first.note);
 }
 
 function StepRow({ index, step }: { index: number; step: RoutineStep }) {
