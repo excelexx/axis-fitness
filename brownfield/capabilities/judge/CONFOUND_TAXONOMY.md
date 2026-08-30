@@ -4,11 +4,15 @@
 judge prompt, or Body capture quality.** This is the shared vocabulary for the
 one failure mode that determines whether this product works.
 
-**Status:** the taxonomy is `[implementation]` and `[inference]` — derived from
-what the shipped code already gates on, and from what the prompt already names.
-**No sensitivity figure in this document has been measured.** Every entry
-carries `MEASURED: no` until `benchmarks/JUDGE_BAKEOFF_PROTOCOL.md` Set A is
-run.
+**Status:** the taxonomy is `[implementation]` and `[inference]`. Since
+2026-08-30 four entries carry a **synthetic** measurement from
+`benchmarks/results/2026-08-30-judge-trials.md` — n=5 subjects each, rendered
+rather than photographed, so the numbers falsify but do not validate. Entries
+without one still carry `MEASURED: no`.
+
+**The headline: illumination was the only condition that produced a false
+positive** (1/5, reproduced), and pose and distance produced none. That was the
+ranking this document predicted from first principles, and it now has evidence.
 
 ---
 
@@ -47,8 +51,8 @@ it; `Prompted` means `JudgePrompt` names it explicitly.
 | **Direction of error** | Both. Softer light reads as "improved"; harder light reads as "worse". |
 | **Gated** | Partially — `brightnessDelta` catches overall level, not direction or colour temperature. **A same-brightness, different-direction pair passes the gate.** |
 | **Prompted** | Yes |
-| **MEASURED** | no |
-| **Cheapest mitigation** | Time-of-day guidance and a fixed capture location. Neither is currently enforced. |
+| **MEASURED** | **yes, synthetic: 1/5 false positives — the only condition that failed.** Confound named 5/5, and it still misattributed once. Naming a confound is not discounting it. |
+| **Cheapest mitigation** | Tighten `brightnessDelta` in `Comparability`. Now the evidence-backed first move, ahead of the pose metric. |
 
 The gate's blind spot here is the most consequential in the taxonomy: two
 photographs at identical brightness under lights from different angles are, to
@@ -62,7 +66,7 @@ the gate, the same conditions.
 | **Direction of error** | Systematic, not random. Consistently closer over time reads as a consistent change. |
 | **Gated** | Yes — `framingRatio` is the strongest signal the gate has. |
 | **Prompted** | Yes |
-| **MEASURED** | no |
+| **MEASURED** | **yes, synthetic: 0/5.** The model handled it unaided, in addition to the gate catching it. |
 | **Note** | The one confound with a real numeric handle. `Comparability`'s doc comment records that a framing gap alone made the judge report a confident direction on unchanged skin — the observation the gate was built from. |
 
 ### C3 — Head pose / angle
@@ -73,7 +77,7 @@ the gate, the same conditions.
 | **Direction of error** | Both, depending on the axis. |
 | **Gated** | **No.** Neither `framingRatio` nor `brightnessDelta` sees pose. |
 | **Prompted** | Yes |
-| **MEASURED** | no |
+| **MEASURED** | **yes, synthetic: 0/5 at 12° rotation.** The surprise of the run — the model handled pose unaided, which lowers the priority of building a gate for it. |
 | **Cheapest mitigation** | The ghost overlay already in the capture UI. Whether people use it is unmeasured. |
 
 The largest **unGated** confound. A pose-difference metric is the highest-value

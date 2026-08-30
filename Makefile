@@ -17,7 +17,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean
+.PHONY: gen build test verify app clean smoke experiments
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -32,6 +32,26 @@ test: gen
 	$(XCB) test
 
 verify: build test
+
+# One live call against the real provider, ~2s.
+#
+# The unit suite answers from recorded fixtures, so it verifies that an adapter
+# reads a response and says nothing about whether the provider will accept the
+# request. That gap hid a total outage of the default provider behind 297 green
+# tests. Run this before pushing a change to the judge layer.
+#
+#   AXIS_LIVE_JUDGE_KEY=<key> make smoke
+smoke: gen
+	TEST_RUNNER_AXIS_LIVE_JUDGE_KEY=$(AXIS_LIVE_JUDGE_KEY) \
+	  $(XCB) test -only-testing:AxisTests/LiveJudgeSmokeTest
+
+# The full bake-off. Costs real API calls -- roughly 40 -- and takes minutes.
+# Record what it prints under brownfield/benchmarks/results/.
+experiments: gen
+	TEST_RUNNER_AXIS_LIVE_JUDGE_KEY=$(AXIS_LIVE_JUDGE_KEY) \
+	  $(XCB) test \
+	    -only-testing:AxisTests/LiveJudgeExperiments \
+	    -only-testing:AxisTests/LiveJudgeTrials
 
 # Prints the built .app path, for the simulator tooling.
 app:

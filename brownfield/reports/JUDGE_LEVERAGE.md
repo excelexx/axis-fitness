@@ -10,6 +10,16 @@ when that document was written.
 
 ---
 
+> **Superseded in part, 2026-08-30.** The protocol has now been run against a
+> live provider on synthetic pairs
+> (`benchmarks/results/2026-08-30-judge-trials.md`). Rank 1 is done for the
+> synthetic case and the results move rank 2 **down** — the model handled 12° of
+> pose rotation with no false positives, while illumination produced the only
+> failures. The evidence-backed cheap move is now tightening `brightnessDelta`
+> in `Comparability`, which does not appear on the list below at all.
+>
+> Ranks 3, 6 and 7 stand unchanged. Rank 1 for **real photographs** stands.
+
 ## The one-line summary
 
 **Everything about this surface is built and almost nothing about it is
