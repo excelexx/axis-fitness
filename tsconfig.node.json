@@ -15,5 +15,17 @@
     "composite": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "tools/**/*.ts"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "tools/**/*.ts",
+
+    // The skin-model trainer runs in Node and shares the app's model code. Only
+    // the pure part is listed: the schema, the classifier and the corpus have no
+    // DOM dependency by design, which is what makes them runnable from a CLI.
+    "src/lib/prng.ts",
+    "src/domain/types.ts",
+    "src/face/featureSchema.ts",
+    "src/face/model/*.ts"
+  ]
 }
