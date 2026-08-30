@@ -390,7 +390,7 @@ private struct BodyPreparationView: View {
             maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 108,
             minHeight: 48
         )
-        .background(Tokens.bg, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(Tokens.bg, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
     }
 
     private var preparationCopy: String {
@@ -465,7 +465,7 @@ private struct BodyChecklistRow: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Module.body.accent.deep)
                 .frame(width: 42, height: 42)
-                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -692,7 +692,7 @@ private struct BodyCaptureView: View {
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.white)
                             .frame(width: 52, height: 52)
-                            .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Alignment guide")
@@ -727,7 +727,7 @@ private struct BodyCaptureView: View {
                     .font(BodyFont.text(15, .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                     Button(qualityBlocksAcceptance ? "Retake required" : (viewIndex == orientations.count - 1 ? "Save set" : "Use photo")) {
                         acceptReview()
@@ -737,7 +737,7 @@ private struct BodyCaptureView: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(
                         qualityBlocksAcceptance ? Tokens.textMuted : Module.body.accent.deep,
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
                     .disabled(qualityBlocksAcceptance)
                 }
@@ -869,7 +869,7 @@ private struct BodyCaptureView: View {
         .foregroundStyle(.white)
         .padding(22)
         .frame(maxWidth: 290)
-        .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
@@ -888,7 +888,7 @@ private struct BodyCaptureView: View {
                 .foregroundStyle(.white)
         }
         .frame(width: 52, height: 52)
-        .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Capture progress")
         .accessibilityValue("\(kind == .photos ? "Photo" : "View") \(viewIndex + 1) of \(orientations.count)")
@@ -1154,7 +1154,7 @@ private struct BodyReadoutView: View {
                                 .font(.system(size: 23, weight: .semibold))
                                 .foregroundStyle(Module.body.accent.deep)
                                 .frame(width: 52, height: 52)
-                                .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                                .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
                                 .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 3) {
@@ -1261,7 +1261,7 @@ private struct BodyTopBar: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Tokens.ink)
                     .frame(width: 44, height: 44)
-                    .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")

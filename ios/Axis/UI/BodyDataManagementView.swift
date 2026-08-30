@@ -131,9 +131,9 @@ struct BodyDataManagementView: View {
                     .frame(width: 48, height: 48)
                     .background(
                         Tokens.surface,
-                        in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(library.isDeleting)
@@ -610,8 +610,8 @@ private struct BodyDataSessionRow: View {
                     }
                 }
                 .frame(width: 48, height: 48)
-                .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(controlsDisabled)
@@ -641,10 +641,10 @@ private struct BodyDataSessionRow: View {
                 .scaledToFill()
                 .frame(width: 62, height: 82)
                 .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
                 .accessibilityHidden(true)
         } else {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                 .fill(Tokens.bg)
                 .frame(width: 62, height: 82)
                 .overlay {
@@ -754,8 +754,8 @@ private struct BodyDataActionButton: View {
             .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, 12)
             .foregroundStyle(foreground)
-            .background(background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .opacity(isEnabled ? 1 : 0.46)
         }
         .buttonStyle(.plain)

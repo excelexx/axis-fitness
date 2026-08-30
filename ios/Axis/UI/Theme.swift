@@ -31,14 +31,15 @@ enum Tokens {
     static let cameraBg = Color(hex: 0x1C1C1E)
     static let cameraChip = Color(hex: 0x2A2A2E)
 
-    // Shape
-    static let rHero: CGFloat = 28
-    static let rCard: CGFloat = 26
-    static let rCardSm: CGFloat = 22
-    static let rTile: CGFloat = 24
-    static let rRow: CGFloat = 18
+    // Shape. Halved from the original scale in 2026-08; the handoff's radii
+    // read as softer than the type, and the display face is tight and heavy.
+    static let rHero: CGFloat = 14
+    static let rCard: CGFloat = 13
+    static let rCardSm: CGFloat = 11
+    static let rTile: CGFloat = 12
+    static let rRow: CGFloat = 9
     static let rPill: CGFloat = 99
-    static let rThumb: CGFloat = 8
+    static let rThumb: CGFloat = 4
 
     // Layout
     static let screenPad: CGFloat = 18

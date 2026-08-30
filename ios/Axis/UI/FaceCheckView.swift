@@ -126,18 +126,18 @@ struct FaceCheckView: View {
 
     @ViewBuilder private var viewfinder: some View {
         ZStack(alignment: .bottom) {
-            RoundedRectangle(cornerRadius: 16).fill(Color.black)
+            RoundedRectangle(cornerRadius: 8).fill(Color.black)
             if camera.authorizationDenied {
                 Text("No camera available here — either this device has none, or permission was refused.")
                     .foregroundStyle(.white).padding().multilineTextAlignment(.center)
             } else {
                 CameraPreviewView(session: camera.session)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
                 if let referenceImage {
                     Image(uiImage: referenceImage)
                         .resizable().scaledToFill()
                         .opacity(0.4)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                         .allowsHitTesting(false)
                 }
                 if let hintText = liveHintText {
@@ -565,7 +565,7 @@ private struct HistoryThumbnail: View {
                 }
             }
             .frame(width: 84, height: 112)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 5))
 
             Text(caption).font(.caption2).foregroundStyle(.secondary)
         }

@@ -185,7 +185,7 @@ struct BodyScanChooser: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Module.body.accent.deep)
                                 .frame(width: 52, height: 52)
-                                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                                .background(Module.body.accent.tint, in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(kind.title)
@@ -653,7 +653,7 @@ private struct BodyDashboardPhotoCard: View {
             .frame(maxWidth: .infinity)
             .frame(height: 148)
             .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
 
             Text(title)
                 .font(BodyFont.text(12.5, .bold))
@@ -692,7 +692,7 @@ private struct BodyDashboardHeroSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Capsule().fill(.white.opacity(0.52)).frame(width: 130, height: 11)
-            RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.72)).frame(width: 92, height: 44)
+            RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.72)).frame(width: 92, height: 44)
             HStack(spacing: 7) {
                 ForEach(0..<8, id: \.self) { _ in
                     Circle().fill(.white.opacity(0.38)).frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
@@ -710,7 +710,7 @@ private struct BodyDashboardMetricSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Capsule().fill(Tokens.textMuted2.opacity(0.18)).frame(width: 72, height: 9)
-            RoundedRectangle(cornerRadius: 7).fill(Tokens.textMuted2.opacity(0.14)).frame(width: 74, height: 28)
+            RoundedRectangle(cornerRadius: 3.5).fill(Tokens.textMuted2.opacity(0.14)).frame(width: 74, height: 28)
             Capsule().fill(Tokens.textMuted2.opacity(0.14)).frame(width: 96, height: 9)
         }
         .padding(15)
@@ -723,7 +723,7 @@ private struct BodyDashboardMetricSkeleton: View {
 private struct BodyDashboardPhotoSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            RoundedRectangle(cornerRadius: 15).fill(Tokens.textMuted2.opacity(0.12)).frame(height: 148)
+            RoundedRectangle(cornerRadius: 7.5).fill(Tokens.textMuted2.opacity(0.12)).frame(height: 148)
             Capsule().fill(Tokens.textMuted2.opacity(0.16)).frame(width: 68, height: 9)
             Capsule().fill(Tokens.textMuted2.opacity(0.12)).frame(width: 48, height: 8)
         }
@@ -1092,7 +1092,7 @@ struct BodyTimelineScreen: View {
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(Tokens.ink)
                         .frame(width: 48, height: 48)
-                        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Body data and privacy")
@@ -1250,7 +1250,7 @@ private struct BodyComparePhotoCard: View {
             .frame(maxWidth: .infinity)
             .frame(height: 218)
             .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Text(title)
                 .font(BodyFont.text(12.5, .bold))
@@ -1290,7 +1290,7 @@ private struct BodyTimelineThumbnail: View {
             .frame(maxWidth: .infinity)
             .frame(height: 160)
             .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             Text(date.formatted(date: .abbreviated, time: .omitted))
                 .font(BodyFont.text(11.5, .bold))
                 .foregroundStyle(Tokens.ink)
@@ -1323,7 +1323,7 @@ struct BodyFullPhotoScreen: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
-                        .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .background(Tokens.cameraChip, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -1496,8 +1496,8 @@ private struct BodyBackButton: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Tokens.ink)
                 .frame(width: 48, height: 48)
-                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
