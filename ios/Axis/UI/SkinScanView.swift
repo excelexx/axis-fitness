@@ -59,6 +59,16 @@ struct SkinScanView: View {
 
     let onFinished: () -> Void
 
+    /// Written out rather than left to the memberwise initialiser.
+    ///
+    /// Swift makes the memberwise initialiser `private` when any stored
+    /// property is, and every `@State` here is — so `SkinScanView { … }` from
+    /// another file does not compile without this. The diagnostic points at the
+    /// call site rather than at the cause, which is a poor way to find out.
+    init(onFinished: @escaping () -> Void) {
+        self.onFinished = onFinished
+    }
+
     var body: some View {
         NavigationStack {
             Group {
