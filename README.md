@@ -33,12 +33,25 @@ app:
 | `make quality` | The capture-quality gate — 55 checks, one perturbation per defect |
 | `make stats` | ICC, Bland-Altman and repeatability against SciPy — 141 comparisons |
 | `make repeatability` | Noise harvesting and the quality calibration — 34 checks, negative-controlled |
-| `make vault` | The archive format and snapshot ring against a real directory — 50 checks |
-| `make surfaces` | The quality, trust and backup screens |
-| `make reachable` | Every screen the app defines is constructed somewhere |
-| `make refusals` | The shipped refusal list matches the research corpus |
-| `make shims` | The stand-in types match the real declarations |
-| `make tests` | The XCTest suites compile against the API the shims describe |
+| `make vault` | The archive format and snapshot ring against a real directory — 40 checks |
+| `make measurand` | The measurement schema — 124 checks, mostly refusals |
+| `make questions` | The 172-question corpus, its compiler and the refusal list — 81 checks |
+| `make bilateral` | The contralateral comparison, end to end from a real fixture — 62 checks |
+| `make control` | The in-frame negative control and enrolment noise floor — 47 checks |
+| `make presentation` | Difference magnification and percentile refusals — 42 checks |
+| `make record` | Storing observations, and the segmentation rule — 36 checks |
+| `make surfaces` | Every screen, against the real design system and APIs |
+| `make tests` | The XCTest suites compile against the real APIs |
+| `make report` | Prints what this build can and cannot answer |
+
+Together they run **805 executed behaviour checks** across nine harnesses, plus
+four compile gates. The most useful of them are the ones that drive a refusal:
+that the quality gate reports `notPredictive` when it is buying nothing, that a
+question below the noise floor is never answered, that a control that moved
+produces no magnified image at all, and that a percentile against a
+self-selected population says so.
+| `make photos PHOTOS=<dir>` | The whole face pipeline against **real photographs** — invariants, threshold distributions, and a check that no feature is constant across faces. Not in `verify`: no photographs live here |
+| `make landmarks PHOTOS=<dir>` | Facial landmark geometry against real photographs. Not in `verify`, same reason |
 
 None of them proves an assertion passes on device; `make verify` remains the
 gate. Three of them exist because that distinction was learned the hard way — a
@@ -48,6 +61,14 @@ whole XCTest target failed to build), and two hand-maintained lists that were
 supposed to agree. See `brownfield/STATE.md`.
 
 `make train-skin` deterministically regenerates the checked-in model weights.
+
+`make report` prints what this build can actually answer, derived from the
+question corpus and from which measurement primitives exist rather than
+maintained by hand. Today: **13 of 172 questions answerable, 97 in scope, 56
+that will never be answered** — because the change asked about is smaller than
+the difference between two photos taken a minute apart, or a camera is the wrong
+instrument, or answering would be a medical opinion. Those last 56 are not a
+backlog.
 
 Open the generated project with:
 
@@ -177,9 +198,14 @@ ios/Axis/
   Auth/      Firebase authentication, linked accounts and session monitoring
   Body/      capture, local storage, analysis and export
   Face/      face targets and check-ins
+  Bilateral/ contralateral comparison — one frame, no history, no drift
+  Control/   in-frame negative control, and the enrolment noise floor
   Judge/     provider requests, budget, cache, diagnostics and results
+  Measurand/ what is measured, of what, in what unit, with what uncertainty
+  Presentation/  magnified differences and reference distributions
+  Record/    the one module that may depend on every other, and nothing on it
   Quality/   capture-quality gate: defects, and what each one invalidates
-  Refusals/  the questions no photograph can answer, and what to do instead
+  Questions/ the 172-question corpus, its compiler, and the refusal list
   Repeatability/  per-user noise harvesting, change reporting, gate calibration
   Skin/      on-device skin measurement, model, routines and safeguards
   Stats/     ICC, Bland-Altman, test-retest repeatability, distributions
@@ -189,6 +215,35 @@ ios/AxisTests/  unit and integration tests
 ios/Tools/      standalone verification harnesses and model training
 docs/           product, validation, privacy and design documentation
 ```
+
+### Module layering
+
+The measurement modules depend on each other in one direction only, and the
+compiler enforces it — `MeasurementStore` began life in `Measurand/` and did not
+build there, which was the right answer arriving as an error rather than as a
+review comment.
+
+```text
+Record/          may depend on everything; nothing may depend on it
+  ↑
+Presentation/    how a result is shown
+Questions/       the corpus, the compiler, the plan runner
+Bilateral/       left versus right, in one frame
+Control/         the negative control and changepoint detection
+  ↑
+Repeatability/   per-user noise, change reporting, gate calibration
+Quality/         capture defects, and what each invalidates
+  ↑
+Measurand/       the schema: what is measured, of what, in what unit
+Stats/           distributions, ICC, agreement, repeatability
+```
+
+Two rules make the arrow hold. `Measurand/` and `Stats/` import Foundation and
+nothing else, so a schema cannot depend on the things written against it. And
+where a join is needed between two layers, it lives on the side that owns the
+domain vocabulary — `SkinQualityBridge` is in `Skin/` rather than `Quality/`,
+because `Quality/` knows about rasters and defects and would work unchanged for
+a body or hair surface.
 
 The archived React implementation is available at the `web-final` tag. It is not
 part of the shipping app or its security model.

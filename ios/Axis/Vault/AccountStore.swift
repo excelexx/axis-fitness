@@ -59,19 +59,22 @@ struct AccountStoreData: Codable {
     /// How the routine builder should treat this person.
     var skinPreferences: SkinPreferences = .default
 
-    /// Test-retest pairs harvested from duplicate captures.
+    /// Observations, noise estimates, harvested pairs and control history.
     ///
-    /// The raw material for `PersonalNoise`, and the only thing in this record
-    /// that measures the app rather than the person.
-    var noisePairs: [PersonalNoise.Pair] = []
-    /// The sampling state behind those pairs. Stored beside them on purpose —
-    /// see `NoiseHarvestState`.
-    var noiseHarvest: NoiseHarvestState = .empty
+    /// One field rather than four, and one list rather than a list per surface.
+    /// Every surface that has touched `AccountStoreData` so far added its own
+    /// array, which works until two of them want the same thing — and
+    /// measurements are exactly that case: skin, face and body would each keep
+    /// their own history and none would be comparable with another, which is
+    /// the situation the measurand schema exists to end.
+    ///
+    /// See `MeasurementStore` for the rules that govern reading it back.
+    var measurements: MeasurementStore.Record = MeasurementStore.Record()
 
     private enum CodingKeys: String, CodingKey {
         case targets, checkIns, bodyGoals, apiKey, profile
         case skinProfiles, skinCorrections, skinPreferences
-        case noisePairs, noiseHarvest
+        case measurements
     }
 
     init(
@@ -83,8 +86,7 @@ struct AccountStoreData: Codable {
         skinProfiles: [SkinProfile] = [],
         skinCorrections: [SkinCorrection] = [],
         skinPreferences: SkinPreferences = .default,
-        noisePairs: [PersonalNoise.Pair] = [],
-        noiseHarvest: NoiseHarvestState = .empty
+        measurements: MeasurementStore.Record = MeasurementStore.Record()
     ) {
         self.targets = targets
         self.checkIns = checkIns
@@ -94,8 +96,7 @@ struct AccountStoreData: Codable {
         self.skinProfiles = skinProfiles
         self.skinCorrections = skinCorrections
         self.skinPreferences = skinPreferences
-        self.noisePairs = noisePairs
-        self.noiseHarvest = noiseHarvest
+        self.measurements = measurements
         preservedProfile = nil
     }
 
@@ -111,9 +112,12 @@ struct AccountStoreData: Codable {
         skinProfiles = try values.decodeIfPresent([SkinProfile].self, forKey: .skinProfiles) ?? []
         skinCorrections = try values.decodeIfPresent([SkinCorrection].self, forKey: .skinCorrections) ?? []
         skinPreferences = try values.decodeIfPresent(SkinPreferences.self, forKey: .skinPreferences) ?? .default
-        noisePairs = try values.decodeIfPresent([PersonalNoise.Pair].self, forKey: .noisePairs) ?? []
-        noiseHarvest = try values.decodeIfPresent(
-            NoiseHarvestState.self, forKey: .noiseHarvest) ?? .empty
+        // decodeIfPresent throughout: a vault written by an older build has
+        // no measurements key, and a missing key must decode to an empty
+        // record rather than failing the whole load.
+        measurements = try values.decodeIfPresent(
+            MeasurementStore.Record.self, forKey: .measurements)
+            ?? MeasurementStore.Record()
 
         profile = nil
         preservedProfile = nil
@@ -137,8 +141,7 @@ struct AccountStoreData: Codable {
         try values.encode(skinProfiles, forKey: .skinProfiles)
         try values.encode(skinCorrections, forKey: .skinCorrections)
         try values.encode(skinPreferences, forKey: .skinPreferences)
-        try values.encode(noisePairs, forKey: .noisePairs)
-        try values.encode(noiseHarvest, forKey: .noiseHarvest)
+        try values.encode(measurements, forKey: .measurements)
         if let profile {
             try values.encode(profile, forKey: .profile)
         } else if let preservedProfile {
@@ -150,15 +153,6 @@ struct AccountStoreData: Codable {
         self.profile = profile
         preservedProfile = nil
     }
-
-    /// True when this record carries a `profile` written by a newer build that
-    /// this one is holding verbatim rather than decoding.
-    ///
-    /// `profile` is nil in that case, which is indistinguishable from "no
-    /// profile" to anything outside this type. An exporter that could not tell
-    /// the difference would write a backup with no profile in it and report
-    /// success, which is the failure this whole file is arranged to prevent.
-    var isPreservingNewerProfile: Bool { profile == nil && preservedProfile != nil }
 }
 
 enum AccountStoreError: Error, LocalizedError {

@@ -153,6 +153,12 @@ struct SkinProfile: Codable, Equatable, Sendable {
     }
 }
 
+/// What a bilateral comparison needs from the frame it came from.
+struct BilateralSource: @unchecked Sendable {
+    let regionMap: SkinRegionMap
+    let raster: SkinRaster
+}
+
 struct SkinAnalysisResult: Sendable {
     let measured: Bool
     /// Set when the reliability gate refused the frames.
@@ -174,6 +180,21 @@ struct SkinAnalysisResult: Sendable {
     let summary: String
     /// 0..1 — how much of this reading the frames actually supported.
     let confidence: Double
+
+    /// The region masks and working raster of the frame the readings came
+    /// from, kept so a bilateral comparison can be run without re-analysing.
+    ///
+    /// `BilateralExtractor` needs the masks to check that the two sides sample
+    /// comparable areas, and the raster to compare their brightness — the one
+    /// confound a single frame does not cancel. Re-deriving them would risk
+    /// comparing sides measured from a differently-built mask than the readings
+    /// came from, which is exactly the resolution-mismatch class of bug the
+    /// synthetic fixture caught in the extractor.
+    ///
+    /// Only the first located frame is kept. A bilateral comparison is a
+    /// within-frame operation by definition, so a second frame would be a
+    /// different comparison rather than more of this one.
+    var bilateralSource: BilateralSource?
 
     /// One capture-quality report per frame that a face was found in.
     ///
@@ -300,6 +321,7 @@ enum SkinAnalysis {
         var located: [Located] = []
         var outcomes: [SkinFrameOutcome] = []
         var qualityReports: [QualityReport] = []
+        var bilateralSource: BilateralSource?
 
         for frame in frames {
             // Measured twice on purpose. The first pass is over the whole
@@ -354,6 +376,10 @@ enum SkinAnalysis {
             ))
 
             let regions = SkinRegions.build(from: geometry)
+            if bilateralSource == nil {
+                bilateralSource = BilateralSource(
+                    regionMap: regions, raster: geometry.raster)
+            }
             let extraction = SkinFeatureExtractor.extract(geometry: geometry, regions: regions)
             located.append(Located(
                 pose: frame.pose, geometry: geometry, quality: quality, extraction: extraction
@@ -394,6 +420,7 @@ enum SkinAnalysis {
                 headline: "Scan not usable",
                 summary: blocker?.message ?? "This frame cannot be measured.",
                 confidence: 0,
+                bilateralSource: bilateralSource,
                 quality: qualityReports
             )
         }
@@ -448,6 +475,7 @@ enum SkinAnalysis {
             headline: headline(type: skinType, priorities: priorities),
             summary: summary(type: skinType, priorities: priorities, signs: signs, routine: routine),
             confidence: round3(confidence),
+            bilateralSource: bilateralSource,
             quality: qualityReports
         )
     }

@@ -278,6 +278,88 @@ struct VerifyVault {
         check("a no-op restore says so rather than claiming success",
               idempotent.summary.contains("Nothing new"), idempotent.summary)
 
+
+        // MARK: - Measurements travel too
+
+        section("Measurements — the gap this file exists for, not reopened")
+
+        // The last time a vault field shipped without a backup entry, four of
+        // them accumulated before anyone noticed and every skin reading was
+        // silently absent from every export. MeasurementStore.Record was added
+        // to the archive the moment it existed.
+        var withMeasurements = makeArchive()
+        var record = MeasurementStore.Record()
+        let jaw = Measurand(
+            property: .contour, target: TargetIdentity(anatomy: .jawline),
+            unit: .ratio, stationarity: .globalShape)
+        for index in 0..<3 {
+            if let observation = Observation(
+                id: "m\(index)", measurand: jaw,
+                quantity: Quantity(1.4 + Double(index) * 0.01, .ratio,
+                                   uncertainty: .standard(0.01)),
+                provenance: MeasurementProvenance(
+                    deviceModel: "iPhone17,2", osVersion: "26.1.2",
+                    appVersion: "1.4.0", weightsHash: "abc",
+                    capturedAt: epoch.addingTimeInterval(Double(index) * 86_400),
+                    localHour: 10)) {
+                _ = MeasurementStore.record([observation], into: &record)
+            }
+        }
+        withMeasurements.measurements = record
+        withMeasurements.checksum = VaultArchive.checksum(of: withMeasurements)
+
+        do {
+            let parsed = try VaultArchive.parse(VaultArchive.encode(withMeasurements))
+            check("measurements survive the round trip",
+                  parsed.measurements?.observations.count == 3,
+                  "\(parsed.measurements?.observations.count ?? -1)")
+        } catch {
+            check("measurements survive the round trip", false, "\(error)")
+        }
+
+        // The checksum covers them, so a truncated measurement history is
+        // caught rather than restored silently.
+        do {
+            var damaged = withMeasurements
+            damaged.measurements?.observations.removeLast()
+            _ = try VaultArchive.parse(VaultArchive.encode(damaged))
+            check("a truncated measurement history is caught", false)
+        } catch let error as VaultArchive.ArchiveError {
+            if case .checksumMismatch = error {
+                check("a truncated measurement history is caught", true)
+            } else {
+                check("a truncated measurement history is caught", false, "\(error)")
+            }
+        } catch {
+            check("a truncated measurement history is caught", false, "\(error)")
+        }
+
+        let measurementPreview = VaultArchive.preview(
+            withMeasurements, against: AccountStoreData())
+        check("the preview counts measurements",
+              measurementPreview.observations == 3,
+              "\(measurementPreview.observations)")
+        check("and names them in the summary",
+              measurementPreview.summary.contains("measurements"),
+              measurementPreview.summary)
+
+        var alreadyHas = AccountStoreData()
+        alreadyHas.measurements = record
+        check("restoring the same measurements twice adds nothing",
+              VaultArchive.preview(withMeasurements, against: alreadyHas).observations == 0)
+
+        // A v1 or v2 archive with no measurements key is not damaged.
+        do {
+            var without = makeArchive()
+            without.measurements = nil
+            without.checksum = VaultArchive.checksum(of: without)
+            let parsed = try VaultArchive.parse(VaultArchive.encode(without))
+            check("an archive with no measurements still parses",
+                  parsed.measurements == nil)
+        } catch {
+            check("an archive with no measurements still parses", false, "\(error)")
+        }
+
         // MARK: - Snapshots
 
         section("Snapshot ring — keeps a bounded history and recovers through it")
@@ -287,6 +369,21 @@ struct VerifyVault {
         defer { try? FileManager.default.removeItem(at: root) }
 
         func payload(_ marker: Int) -> Data { Data("{\"marker\":\(marker)}".utf8) }
+
+        // Indexing a snapshot listing directly crashed this harness
+        // intermittently with a SIGTRAP: if a write loses a race the listing is
+        // shorter than expected and `kept[0]` traps. A harness that crashes
+        // instead of reporting is worse than a failing one -- the output says
+        // nothing about what went wrong.
+        func at(_ urls: [URL], _ index: Int) -> URL? {
+            index >= 0 && index < urls.count ? urls[index] : nil
+        }
+        func markerAt(_ urls: [URL], _ index: Int) -> Int? {
+            guard let url = at(urls, index), let bytes = try? Data(contentsOf: url) else {
+                return nil
+            }
+            return markerOf(bytes)
+        }
         func markerOf(_ bytes: Data) -> Int? {
             guard let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
                   let marker = object["marker"] as? Int else { return nil }
@@ -305,10 +402,12 @@ struct VerifyVault {
         check("the ring keeps exactly `keep` snapshots",
               kept.count == VaultSnapshot.keep, "\(kept.count)")
         check("the newest snapshot is kept, not the oldest",
-              markerOf((try? Data(contentsOf: kept[0])) ?? Data()) == 5,
-              "\(markerOf((try? Data(contentsOf: kept[0])) ?? Data()) ?? -1)")
+              markerAt(kept, 0) == 5, "\(markerAt(kept, 0) ?? -1)")
         check("snapshots are ordered newest first",
-              VaultSnapshot.timestamp(of: kept[0]) > VaultSnapshot.timestamp(of: kept[1]))
+              {
+                  guard let newest = at(kept, 0), let next = at(kept, 1) else { return false }
+                  return VaultSnapshot.timestamp(of: newest) > VaultSnapshot.timestamp(of: next)
+              }())
 
         let (recovered, outcome) = VaultSnapshot.recover(
             in: root, now: epoch.addingTimeInterval(6 * spacing), decode: markerOf)
@@ -324,8 +423,9 @@ struct VerifyVault {
 
         // The path that actually matters: the newest copies are unreadable and
         // it has to keep walking back rather than giving up on the first one.
-        let broken = kept[0]
-        try? Data("truncated{".utf8).write(to: broken)
+        if let broken = at(kept, 0) {
+            try? Data("truncated{".utf8).write(to: broken)
+        }
         let (fallback, fallbackOutcome) = VaultSnapshot.recover(
             in: root, now: epoch, decode: markerOf)
         check("recovery skips an unreadable snapshot and keeps going",
@@ -372,8 +472,7 @@ struct VerifyVault {
         check("a burst of saves does not flush the ring",
               burstKept.count == 1, "\(burstKept.count) snapshots from 8 rapid saves")
         check("the surviving copy is the first of the burst, not the last",
-              markerOf((try? Data(contentsOf: burstKept[0])) ?? Data()) == 0,
-              "\(markerOf((try? Data(contentsOf: burstKept[0])) ?? Data()) ?? -1)")
+              markerAt(burstKept, 0) == 0, "\(markerAt(burstKept, 0) ?? -1)")
         check("a snapshot is due once the interval has passed",
               VaultSnapshot.isDue(
                 in: burst, at: epoch.addingTimeInterval(VaultSnapshot.minimumInterval + 1)))

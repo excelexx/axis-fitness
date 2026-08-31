@@ -25,6 +25,15 @@ SOURCES=(
   Axis/Vault/AccountStore.swift
   Axis/Vault/VaultArchive.swift
   Axis/Vault/VaultSnapshot.swift
+  Axis/Record/MeasurementStore.swift
+  Axis/Presentation/*.swift
+  Axis/Control/*.swift
+  Axis/Repeatability/*.swift
+  Axis/Bilateral/*.swift
+  Axis/Questions/*.swift
+  Axis/Measurand/*.swift
+  Axis/Stats/*.swift
+  Axis/Quality/*.swift
   Tools/VaultShim.swift
 )
 
@@ -38,8 +47,6 @@ for file in Axis/Skin/*.swift; do
   SOURCES+=("$file")
 done
 
-# SkinAnalysis attaches a QualityReport to every reading.
-SOURCES+=(Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift)
 
 EXISTING=()
 for file in "${SOURCES[@]}"; do
