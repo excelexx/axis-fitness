@@ -233,7 +233,147 @@ struct VerifyQuestions {
         guard case .plan(let bilateralPlan) = QuestionCompiler.compile(leftArm) else {
             check("the flagship bilateral question compiles to a plan", false,
                   "\(QuestionCompiler.compile(leftArm))")
-            print("\n\(checks - failures)/\(checks) checks passed")
+    
+        // MARK: - The plan runner
+
+        section("Plan runner — gate, then measure, then record")
+
+        // The ordering is where a pipeline like this usually goes wrong:
+        // measure first and check later, and the check becomes a caveat on a
+        // number that has already been shown.
+
+        let epochDate = Date(timeIntervalSince1970: 0)
+        let cleanQuality = QualityReport(
+            findings: [], statistics: [:], workingEdge: 448, assessedAt: epochDate)
+        let blurredQuality = QualityReport(
+            findings: [QualityMeasure.Finding(
+                defect: .defocused, severity: .disqualifying,
+                value: 0, threshold: 1, metric: "synthetic")],
+            statistics: [:], workingEdge: 448, assessedAt: epochDate)
+
+        let runnerProvenance = MeasurementProvenance(
+            deviceModel: "iPhone17,2", osVersion: "26.1.2", appVersion: "1.4.0",
+            weightsHash: "abc", capturedAt: epochDate, localHour: 10)
+        let environment = PlanRunner.Environment(
+            provenance: runnerProvenance, orientation: .mirrored)
+
+        func analysis(
+            quality: QualityReport,
+            regions: [SkinRegion: SkinRegionReading] = [:]
+        ) -> SkinAnalysisResult {
+            SkinAnalysisResult(
+                measured: true, blocked: false, reliability: [], frames: [],
+                vector: SkinFeatureVector(), prediction: [:], skinType: nil,
+                signs: [], priorities: [], routine: nil, referrals: [],
+                regions: regions, regionsUsed: Array(regions.keys),
+                headline: "", summary: "", confidence: 0.8,
+                quality: [quality])
+        }
+
+        let reading = SkinRegionReading(
+            shine: 0.3, roughness: 0.4, flaking: 0.1, erythema: 0.2,
+            melanin: 0.5, poreDensity: 0.25, relativeLightness: 0.0)
+
+        // A plan needing a primitive this build lacks must say so before it
+        // measures anything.
+        let girthPlan = MeasurementPlan(
+            questionID: "test-girth",
+            measurands: [Measurand(
+                property: .girth, target: TargetIdentity(anatomy: .calf, laterality: .left),
+                unit: .millimetre, stationarity: .globalShape)],
+            output: .quantity, captureProtocol: .singleFrontalSelfie,
+            horizon: nil, caveats: [])
+        if case .notImplemented(let missing) = PlanRunner.run(
+            girthPlan, analysis: analysis(quality: cleanQuality),
+            regionMap: nil, raster: nil, environment: environment) {
+            check("a plan needing an unimplemented primitive says so",
+                  missing.contains(.girthAtLandmark))
+        } else {
+            check("a plan needing an unimplemented primitive says so", false)
+        }
+
+        let colourPlan = MeasurementPlan(
+            questionID: "test-colour",
+            measurands: [Measurand(
+                property: .colour, target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                unit: .ratio, stationarity: .globalShape)],
+            output: .direction(higherIsBetter: false),
+            captureProtocol: .singleFrontalSelfie, horizon: nil, caveats: [])
+
+        if case .measured(let observations) = PlanRunner.run(
+            colourPlan, analysis: analysis(quality: cleanQuality, regions: [.cheekLeft: reading]),
+            regionMap: nil, raster: nil, environment: environment) {
+            check("a runnable plan produces an observation", observations.count == 1)
+            check("the observation carries its quality report",
+                  observations.first?.quality != nil)
+            // No established noise floor means no claimed uncertainty, and
+            // everything downstream refuses to claim a change rather than
+            // assuming one.
+            check("with no noise floor the uncertainty is unknown, not zero",
+                  observations.first?.quantity.uncertainty.isKnown == false)
+        } else {
+            check("a runnable plan produces an observation", false,
+                  "\(PlanRunner.run(colourPlan, analysis: analysis(quality: cleanQuality, regions: [.cheekLeft: reading]), regionMap: nil, raster: nil, environment: environment))")
+        }
+
+        // A frame that cannot support the plan produces no observation at all,
+        // rather than an observation with a warning attached.
+        if case .rejected(_, let defect) = PlanRunner.run(
+            colourPlan,
+            analysis: analysis(quality: blurredQuality, regions: [.cheekLeft: reading]),
+            regionMap: nil, raster: nil, environment: environment) {
+            check("a blurred frame is rejected rather than measured",
+                  defect == .defocused, "\(String(describing: defect))")
+        } else {
+            check("a blurred frame is rejected rather than measured", false)
+        }
+
+        check("no face yields noFace",
+              {
+                  if case .noFace = PlanRunner.run(
+                    colourPlan,
+                    analysis: SkinAnalysisResult(
+                        measured: false, blocked: false, reliability: [], frames: [],
+                        vector: SkinFeatureVector(), prediction: [:], skinType: nil,
+                        signs: [], priorities: [], routine: nil, referrals: [],
+                        regions: [:], regionsUsed: [],
+                        headline: "", summary: "", confidence: 0),
+                    regionMap: nil, raster: nil, environment: environment) { return true }
+                  return false
+              }())
+
+        // A noise key must be stable against a rename of user-facing text, or a
+        // person's accumulated estimate is silently orphaned.
+        check("the noise key is built from the schema, not a display label",
+              PlanRunner.noiseKey(for: Measurand(
+                property: .colour, target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                unit: .ratio, stationarity: .globalShape)) == "colour.cheek.L")
+
+        check("a measurand with no per-region reading maps to no comparable",
+              PlanRunner.comparable(for: Measurand(
+                property: .girth, target: TargetIdentity(anatomy: .calf, laterality: .left),
+                unit: .millimetre, stationarity: .globalShape)) == nil)
+
+        check("laterality selects the right region",
+              PlanRunner.region(for: TargetIdentity(anatomy: .cheek, laterality: .right))
+                == .cheekRight
+                && PlanRunner.region(for: TargetIdentity(anatomy: .cheek, laterality: .left))
+                    == .cheekLeft)
+
+        check("a blocked quality measurand rules out the matching property",
+              PlanRunner.measurandBlocked(
+                Measurand(property: .colour,
+                          target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                          unit: .ratio, stationarity: .globalShape),
+                by: .pigmentation))
+        check("and does not rule out an unrelated one",
+              !PlanRunner.measurandBlocked(
+                Measurand(property: .colour,
+                          target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                          unit: .ratio, stationarity: .globalShape),
+                by: .firmness))
+
+        print("\n\(checks - failures)/\(checks) checks passed")
             exit(1)
         }
         check("a bilateral question measures both sides",
@@ -367,6 +507,146 @@ struct VerifyQuestions {
         check("the bilateral set is around the 18% the dossier reports",
               bilateral.count >= 20 && bilateral.count <= 40,
               "\(bilateral.count) of \(corpus.count)")
+
+
+        // MARK: - The plan runner
+
+        section("Plan runner — gate, then measure, then record")
+
+        // The ordering is where a pipeline like this usually goes wrong:
+        // measure first and check later, and the check becomes a caveat on a
+        // number that has already been shown.
+
+        let epochDate = Date(timeIntervalSince1970: 0)
+        let cleanQuality = QualityReport(
+            findings: [], statistics: [:], workingEdge: 448, assessedAt: epochDate)
+        let blurredQuality = QualityReport(
+            findings: [QualityMeasure.Finding(
+                defect: .defocused, severity: .disqualifying,
+                value: 0, threshold: 1, metric: "synthetic")],
+            statistics: [:], workingEdge: 448, assessedAt: epochDate)
+
+        let runnerProvenance = MeasurementProvenance(
+            deviceModel: "iPhone17,2", osVersion: "26.1.2", appVersion: "1.4.0",
+            weightsHash: "abc", capturedAt: epochDate, localHour: 10)
+        let environment = PlanRunner.Environment(
+            provenance: runnerProvenance, orientation: .mirrored)
+
+        func analysis(
+            quality: QualityReport,
+            regions: [SkinRegion: SkinRegionReading] = [:]
+        ) -> SkinAnalysisResult {
+            SkinAnalysisResult(
+                measured: true, blocked: false, reliability: [], frames: [],
+                vector: SkinFeatureVector(), prediction: [:], skinType: nil,
+                signs: [], priorities: [], routine: nil, referrals: [],
+                regions: regions, regionsUsed: Array(regions.keys),
+                headline: "", summary: "", confidence: 0.8,
+                quality: [quality])
+        }
+
+        let reading = SkinRegionReading(
+            shine: 0.3, roughness: 0.4, flaking: 0.1, erythema: 0.2,
+            melanin: 0.5, poreDensity: 0.25, relativeLightness: 0.0)
+
+        // A plan needing a primitive this build lacks must say so before it
+        // measures anything.
+        let girthPlan = MeasurementPlan(
+            questionID: "test-girth",
+            measurands: [Measurand(
+                property: .girth, target: TargetIdentity(anatomy: .calf, laterality: .left),
+                unit: .millimetre, stationarity: .globalShape)],
+            output: .quantity, captureProtocol: .singleFrontalSelfie,
+            horizon: nil, caveats: [])
+        if case .notImplemented(let missing) = PlanRunner.run(
+            girthPlan, analysis: analysis(quality: cleanQuality),
+            regionMap: nil, raster: nil, environment: environment) {
+            check("a plan needing an unimplemented primitive says so",
+                  missing.contains(.girthAtLandmark))
+        } else {
+            check("a plan needing an unimplemented primitive says so", false)
+        }
+
+        let colourPlan = MeasurementPlan(
+            questionID: "test-colour",
+            measurands: [Measurand(
+                property: .colour, target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                unit: .ratio, stationarity: .globalShape)],
+            output: .direction(higherIsBetter: false),
+            captureProtocol: .singleFrontalSelfie, horizon: nil, caveats: [])
+
+        if case .measured(let observations) = PlanRunner.run(
+            colourPlan, analysis: analysis(quality: cleanQuality, regions: [.cheekLeft: reading]),
+            regionMap: nil, raster: nil, environment: environment) {
+            check("a runnable plan produces an observation", observations.count == 1)
+            check("the observation carries its quality report",
+                  observations.first?.quality != nil)
+            // No established noise floor means no claimed uncertainty, and
+            // everything downstream refuses to claim a change rather than
+            // assuming one.
+            check("with no noise floor the uncertainty is unknown, not zero",
+                  observations.first?.quantity.uncertainty.isKnown == false)
+        } else {
+            check("a runnable plan produces an observation", false,
+                  "\(PlanRunner.run(colourPlan, analysis: analysis(quality: cleanQuality, regions: [.cheekLeft: reading]), regionMap: nil, raster: nil, environment: environment))")
+        }
+
+        // A frame that cannot support the plan produces no observation at all,
+        // rather than an observation with a warning attached.
+        if case .rejected(_, let defect) = PlanRunner.run(
+            colourPlan,
+            analysis: analysis(quality: blurredQuality, regions: [.cheekLeft: reading]),
+            regionMap: nil, raster: nil, environment: environment) {
+            check("a blurred frame is rejected rather than measured",
+                  defect == .defocused, "\(String(describing: defect))")
+        } else {
+            check("a blurred frame is rejected rather than measured", false)
+        }
+
+        check("no face yields noFace",
+              {
+                  if case .noFace = PlanRunner.run(
+                    colourPlan,
+                    analysis: SkinAnalysisResult(
+                        measured: false, blocked: false, reliability: [], frames: [],
+                        vector: SkinFeatureVector(), prediction: [:], skinType: nil,
+                        signs: [], priorities: [], routine: nil, referrals: [],
+                        regions: [:], regionsUsed: [],
+                        headline: "", summary: "", confidence: 0),
+                    regionMap: nil, raster: nil, environment: environment) { return true }
+                  return false
+              }())
+
+        // A noise key must be stable against a rename of user-facing text, or a
+        // person's accumulated estimate is silently orphaned.
+        check("the noise key is built from the schema, not a display label",
+              PlanRunner.noiseKey(for: Measurand(
+                property: .colour, target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                unit: .ratio, stationarity: .globalShape)) == "colour.cheek.L")
+
+        check("a measurand with no per-region reading maps to no comparable",
+              PlanRunner.comparable(for: Measurand(
+                property: .girth, target: TargetIdentity(anatomy: .calf, laterality: .left),
+                unit: .millimetre, stationarity: .globalShape)) == nil)
+
+        check("laterality selects the right region",
+              PlanRunner.region(for: TargetIdentity(anatomy: .cheek, laterality: .right))
+                == .cheekRight
+                && PlanRunner.region(for: TargetIdentity(anatomy: .cheek, laterality: .left))
+                    == .cheekLeft)
+
+        check("a blocked quality measurand rules out the matching property",
+              PlanRunner.measurandBlocked(
+                Measurand(property: .colour,
+                          target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                          unit: .ratio, stationarity: .globalShape),
+                by: .pigmentation))
+        check("and does not rule out an unrelated one",
+              !PlanRunner.measurandBlocked(
+                Measurand(property: .colour,
+                          target: TargetIdentity(anatomy: .cheek, laterality: .left),
+                          unit: .ratio, stationarity: .globalShape),
+                by: .firmness))
 
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {

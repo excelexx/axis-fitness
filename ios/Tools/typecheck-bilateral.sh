@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-SOURCES=(Axis/Bilateral/*.swift Axis/Questions/*.swift Axis/Measurand/*.swift
+SOURCES=(Axis/Bilateral/*.swift Axis/Questions/*.swift Axis/Repeatability/*.swift Axis/Measurand/*.swift
          Axis/Stats/*.swift Axis/Quality/*.swift Axis/Vault/Json.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=$(mktemp -d)/verify-bilateral
 SOURCES=(
   Tools/VerifyBilateral.swift
-  Axis/Bilateral/*.swift Axis/Questions/*.swift Axis/Measurand/*.swift
+  Axis/Bilateral/*.swift Axis/Questions/*.swift Axis/Repeatability/*.swift Axis/Measurand/*.swift
   Axis/Stats/*.swift Axis/Quality/*.swift Axis/Vault/Json.swift
 )
 for file in Axis/Skin/*.swift; do
