@@ -39,9 +39,17 @@ app:
 | `make bilateral` | The contralateral comparison, end to end from a real fixture — 62 checks |
 | `make control` | The in-frame negative control and enrolment noise floor — 47 checks |
 | `make presentation` | Difference magnification and percentile refusals — 42 checks |
+| `make record` | Storing observations, and the segmentation rule — 16 checks |
 | `make surfaces` | Every screen, against the real design system and APIs |
 | `make tests` | The XCTest suites compile against the real APIs |
 | `make report` | Prints what this build can and cannot answer |
+
+Together they run **785 executed behaviour checks** across nine harnesses, plus
+four compile gates. The most useful of them are the ones that drive a refusal:
+that the quality gate reports `notPredictive` when it is buying nothing, that a
+question below the noise floor is never answered, that a control that moved
+produces no magnified image at all, and that a percentile against a
+self-selected population says so.
 
 None of them proves an assertion passes on device; `make verify` remains the
 gate. `make train-skin` deterministically regenerates the checked-in model
@@ -188,6 +196,7 @@ ios/Axis/
   Judge/     provider requests, budget, cache, diagnostics and results
   Measurand/ what is measured, of what, in what unit, with what uncertainty
   Presentation/  magnified differences and reference distributions
+  Record/    the one module that may depend on every other, and nothing on it
   Quality/   capture-quality gate: defects, and what each one invalidates
   Questions/ the 172-question corpus, its compiler, and the refusal list
   Repeatability/  per-user noise harvesting, change reporting, gate calibration
