@@ -1,6 +1,7 @@
 # State
 
-**Last updated:** 2026-08-31, after the measurement-surface build.
+**Last updated:** 2026-08-31, after the schema and question-compiler build.
+**Previously:** 2026-08-31, after the measurement-surface build.
 **Previously:** 2026-08-31, after the skin build-input verification pass.
 **Previously:** 2026-08-30, after the judge-surface pass.
 **Phase:** research and ecosystem mapping — **complete**. Prioritisation — **reset for B2C**.
@@ -412,3 +413,88 @@ behaviour checks across seven `make` targets.
 That is not the same as a reading on real photographs. **Next agent: the highest
 value work on this surface is still to take one.** Two of the three instruments
 need only ordinary use over a fortnight.
+
+
+---
+
+## 2026-08-31 (later still) — the schema landed, and the corpus became code
+
+**What changed.** Uncontested next action 1 is built, and next actions 3, 4 and
+5 with it. The "Current next actions" list at the top of this file is now
+complete except for item 4's widening, which is partly done.
+
+| Item | Status |
+| --- | --- |
+| Schema — target identity, stationarity, UCUM, uncertainty, provenance | **Built.** `ios/Axis/Measurand/` |
+| 1. Durability — export, recovery | Built earlier today |
+| 2. Capture quality gate | Built earlier today |
+| 3. Contralateral pair, end to end | **Built.** `ios/Axis/Bilateral/` |
+| 4. The MVP-filter questions | **Partly.** The corpus and compiler exist; 13 of 172 are answerable |
+| 5. Refusal list, as redirect | **Built.** `ios/Axis/Questions/Refusal.swift` |
+| 6. Duplicate-capture noise harvesting | Built earlier today |
+
+Compositions §10.2 (in-frame negative control) and §10.3 (enrolment noise floor)
+are also built, and §10.7 (difference magnification) with the control gate its
+risk note demands.
+
+**The corpus is now executable.** All 172 rows of
+`expansion/QUESTION_SPACE_STRESS_TEST.md` §3 are generated into
+`ios/Axis/Questions/QuestionCorpus.swift` — generated, not retyped, so a row
+there and a row here cannot drift. `make report` derives what the product can
+answer from that corpus and from which primitives exist:
+
+```
+13 of 172 questions answerable today; 97 in scope; 56 will never be answered.
+
+Missing primitives, by how many questions they block:
+  P2  outline shape                 37
+  P3  angles and proportions        33
+  P1  finding the same patch again  32
+  P13 change over time              16
+```
+
+**That table is the roadmap, and it disagrees with intuition.** P2 — silhouette
+extraction and shape descriptors — blocks more questions than anything else and
+is not glamorous. P1, finding the same patch again, is what
+`capabilities/registration/` is about and is third. Nothing in the skin surface
+appears, because the skin primitives are the five that already exist.
+
+**Four findings worth carrying forward.**
+
+**A `PER` target does not imply an individual feature.** The schema first
+demanded a tracking identifier on every persistent target, and three corpus rows
+broke it: "has my nose gotten smaller", "is my canthal tilt positive", "has my
+midface gotten longer". PER means the *target* is stable — the anatomy persists
+— not that there is a lesion to follow. The distinction matters because the
+registration strategy differs and because a tracked feature must never merge its
+history with its site's.
+
+**A scale-free question does not measure a length; it measures a ratio of
+lengths.** `SF` is not a note about units, it changes the shape of the record.
+The schema rejected "bilateral arm girth" expressed as a ratio, and the
+measurand was wrong rather than the unit.
+
+**Reading a repository's licence badge, and reading a measurement's side, fail
+the same way.** Both are *consistently* wrong rather than randomly wrong, which
+reads as a finding. `BilateralComparison` named the image's side rather than the
+person's on every selfie, and no unit-level check caught it — it took wiring the
+real extractor to the real region map. Anything with a mirror in it deserves an
+end-to-end test.
+
+**The corpus's own safety axis earns its place.** It notes that `safe` is "a
+new axis, absent from every capability taxonomy", and building against it makes
+the point concrete: nearly everyone is measurably asymmetric, so a product that
+reports every asymmetry it can measure tells almost every user their face is
+lopsided. True, useless, and harmful. `BilateralComparison.shouldSurface` can
+withhold a successful measurement, which is a thing no accuracy metric would
+ever suggest building.
+
+**Still NOT MEASURED, and unchanged.** Every threshold in
+`QualityThresholds.swift` is calibrated against a synthetic fixture rather than
+photographs. `QualityCalibration` would break that circularity and has taken no
+reading. The five judge instruments listed above still have none. The
+repeatability study has not been run — though `EnrolmentNoiseFloor` now means a
+person's own noise floor no longer waits on it.
+
+**Next agent: the highest-value work is still a reading, not a feature.**
+After that, `make report` says P2.

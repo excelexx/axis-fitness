@@ -34,12 +34,26 @@ app:
 | `make stats` | ICC, Bland-Altman and repeatability against SciPy — 141 comparisons |
 | `make repeatability` | Noise harvesting and the quality calibration — 34 checks, negative-controlled |
 | `make vault` | The archive format and snapshot ring against a real directory — 40 checks |
-| `make surfaces` | The quality, trust and backup screens |
+| `make measurand` | The measurement schema — 124 checks, mostly refusals |
+| `make questions` | The 172-question corpus, its compiler and the refusal list — 81 checks |
+| `make bilateral` | The contralateral comparison, end to end from a real fixture — 62 checks |
+| `make control` | The in-frame negative control and enrolment noise floor — 47 checks |
+| `make presentation` | Difference magnification and percentile refusals — 42 checks |
+| `make surfaces` | Every screen, against the real design system and APIs |
 | `make tests` | The XCTest suites compile against the real APIs |
+| `make report` | Prints what this build can and cannot answer |
 
 None of them proves an assertion passes on device; `make verify` remains the
 gate. `make train-skin` deterministically regenerates the checked-in model
 weights.
+
+`make report` prints what this build can actually answer, derived from the
+question corpus and from which measurement primitives exist rather than
+maintained by hand. Today: **13 of 172 questions answerable, 97 in scope, 56
+that will never be answered** — because the change asked about is smaller than
+the difference between two photos taken a minute apart, or a camera is the wrong
+instrument, or answering would be a medical opinion. Those last 56 are not a
+backlog.
 
 Open the generated project with:
 
@@ -169,8 +183,13 @@ ios/Axis/
   Auth/      Firebase authentication, linked accounts and session monitoring
   Body/      capture, local storage, analysis and export
   Face/      face targets and check-ins
+  Bilateral/ contralateral comparison — one frame, no history, no drift
+  Control/   in-frame negative control, and the enrolment noise floor
   Judge/     provider requests, budget, cache, diagnostics and results
+  Measurand/ what is measured, of what, in what unit, with what uncertainty
+  Presentation/  magnified differences and reference distributions
   Quality/   capture-quality gate: defects, and what each one invalidates
+  Questions/ the 172-question corpus, its compiler, and the refusal list
   Repeatability/  per-user noise harvesting, change reporting, gate calibration
   Skin/      on-device skin measurement, model, routines and safeguards
   Stats/     ICC, Bland-Altman, test-retest repeatability, distributions
