@@ -238,6 +238,8 @@ enum YouDestination: Hashable {
     case comparison
     case storedData
     case backup
+    case measurementTrust
+    case refusals
     case settings
     case security
     case linkedAccounts
@@ -490,8 +492,22 @@ struct ProfileView: View {
                 YouRowButton(
                     symbol: "arrow.up.doc",
                     title: "Backup and restore",
-                    subtitle: "Export or restore Face history",
+                    subtitle: "Export or restore everything Axis has measured",
                     action: { path.append(.backup) }
+                )
+                YouDivider()
+                YouRowButton(
+                    symbol: "ruler",
+                    title: "How steady are your readings?",
+                    subtitle: "What changes when nothing has changed",
+                    action: { path.append(.measurementTrust) }
+                )
+                YouDivider()
+                YouRowButton(
+                    symbol: "hand.raised",
+                    title: "What Axis won't tell you",
+                    subtitle: "Questions no photograph can answer",
+                    action: { path.append(.refusals) }
                 )
             }
         }
@@ -516,8 +532,15 @@ struct ProfileView: View {
             ComparisonSettingsView()
         case .storedData:
             StoredDataView()
+        case .measurementTrust:
+            MeasurementTrustContainer()
+        case .refusals:
+            RefusalsView()
         case .backup:
-            BackupSettingsView()
+            // Was BackupSettingsView, which exported face history only. See
+            // VaultBackupContainer for why there is now one door rather than
+            // two, and for how long the complete one was unreachable.
+            VaultBackupContainer()
         case .settings:
             YouSettingsView(path: $path)
         case .security:
@@ -1244,6 +1267,14 @@ struct YouSettingsView: View {
                 YouRowButton(symbol: "arrow.up.doc", title: "Backup and restore") {
                     path.append(.backup)
                 }
+                YouDivider()
+                YouRowButton(symbol: "ruler", title: "How steady are your readings?") {
+                    path.append(.measurementTrust)
+                }
+                YouDivider()
+                YouRowButton(symbol: "hand.raised", title: "What Axis won't tell you") {
+                    path.append(.refusals)
+                }
             }
 
             SectionLabel("Account management")
@@ -1334,105 +1365,6 @@ private struct DataFact: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
             Text(text).font(YouFont.body()).foregroundStyle(Tokens.ink)
-        }
-    }
-}
-
-/// Wraps raw JSON `Data` so SwiftUI's `.fileExporter` can hand it to the
-/// system share sheet. `BackupManager` already produced the bytes.
-struct BackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
-struct BackupSettingsView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var exportDocument: BackupDocument?
-    @State private var showingExporter = false
-    @State private var showingImporter = false
-    @State private var backupNote: String?
-
-    var body: some View {
-        Screen {
-            Text("Keep a portable copy")
-                .font(YouFont.display(28, relativeTo: .title))
-                .foregroundStyle(Tokens.ink)
-            Text("Export Face trackers, check-ins, and photographs as readable JSON, or add history from an earlier backup.")
-                .font(YouFont.body())
-                .foregroundStyle(Tokens.textMuted2)
-
-            DarkButton(title: "Export Face history") {
-                Task { await exportBackup() }
-            }
-            QuietButton(title: "Restore from a backup") {
-                showingImporter = true
-            }
-
-            if let backupNote {
-                Card {
-                    Text(backupNote)
-                        .font(YouFont.caption())
-                        .foregroundStyle(Tokens.textMuted2)
-                }
-            }
-
-            Text("Exported backup files are not encrypted. Keep them somewhere you trust. Profile preferences and your model key are not included.")
-                .font(YouFont.caption())
-                .foregroundStyle(Tokens.textFaint)
-        }
-        .youNavigationTitle("Backup and restore")
-        .fileExporter(
-            isPresented: $showingExporter,
-            document: exportDocument,
-            contentType: .json,
-            defaultFilename: BackupManager.filename()
-        ) { result in
-            if case .failure = result {
-                backupNote = "The backup was prepared, but it was not saved."
-            }
-        }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
-            Task { await handleImport(result) }
-        }
-    }
-
-    @MainActor
-    private func exportBackup() async {
-        guard let vault = model.store else { return }
-        do {
-            let backup = try await BackupManager.build(from: vault)
-            let data = try Json.encoder.encode(backup)
-            exportDocument = BackupDocument(data: data)
-            showingExporter = true
-            backupNote = "Prepared \(backup.checkIns.count) check-ins and \(backup.photos.count) photos."
-        } catch {
-            backupNote = "The backup could not be created."
-        }
-    }
-
-    @MainActor
-    private func handleImport(_ result: Result<URL, Error>) async {
-        guard let vault = model.store else { return }
-        do {
-            let url = try result.get()
-            let backup = try await Task.detached(priority: .userInitiated) {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                return try BackupManager.parse(Data(contentsOf: url))
-            }.value
-            let outcome = try await BackupManager.restore(backup, into: vault)
-            backupNote = outcome.checkIns == 0 && outcome.targets == 0
-                ? "Everything in that backup was already here. Nothing changed."
-                : "Restored \(outcome.targets) trackers and \(outcome.checkIns) check-ins."
-        } catch {
-            backupNote = (error as? LocalizedError)?.errorDescription ?? "That backup could not be read."
         }
     }
 }

@@ -116,13 +116,31 @@ final class AccountStore {
     }
 }
 
+/// Mirrors Axis/Vault/AccountStore.swift
+///
+/// Cut down to the fields the skin and repeatability code reads. Every field of
+/// the real type is defaulted, so nothing here can be "missing" in the sense
+/// that breaks a call -- but a field here that the real type does not have
+/// still would be, and `check-shim-drift.sh` checks that direction.
 struct AccountStoreData: Codable {
     var skinProfiles: [SkinProfile] = []
     var skinCorrections: [SkinCorrection] = []
     var skinPreferences: SkinPreferences = .default
+    var noisePairs: [PersonalNoise.Pair] = []
+    var noiseHarvest: NoiseHarvestState = .empty
 }
 
 @MainActor
 final class AppModel: ObservableObject {
     @Published var store: AccountStore?
+    var currentUser: AuthenticatedUser?
+}
+
+/// From Axis/Auth/Authentication.swift. The backup screen reads only the id,
+/// to scope "last saved" per account.
+struct AuthenticatedUser: Equatable, Identifiable {
+    let id: String
+    let displayName: String?
+    let email: String?
+    let providerIDs: [String]
 }

@@ -22,6 +22,6 @@ for file in Axis/Skin/*.swift; do
 done
 
 # SkinAnalysis attaches a QualityReport to every reading.
-SOURCES+=(Axis/Quality/*.swift)
+SOURCES+=(Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift)
 swiftc -O -o "$BIN" "${SOURCES[@]}"
 "$BIN"

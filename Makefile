@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces reachable refusals shims tests train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces tests build test
+verify: skin quality stats repeatability vault surfaces reachable refusals shims tests build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -100,10 +100,45 @@ vault:
 surfaces:
 	./ios/Tools/check-surfaces-ui.sh
 
+# Every screen the app defines is constructed somewhere.
+#
+# `surfaces` above proves a screen COMPILES. It cannot prove anyone can REACH
+# it, and the difference is not academic: VaultBackupView and
+# MeasurementTrustView were both built, documented, recorded as shipped, and
+# presented by nothing, while the durability gap the first one closes stayed
+# open in the app. See Tools/check-reachable-ui.sh.
+reachable:
+	./ios/Tools/check-reachable-ui.sh
+
+# The shipped refusal list against the research that justifies it.
+#
+# RefusalCatalogue declines twenty-six questions; question_corpus.py is why.
+# Two hand-maintained lists that are supposed to agree do not stay agreeing, and
+# the dangerous direction is silent: a question added to the undetectable set
+# that the app keeps answering produces exactly the confident noise the list
+# exists to prevent. Checked in both directions.
+refusals:
+	./ios/Tools/check-refusals.sh
+
+# The stand-in types the gates above compile against, checked against the real
+# declarations.
+#
+# Runs immediately before `tests` because it is what makes `tests` mean
+# anything. `check-tests.sh` compiles the XCTest suites against Tools/*Shim.swift
+# rather than the real types, so a shim that has drifted lets a test compile
+# here that Xcode rejects -- which is exactly what happened: `make tests`
+# printed OK while `make test` could not build the target, and since AxisTests
+# is one compilation unit that meant none of the 849 tests had run.
+shims:
+	./ios/Tools/check-shim-drift.sh
+
 # The XCTest suites for the quality, statistics, repeatability and vault
 # surfaces, compiled but not run -- XCTest ships with Xcode. An uncompilable
 # test file is the most common way a suite silently stops covering anything.
-tests:
+#
+# Compiled against the shims, not the real types. `make shims` is what keeps
+# that substitution honest; this target on its own cannot.
+tests: shims
 	./ios/Tools/check-tests.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only

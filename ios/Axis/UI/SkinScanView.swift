@@ -224,6 +224,67 @@ struct SkinScanView: View {
         }
     }
 
+    // MARK: - Harvesting
+
+    /// The duplicate-capture ask.
+    ///
+    /// Shown after a good reading, rarely, and never twice in a row — the
+    /// rationing is `NoiseHarvest.Policy`'s and is decided before this renders.
+    ///
+    /// The wording is `NoiseHarvest.askTitle` and `askBody` verbatim, and the
+    /// reason for the ask is stated in it rather than left out. A second photo
+    /// requested with no explanation reads as a malfunction, and someone who
+    /// thinks the app failed will change how they are posing — which destroys
+    /// the very comparison the second capture exists to make.
+    ///
+    /// "Don't ask again" is offered at the same weight as "Not now" rather than
+    /// buried. This costs the person friction for the app's benefit, and an
+    /// opt-out that is hard to find turns a fair trade into an unfair one.
+    private var harvestAsk: some View {
+        Card(style: .tint) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(NoiseHarvest.askTitle)
+                    .font(AxisFont.display(19, .heavy))
+                Text(NoiseHarvest.askBody)
+                    .font(AxisFont.text(12.5, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                PrimaryButton(title: "Take a second photo") {
+                    captured.removeAll()
+                    pose = .front
+                    result = nil
+                    camera.start()
+                }
+                HStack(spacing: 12) {
+                    TextButton(title: NoiseHarvest.askDecline) {
+                        Task { await declineHarvest(forever: false) }
+                    }
+                    TextButton(title: NoiseHarvest.askDeclineForever) {
+                        Task { await declineHarvest(forever: true) }
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func declineHarvest(forever: Bool) async {
+        guard let vault = model.store else { return }
+        // Failing to record a decline is not worth an error in front of
+        // someone who has just declined; the pending ask expires on the next
+        // scan either way. Opting out is different -- it is a standing
+        // instruction, and it is the one the person will notice being ignored.
+        if forever {
+            try? await NoiseStore.optOut(in: vault)
+        } else {
+            try? await NoiseStore.declineAsk(in: vault)
+        }
+        result = nil
+        onFinished()
+        dismiss()
+    }
+
     // MARK: - Outcome
 
     @ViewBuilder
@@ -250,6 +311,10 @@ struct SkinScanView: View {
                             .font(AxisFont.text(12.5, .medium))
                             .foregroundStyle(Tokens.textMuted2)
                     }
+                }
+
+                if result.harvestAsk {
+                    harvestAsk
                 }
 
                 PrimaryButton(title: "See the reading") {

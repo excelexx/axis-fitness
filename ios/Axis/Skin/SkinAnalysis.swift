@@ -148,6 +148,15 @@ struct SkinAnalysisResult: Sendable {
     /// quality gate was worth having.
     var quality: [QualityReport] = []
 
+    /// Whether to ask the person for a second capture of this same scan.
+    ///
+    /// Set by `SkinStore.analyse` rather than by the analysis, because the
+    /// decision depends on sampling history the analysis has no access to and
+    /// must not: making it here would make the pipeline's output depend on how
+    /// often it had run before. Defaulted so every existing construction site
+    /// still compiles. See `NoiseHarvest`.
+    var harvestAsk = false
+
     /// Signs no frame in this capture set could support.
     ///
     /// Empty when no frame was assessed — an unassessed capture asserts

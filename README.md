@@ -21,7 +21,7 @@ make verify
 the simulator, and runs the XCTest suite. There is no CI, so run it before
 pushing.
 
-Seven of those gates need no Xcode at all. Everything below the image decoder
+Ten of those gates need no Xcode at all. Everything below the image decoder
 and the Vision call is arithmetic on a byte buffer, so it compiles and runs
 against the macOS SDK that ships with the Command Line Tools — which means the
 bulk of the measurement code can be checked on a machine that cannot build the
@@ -33,13 +33,21 @@ app:
 | `make quality` | The capture-quality gate — 55 checks, one perturbation per defect |
 | `make stats` | ICC, Bland-Altman and repeatability against SciPy — 141 comparisons |
 | `make repeatability` | Noise harvesting and the quality calibration — 34 checks, negative-controlled |
-| `make vault` | The archive format and snapshot ring against a real directory — 40 checks |
+| `make vault` | The archive format and snapshot ring against a real directory — 50 checks |
 | `make surfaces` | The quality, trust and backup screens |
-| `make tests` | The XCTest suites compile against the real APIs |
+| `make reachable` | Every screen the app defines is constructed somewhere |
+| `make refusals` | The shipped refusal list matches the research corpus |
+| `make shims` | The stand-in types match the real declarations |
+| `make tests` | The XCTest suites compile against the API the shims describe |
 
 None of them proves an assertion passes on device; `make verify` remains the
-gate. `make train-skin` deterministically regenerates the checked-in model
-weights.
+gate. Three of them exist because that distinction was learned the hard way — a
+screen that compiled but that nothing presented, a stand-in type that had
+drifted from the real one (which let a broken test suite report OK while the
+whole XCTest target failed to build), and two hand-maintained lists that were
+supposed to agree. See `brownfield/STATE.md`.
+
+`make train-skin` deterministically regenerates the checked-in model weights.
 
 Open the generated project with:
 
@@ -171,6 +179,7 @@ ios/Axis/
   Face/      face targets and check-ins
   Judge/     provider requests, budget, cache, diagnostics and results
   Quality/   capture-quality gate: defects, and what each one invalidates
+  Refusals/  the questions no photograph can answer, and what to do instead
   Repeatability/  per-user noise harvesting, change reporting, gate calibration
   Skin/      on-device skin measurement, model, routines and safeguards
   Stats/     ICC, Bland-Altman, test-retest repeatability, distributions

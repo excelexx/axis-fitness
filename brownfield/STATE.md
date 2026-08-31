@@ -412,3 +412,249 @@ behaviour checks across seven `make` targets.
 That is not the same as a reading on real photographs. **Next agent: the highest
 value work on this surface is still to take one.** Two of the three instruments
 need only ordinary use over a fortnight.
+
+
+---
+
+## 2026-08-31 (later still) — picking up the two leads above, and what they found
+
+The previous entry named two things to go looking for and one thing to build.
+Both leads were followed. The larger finding was not either of them.
+
+### First: `make verify` did not pass at `5a9aa15d`
+
+The entry above reports "348 executed behaviour checks across seven `make`
+targets". That is true and it was the wrong number to be reassured by, because
+**the XCTest target could not compile, and had not been able to for some time.**
+`AxisTests` is one compilation unit, so all 849 tests were failing to build —
+not the four that had the mistake in them.
+
+The mistake was three constructor calls in `VaultArchiveTests`. The reason it
+was invisible is the part worth keeping:
+
+> `check-tests.sh` compiles the XCTest suites against `Tools/VaultShim.swift`,
+> not against the real types.
+
+The shim had drifted. `FaceTarget.name` had been renamed `label`; `FaceCheckIn`
+had gained required `seq` and `at`. So a test written against the old shape
+compiled against the shim, `make tests` printed **OK**, and `make test` could
+not build the target at all. The shim's own header said "any field added here
+must mirror the real one exactly" — a rule with nothing enforcing it, which is
+a comment.
+
+This is the same defect class the entry above describes, one level up: not a
+missing gate, but a gate that was correct when written and quietly stopped
+covering the thing it is named after. A stand-in for a type is a second,
+unversioned copy of a declaration, and a copy nothing compares to its original
+drifts.
+
+`make shims` (`Tools/check-shim-drift.sh`) now reads the real declarations and
+compares them. The rule it enforces is asymmetric, and only one direction is
+dangerous: a field in the shim the real type lacks, or a **required** real field
+missing from the shim, both let a call compile that Xcode rejects. An optional
+or defaulted real field missing from the shim can only cause a false alarm, so
+it stays allowed — that is what makes a cut-down shim possible at all. It is
+negative-controlled against the actual historical drift.
+
+`check-tests.sh` also used to print "the tests compile against the API". It now
+says against the API *as the shims describe it*, because the shorter sentence
+was believed.
+
+**With the target building, 849 tests run and one failed.** `StatisticsTests`
+expected ICC(3,1) on Shrout & Fleiss's worked example to band as `good`. The
+value is 0.7148 — their published figure, confirmed independently — and Koo &
+Li put 0.5–0.75 in `moderate`. The implementation was right; the expectation had
+never been executed. It now asserts the number as well as the band.
+
+### Second: the durability fix was not reachable
+
+`VaultArchive`, `VaultSnapshot` and `VaultBackupView` are recorded above as
+**Built.** They were. Nothing presented `VaultBackupView`, and the single Backup
+entry in You still went to `BackupSettingsView`, which exports targets,
+check-ins and photographs — the very screen `VaultArchive` was written to
+replace.
+
+So for as long as that was true the data-loss gap was **still open in the
+shipped app.** Someone who tapped Backup, exported, deleted the app and restored
+got their face history back and lost every skin reading. That is the same
+sentence as the entry above, describing the same product, after the fix landed.
+
+Seven green gates coexisted with it because `check-surfaces-ui.sh` typechecks
+the screen. It proved the screen *compiles*. Nothing proved it was *reachable*,
+and a test that constructs a view cannot tell the difference, because
+constructing it is what the test does.
+
+`make reachable` (`Tools/check-reachable-ui.sh`) now asserts that every
+`struct …View: View` is constructed somewhere. It is a weak claim on purpose —
+it cannot walk a navigation graph — but it is exactly the claim that was false,
+and it costs one grep. It found a third: `MeasurementTrustView`, also built,
+also presented by nothing.
+
+The Backup route now goes to `VaultArchive`, and the old screen is deleted
+rather than left beside it: `VaultArchive.parse` already accepts
+`kind == "axis-face-backup"` at version 1, so every file anyone has exported
+still restores, and two backup doors is how someone uses the wrong one.
+
+**Left alone deliberately:** `ios/Axis/Face/Backup.swift` now has no callers.
+It is Face's file, not this pass's, and `VaultArchive` cites its reasoning. It
+is dead code and should go, but deleting another area's module on the way past
+is how the ownership table stops meaning anything. Whoever owns Face: this is
+yours to remove.
+
+### Third: `profile` had already slipped through the new format
+
+`VaultArchive.excludedFields` was written so "a field added to
+`AccountStoreData` later cannot silently start travelling". It does not do the
+other half. Asserting that excluded fields stay out of the file says nothing
+about a field in **neither** list — which is what a newly added one is.
+
+`profile` was already such a field: not exported, not declared excluded. It
+carries `heightCentimeters`, the account-level value Body snapshots into every
+new capture, so an export without it restored a history whose future readings
+were worse than its past ones. The defect the format was written to close had
+reopened inside the file that closed it, before that file had shipped.
+
+The coverage check is now bidirectional and reads the keys back out of a real
+encoding rather than a transcribed list, so **adding a field to
+`AccountStoreData` is what breaks the gate.** It caught `noisePairs` and
+`noiseHarvest` the moment they landed, which is the only reason those two are in
+the archive.
+
+### The two named candidates, checked
+
+| Candidate | Verdict |
+| --- | --- |
+| `BodyExportPackage` | **Clean.** Carries all seven `BodyScanSession` fields. |
+| `JudgeRecordExport` | **Not drift, but narrower than it reads.** Its opening sentence names four things the judge layer measures — agreement, calibration, panel disagreement, estimate accuracy — as dying with the phone. It rescues the first two. `JudgeDisagreement` and `JudgeEvaluation` both predate it and neither is in the file. Nothing is silently *lost*, so this is a scope question rather than the BackupManager shape, but the sentence reads as coverage. |
+
+### Fourth, and the largest: item 6 could not have taken a reading
+
+The entry above closes by saying the highest-value work left is to take a
+reading on real photographs, and that "two of the three instruments need only
+ordinary use over a fortnight".
+
+**Ordinary use would have produced nothing.** `PersonalNoise`, `NoiseHarvest`,
+`QualityCalibration` and `ChangeReport` had no callers anywhere in the app.
+Nothing harvested a pair, nothing persisted one, nothing computed an estimate.
+The module was four pure functions over a `[PersonalNoise.Pair]` that nothing
+constructed. A fortnight would have returned the same `NOT MEASURED`.
+
+Now wired end to end:
+
+- `AccountStoreData` carries `noisePairs` and `noiseHarvest`, both
+  optional-with-default, both in the archive.
+- `NoiseStore` is the only thing that puts a pair in the vault.
+- `SkinStore.analyse` closes an outstanding ask and then decides whether to make
+  a new one — in that order, so the second capture of a pair can never also be
+  counted as the first of the next.
+- `SkinScanView` shows the ask, in `NoiseHarvest`'s own words, with
+  "Don't ask again" at the same weight as "Not now".
+- `MeasurementTrustView` is reachable from You.
+
+**The rule that made this worth doing carefully.** It is tempting to harvest for
+free: the vault timestamps every reading, so pairs of near-simultaneous readings
+appear to be lying there already. They are not test-retest pairs. A person
+rescans immediately *when they did not believe the first reading*, which
+correlates with capture quality, which inflates apparent noise by a factor
+nobody can bound. That number would be worse than none, because on screen it
+would be indistinguishable from a real one. So a pair counts only while the app
+has an outstanding ask, and only `NoiseHarvest.decide` can create one. It is the
+first assertion in `RepeatabilityNoiseStoreTests` for that reason.
+
+### What is still NOT MEASURED
+
+Unchanged from the entry above, plus one that is now specific:
+
+- **Every `QualityThresholds` value is still calibrated against a synthetic
+  fixture.** What transfers is ordering and specificity, not absolute values.
+- **`QualityCalibration` still has no reading, and now there is a named reason.**
+  It needs a `QualityReport` per capture keyed by date.
+  `SkinAnalysisResult.quality` carries them and **nothing persists them**, so
+  there is nothing to look up. `MeasurementTrustContainer` passes an empty
+  calibration array and the screen renders no calibration section, which is the
+  correct behaviour for "not measured" and is why it was not filled with
+  something plausible. **Persisting those reports is the next piece of this
+  surface**, and it is small.
+- **`PersonalNoise` can now take a reading, and has not taken one.** The
+  harvester is wired; nobody has used the app for a fortnight. The difference
+  from before is that a fortnight would now produce something.
+
+### Fifth: item 5, the refusal list, is now a screen
+
+Item 5 read "Refusal list for the ~15% undetectable set, phrased as redirect
+not rejection", and was recorded above as "Partly — `QualityMeasure.Defect.remedy`
+is the redirect vocabulary". That vocabulary is about a bad *photograph*. It has
+nothing to say about a question that no photograph can answer.
+
+`expansion/question_corpus.py` already had the list, machine-readable: the 26
+rows of 172 carrying `snr = "U"`. `reports/CONSUMER_REFRAME.md` §2.1 already had
+the argument. Neither had reached the app.
+
+- `ios/Axis/Refusals/` carries all 26, each keeping its corpus id, each with the
+  specific reason and a redirect.
+- `ios/Axis/UI/RefusalsView.swift` shows them, grouped by *why* rather than
+  alphabetically — "no camera can measure this" and "the change is real but
+  below our error" lead somewhere different, and flattening them would make the
+  honest cases read as hedging.
+- Reachable from You, which `make reachable` now enforces.
+
+**`make refusals` compares the shipped list to the corpus in both directions.**
+The dangerous direction is the quiet one: a question added to the undetectable
+set that the app still answers produces exactly the "confident noise that users
+will read as progress" the list exists to prevent. Negative-controlled against
+both directions.
+
+What the gate does **not** check is whether the wording of any individual
+refusal is right, and it says so when it passes. Twenty-six pieces of copy about
+the limits of the product are worth a human read.
+
+### Gate count
+
+Ten no-Xcode targets, and `make verify` passes for the first time in this
+sequence. Three of the ten exist because a green gate was not the same as a
+working product — `make shims`, `make reachable`, `make refusals` — and all
+three are negative-controlled against the actual failure they were written for
+rather than an invented one.
+
+### One thing found on the way out: `make verify` is flaky, and here is the number
+
+`QualityGateTests` takes **9.4 minutes for 29 tests** — essentially the whole
+runtime of the 862-case suite. On one of two full runs it tripped the test
+runner's timeout ("Restarting after unexpected exit, crash, or test timeout")
+and eight cases were reported as failures. Re-run alone, the same 29 pass.
+
+It is not the fixtures. Measured directly, building the clean face and its mask
+costs 0.15s and a single `QualityAssessor.assess` costs:
+
+| Build | One `assess` |
+| --- | --- |
+| `-Onone` (Debug, which is what `make test` runs) | **24.7s** |
+| `-O` (which is what `verify-quality.sh` runs) | **0.16s** |
+
+**154×.** Each of the 29 tests performs about one assessment, so the suite
+cannot go below ~9 minutes as long as it runs against a Debug build. `make
+quality` executes 55 behaviour checks over the same fixtures in seconds.
+
+Not fixed here, and deliberately. The plausible fixes — optimising the app
+target in Debug, or thinning a suite that overlaps `verify-quality.sh` — are
+both changes to someone else's area made on the way past, and one of them
+trades away every breakpoint in the app to speed up a test. **What matters is
+that the flake now has a cause and a number instead of being an occasional red
+run somebody re-runs until it goes green**, which is how a real failure would
+eventually get waved through.
+
+### What is still open from the next-actions list
+
+| Item | Status |
+| --- | --- |
+| 1. Durability | **Done and now reachable.** |
+| 2. Capture quality gate | Built; thresholds still calibrated on a synthetic fixture. |
+| 3. Contralateral-pair question end to end | **Still not started.** Unblocked since the last entry. |
+| 4. Widen to the 84 MVP-filter questions | **Still not started.** The corpus enumerates them; nothing consumes it. |
+| 5. Refusal list | **Done.** 26 questions, gated against the corpus. |
+| 6. Duplicate-capture noise harvesting | **Now actually wired.** Was a library with no callers. |
+
+Items 3 and 4 are the honest remainder. Item 4 is the larger one and the corpus
+is machine-readable, so the same trick used for the refusals — generate from
+`question_corpus.py`, gate the result against it — is available and is the
+obvious next move.

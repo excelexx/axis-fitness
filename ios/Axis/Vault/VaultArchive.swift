@@ -35,12 +35,13 @@ import Foundation
 ///
 /// ## Compatibility
 ///
-/// Version 2 is a superset of version 1 and uses the same JSON shape for the
-/// fields they share, so `parse` accepts either. A v1 file restores exactly as
-/// it always did. This file never writes v1.
+/// Each version is a superset of the one before it and uses the same JSON shape
+/// for the fields they share, so `parse` accepts 1 through 4. An older file
+/// restores exactly as it always did. This file only ever writes the current
+/// version.
 enum VaultArchive {
 
-    static let version = 2
+    static let version = 4
     static let kind = "axis-vault-archive"
 
     /// Fields of `AccountStoreData` that are intentionally never exported.
@@ -49,6 +50,60 @@ enum VaultArchive {
     /// so a test can assert it. A credential that leaks through a backup is
     /// invisible until it is not.
     static let excludedFields = ["apiKey"]
+
+    /// Fields of `AccountStoreData` that this archive carries.
+    ///
+    /// Together with `excludedFields` this must account for **every** key the
+    /// account record persists, and `uncovered(persistedKeys:)` is the check
+    /// that says so. See that function for why the pair exists.
+    static let exportedFields = [
+        "targets", "checkIns", "bodyGoals", "profile",
+        "skinProfiles", "skinCorrections", "skinPreferences",
+        "noisePairs", "noiseHarvest",
+    ]
+
+    // MARK: - Coverage
+
+    /// Persisted keys that are neither carried nor declared excluded.
+    ///
+    /// This exists because of how the gap it guards was originally made.
+    /// `BackupManager` was complete when it was written; four vault fields
+    /// landed afterwards, none of them reached any backup, and **nothing
+    /// reported an error at any point**. Someone who exported, deleted the app
+    /// and restored got their face history back and silently lost every skin
+    /// reading they had taken. The defect was not a missing feature. It was a
+    /// feature that quietly stopped covering the thing it is named after.
+    ///
+    /// `excludedFields` alone does not prevent a recurrence, because asserting
+    /// that excluded fields do not appear in the file is only half the claim.
+    /// It says nothing about a field that is in neither list — which is exactly
+    /// what a newly added one is. `profile` had already become such a field
+    /// before this check existed.
+    ///
+    /// So the two lists must be exhaustive over what `AccountStoreData`
+    /// actually encodes, and the keys are read back out of a real encoding
+    /// rather than transcribed, so adding a field to the type is what breaks
+    /// the gate. A list maintained by hand on both sides would drift the same
+    /// way the backup did.
+    static func uncovered(
+        persistedKeys: Set<String>,
+        carried: Set<String> = Set(exportedFields),
+        excluded: Set<String> = Set(excludedFields)
+    ) -> [String] {
+        persistedKeys.subtracting(carried).subtracting(excluded).sorted()
+    }
+
+    /// The keys `AccountStoreData` actually writes, read back from an encoding.
+    ///
+    /// The caller must pass a record with every field populated: the encoder
+    /// omits `profile` when there is none, and a fixture missing one would let
+    /// that field pass the coverage check by not being there.
+    static func persistedKeys(of data: AccountStoreData) throws -> Set<String> {
+        let bytes = try Json.encoder.encode(data)
+        let object = try JSONSerialization.jsonObject(with: bytes)
+        guard let dictionary = object as? [String: Any] else { return [] }
+        return Set(dictionary.keys)
+    }
 
     // MARK: - Format
 
@@ -74,6 +129,23 @@ enum VaultArchive {
         var skinProfiles: [SkinProfile] = []
         var skinCorrections: [SkinCorrection] = []
         var skinPreferences: SkinPreferences?
+
+        /// v4. Test-retest pairs, and the sampling state that produced them.
+        ///
+        /// Exported together and never separately. An estimate built from
+        /// pairs whose sampling policy is unknown is not interpretable, so
+        /// carrying the pairs without the state would restore a number nobody
+        /// could read.
+        var noisePairs: [PersonalNoise.Pair] = []
+        var noiseHarvest: NoiseHarvestState?
+
+        /// v3. The You profile: display name, focuses, units, height, routine.
+        ///
+        /// Not a credential, and losable in a way nothing else recovers —
+        /// `heightCentimeters` in particular is the account-level value Body
+        /// snapshots into every new capture, so an export without it restores a
+        /// history whose future readings are worse than its past ones.
+        var profile: AxisProfile?
 
         /// SHA-256 over the canonical encoding of the payload, hex.
         ///
@@ -119,11 +191,13 @@ enum VaultArchive {
         var bodyGoals = 0
         var skinProfiles = 0
         var skinCorrections = 0
+        var noisePairs = 0
         var preferencesReplaced = false
+        var profileReplaced = false
         var skipped = 0
 
         var total: Int {
-            targets + checkIns + bodyGoals + skinProfiles + skinCorrections
+            targets + checkIns + bodyGoals + skinProfiles + skinCorrections + noisePairs
         }
 
         var summary: String {
@@ -135,6 +209,7 @@ enum VaultArchive {
             if bodyGoals > 0 { parts.append("\(bodyGoals) body goals") }
             if skinProfiles > 0 { parts.append("\(skinProfiles) skin readings") }
             if skinCorrections > 0 { parts.append("\(skinCorrections) corrections") }
+            if noisePairs > 0 { parts.append("\(noisePairs) repeat-capture pairs") }
             var text = parts.isEmpty ? "Nothing new" : "Restored " + parts.joined(separator: ", ")
             if skipped > 0 { text += "; \(skipped) already present" }
             return text + "."
@@ -160,12 +235,34 @@ enum VaultArchive {
             "s\(archive.skinProfiles.count)",
             "k\(archive.skinCorrections.count)",
         ]
+        // Only from v4. `checksum` runs against the version stored in the file,
+        // not the current constant, so adding an unconditional term here would
+        // recompute every previously written archive to a different value and
+        // reject all of them as damaged -- the exact failure the comment above
+        // describes, arriving by a different route.
+        if archive.version >= 4 {
+            parts.append("n\(archive.noisePairs.count)")
+        }
         parts.append(contentsOf: archive.targets.map(\.id).sorted())
         parts.append(contentsOf: archive.checkIns.map(\.id).sorted())
         parts.append(contentsOf: archive.photos.map(\.blobId).sorted())
         parts.append(contentsOf: archive.skinProfiles
             .map { String(format: "%.0f", $0.measuredAt.timeIntervalSince1970) }.sorted())
         return Json.sha256Hex(parts.joined(separator: "\u{1}"))
+    }
+
+    /// A pair's identity: the two instants it was taken at.
+    ///
+    /// `PersonalNoise.Pair` has no identifier, and adding one would change a
+    /// type in another module for this file's convenience. Two captures at the
+    /// same two instants are the same pair.
+    private struct PairKey: Hashable {
+        let first: Date
+        let second: Date
+        init(_ pair: PersonalNoise.Pair) {
+            first = pair.firstAt
+            second = pair.secondAt
+        }
     }
 
     // MARK: - Export
@@ -181,6 +278,17 @@ enum VaultArchive {
         archive.skinProfiles = data.skinProfiles
         archive.skinCorrections = data.skinCorrections
         archive.skinPreferences = data.skinPreferences
+        archive.profile = data.profile
+        archive.noisePairs = data.noisePairs
+        archive.noiseHarvest = data.noiseHarvest
+        // A profile written by a newer build is held verbatim and cannot be
+        // decoded here, so it cannot be re-encoded into the archive either.
+        // Said out loud in the file rather than exported as "no profile",
+        // which is what every other silent gap in this area looked like.
+        if data.isPreservingNewerProfile {
+            archive.omissions.append(
+                "profile: written by a newer version of Axis and not included")
+        }
 
         var photos: [Photo] = []
         for checkIn in data.checkIns {
@@ -256,6 +364,10 @@ enum VaultArchive {
         let goalIDs = Set(data.bodyGoals.map(\.id))
         let profileStamps = Set(data.skinProfiles.map(\.measuredAt))
         let correctionIDs = Set(data.skinCorrections.map(\.id))
+        // A pair has no identifier; the two instants it was taken at are its
+        // identity, and two pairs captured at the same two instants are the
+        // same pair. Recorded as an assumption rather than left to be found.
+        let pairKeys = Set(data.noisePairs.map { PairKey($0) })
 
         for target in archive.targets {
             if targetIDs.contains(target.id) { report.skipped += 1 } else { report.targets += 1 }
@@ -279,6 +391,9 @@ enum VaultArchive {
             } else {
                 report.skinCorrections += 1
             }
+        }
+        for pair in archive.noisePairs {
+            if pairKeys.contains(PairKey(pair)) { report.skipped += 1 } else { report.noisePairs += 1 }
         }
         return report
     }
@@ -320,6 +435,7 @@ enum VaultArchive {
             var goalIDs = Set(data.bodyGoals.map(\.id))
             var profileStamps = Set(data.skinProfiles.map(\.measuredAt))
             var correctionIDs = Set(data.skinCorrections.map(\.id))
+            var pairKeys = Set(data.noisePairs.map { PairKey($0) })
             var blobs: [String: Data] = [:]
 
             for target in archive.targets {
@@ -380,12 +496,38 @@ enum VaultArchive {
             }
             data.skinCorrections.sort { $0.createdAt < $1.createdAt }
 
+            for pair in archive.noisePairs {
+                guard pairKeys.insert(PairKey(pair)).inserted else {
+                    report.skipped += 1; continue
+                }
+                data.noisePairs.append(pair)
+                report.noisePairs += 1
+            }
+            data.noisePairs.sort { $0.firstAt < $1.firstAt }
+
             // Preferences are a single value, not a list, so "additive" has no
             // meaning for them and merging silently would overwrite a choice
             // the person made after the export. Off unless asked for.
             if replacePreferences, let preferences = archive.skinPreferences {
                 data.skinPreferences = preferences
                 report.preferencesReplaced = true
+            }
+
+            // Same reasoning, same switch. The profile is one value too, and
+            // restoring it silently would replace a height or a display name
+            // the person set after the export. It rides on `replacePreferences`
+            // rather than getting a second flag because a screen that asked two
+            // near-identical questions would get one of them answered wrongly.
+            if replacePreferences, let profile = archive.profile {
+                data.setProfile(profile)
+                report.profileReplaced = true
+            }
+
+            // The sampling state is single-valued too, and it must not arrive
+            // without its pairs or land on top of a policy the person has since
+            // opted out of. Same switch again, for the same reason.
+            if replacePreferences, let harvest = archive.noiseHarvest {
+                data.noiseHarvest = harvest
             }
 
             return (report, blobs)

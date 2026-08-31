@@ -123,10 +123,31 @@ enum SkinStore {
             return SkinAnalysis.analyse(frames: frames, preferences: preferences, model: model)
         }.value
 
-        if let profile = result.profile {
-            try await record(profile, in: vault)
+        guard let profile = result.profile else { return result }
+        try await record(profile, in: vault)
+
+        // Harvesting, in the one place that sees a completed reading and the
+        // vault at the same time. See NoiseStore for why a pair only counts
+        // when the app asked for it.
+        //
+        // A reading is usable material if it was actually measured and the
+        // reliability gate did not refuse it. A duplicate of a frame that
+        // measured nothing measures nothing twice.
+        let usable = result.measured && !result.blocked
+
+        var enriched = result
+        // Order matters: closing an outstanding ask comes first, so the second
+        // capture of a pair can never also be treated as the first capture of
+        // the next one. Asking again immediately would also mean asking twice
+        // in a row, which the policy exists to prevent.
+        let paired = try await NoiseStore.recordSecondCapture(
+            profile, capturesAreClean: usable, in: vault)
+        if paired == nil {
+            let decision = try await NoiseStore.considerAsking(
+                firstCaptureIsUsable: usable, in: vault)
+            enriched.harvestAsk = decision.shouldAsk
         }
-        return result
+        return enriched
     }
 }
 

@@ -17,40 +17,78 @@ import Foundation
 //
 // The cost is stated plainly: if `FaceCheckIn` gains a field that VaultArchive
 // should carry, this check will not notice. `make verify` is the gate for that.
-// These shims carry only the fields the vault reads, and any field added here
-// must mirror the real one exactly.
+//
+// THE RULE, and why it is sharper than "mirror the real one exactly"
+//
+// This file also stands in for the real types when `check-tests.sh` compiles
+// the XCTest suites. That makes a lax shim actively dangerous rather than
+// merely incomplete: a test written against a shim the real type would reject
+// compiles here and reports OK, while `make test` cannot build the target at
+// all. That is not hypothetical. `FaceTarget.name` was renamed to `label` and
+// `FaceCheckIn` gained required `seq` and `at`; this file kept the old shape,
+// so `VaultArchiveTests` passed `make tests` and broke `make test` -- and
+// because AxisTests is one compilation unit, it took every other suite in the
+// repo down with it.
+//
+// So the rule is asymmetric, and this direction is the load-bearing one:
+//
+//   Every field the real type REQUIRES must be required here, with the same
+//   label and the same position.
+//
+// A real field that is optional or defaulted may be left out. Omitting one can
+// only make a call fail here that the real type accepts, which is a false
+// alarm -- loud, and safe. Omitting a REQUIRED one does the opposite, and the
+// opposite is invisible.
+//
+// `check-shim-drift.sh` reads the real declarations and enforces exactly that,
+// so this comment is not the only thing holding the rule up.
 
 // MARK: - Face
 
+/// Mirrors Axis/Face/FaceModels.swift
 struct FaceTarget: Codable, Equatable, Identifiable {
     var id: String
-    var name: String = ""
-    var goal: TargetGoal = .improve
-    var createdAt: Date = Date(timeIntervalSince1970: 0)
+    var label: String
+    var goal: TargetGoal
+    var createdAt: Date
+    var cadenceDays: Int?
 }
 
+/// Mirrors Axis/Face/FaceModels.swift
 enum TargetGoal: String, Codable, Equatable {
-    case improve, maintain
+    case increase, decrease, unspecified
 }
 
 /// `Verdict` comes from Axis/Judge/VisualJudge.swift, which is Foundation-only
 /// and is compiled for real.
+/// Mirrors Axis/Face/FaceModels.swift
 struct FaceCheckIn: Codable, Equatable, Identifiable {
     var id: String
-    var targetId: String = ""
+    var targetId: String
+    var seq: Int
+    var at: Date
     var blobId: String
-    var takenAt: Date = Date(timeIntervalSince1970: 0)
     var verdict: Verdict?
     var error: String?
 }
 
 // MARK: - Body
 
+/// Mirrors Axis/Body/BodyModels.swift
 struct BodyGoal: Codable, Hashable, Identifiable {
     let id: UUID
-    var metric: String = ""
-    var target: Double = 0
-    var createdAt: Date = Date(timeIntervalSince1970: 0)
+    let label: String
+    let category: BodyGoalCategory
+    let cadence: BodyGoalCadence
+    let createdAt: Date
+}
+
+enum BodyGoalCategory: String, Codable {
+    case measurements, bodyComposition, symmetry, posture, custom
+}
+
+enum BodyGoalCadence: String, Codable {
+    case weekly, everyTwoWeeks, monthly
 }
 
 // MARK: - Profile and services
@@ -58,10 +96,20 @@ struct BodyGoal: Codable, Hashable, Identifiable {
 /// From Axis/UI/ProfileView.swift, which is SwiftUI. AccountStore stores it and
 /// never inspects it, so a Codable of the same name is a complete stand-in for
 /// the vault's purposes.
+///
+/// The vault used to store this and never look inside it, so a name-only
+/// stand-in was enough. `VaultArchive` now carries it, and one of its fields is
+/// load-bearing: `heightCentimeters` is the account-level value Body snapshots
+/// into every new capture, so an archive that drops it restores a history whose
+/// future readings are worse than its past ones. The fields below mirror the
+/// real ones; the rest of `AxisProfile` is preference data this harness has no
+/// way to construct (`AxisFocusID`, `AxisUnitSystem` and `AxisRoutine` all live
+/// in SwiftUI files) and no reason to.
 struct AxisProfile: Codable, Equatable {
-    static let currentVersion = 1
+    static let currentVersion = 2
     var version: Int = AxisProfile.currentVersion
-    var displayName: String?
+    var displayName: String = ""
+    var heightCentimeters: Double?
 }
 
 /// From Axis/Body/BodyExportPackage.swift, which pulls in the body scanning

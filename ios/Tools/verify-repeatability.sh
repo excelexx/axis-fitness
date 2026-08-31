@@ -13,5 +13,6 @@ BIN=$(mktemp -d)/verify-repeatability
 swiftc -O -o "$BIN" \
   Tools/VerifyRepeatability.swift \
   Axis/Skin/SkinRaster.swift Axis/Skin/SkinColor.swift \
-  Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift
+  Axis/Quality/*.swift Axis/Stats/*.swift \
+  $(ls Axis/Repeatability/*.swift | grep -v NoiseStore.swift)
 "$BIN"
