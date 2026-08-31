@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin build test
+verify: skin quality build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -49,6 +49,20 @@ skin:
 	./ios/Tools/check-skin-ui.sh
 	./ios/Tools/check-skin-tests.sh
 	./ios/Tools/verify-skin.sh
+
+# The capture-quality gate, checked without Xcode.
+#
+# Same split and same rationale as `skin` above: Axis/Quality/ is arithmetic on
+# a byte buffer, so it compiles and runs here. The behaviour checks matter more
+# than usual for this module — a quality gate's whole output is a judgement, and
+# a wrong judgement looks exactly like a right one. Three design errors were
+# found by running these rather than by reasoning about them:
+# the focus metric firing on frames too dark to focus-measure, the screen
+# detector firing on motion blur, and a photographed display being reported as
+# "it's quite dark here".
+quality:
+	./ios/Tools/typecheck-quality.sh
+	./ios/Tools/verify-quality.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only
 # needed when the corpus, the feature set or the training options change.
