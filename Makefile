@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces tests build test
+verify: skin quality stats repeatability vault surfaces tests measurand build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -95,6 +95,17 @@ repeatability:
 vault:
 	./ios/Tools/check-vault.sh
 	./ios/Tools/verify-vault.sh
+
+# The measurand schema: what is being measured, of what, in what unit, with
+# what uncertainty, under what conditions.
+#
+# STATE.md calls this "uncontested" and says it gates four capability areas.
+# The checks that matter are the refusals -- the schema exists to make certain
+# wrong records unconstructable, and a type that accepts everything is not a
+# schema.
+measurand:
+	./ios/Tools/typecheck-measurand.sh
+	./ios/Tools/verify-measurand.sh
 
 # The screens for the three surfaces above.
 surfaces:
