@@ -75,4 +75,35 @@ func XCTAssertLessThanOrEqual<T: Comparable>(_ lhs: @autoclosure () throws -> T,
 // function is idiomatic and has to keep compiling.
 func XCTExpectFailure(_ message: @autoclosure () -> String = "", options: Any? = nil) {}
 
+func XCTAssertThrowsError<T>(
+    _ expression: @autoclosure () throws -> T,
+    _ message: @autoclosure () -> String = "",
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    _ errorHandler: (Error) -> Void = { _ in }
+) {
+    do { _ = try expression() } catch { errorHandler(error) }
+}
+
+func XCTAssertNoThrow<T>(
+    _ expression: @autoclosure () throws -> T,
+    _ message: @autoclosure () -> String = "",
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    _ = try? expression()
+}
+
+func XCTUnwrap<T>(
+    _ expression: @autoclosure () throws -> T?,
+    _ message: @autoclosure () -> String = "",
+    file: StaticString = #filePath,
+    line: UInt = #line
+) throws -> T {
+    guard let value = try expression() else { throw XCTUnwrapFailure() }
+    return value
+}
+
+struct XCTUnwrapFailure: Error {}
+
 func XCTFail(_ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {}

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+#
+# Compile the Quality, Stats, Repeatability and Vault test suites without Xcode.
+#
+# Companion to check-skin-tests.sh and the same rationale: an uncompilable test
+# file is the most common way a suite silently stops covering anything, and
+# XCTest ships with Xcode, so the framework is stubbed and everything else is
+# built for real.
+#
+# What this proves: every call these tests make into those APIs still exists and
+# still has that shape. What it does not: that the assertions pass. `make test`
+# on a machine with Xcode is the real gate; the verify-*.sh harnesses run the
+# behaviour checks that can be run here.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+SOURCES=(
+  Axis/Judge/VisualJudge.swift
+  Axis/Vault/Json.swift
+  Axis/Vault/AccountStore.swift
+  Axis/Vault/VaultArchive.swift
+  Axis/Vault/VaultSnapshot.swift
+  Tools/VaultShim.swift
+  Tools/XCTestShim.swift
+)
+SOURCES+=(Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift)
+for file in Axis/Skin/*.swift; do
+  case "$file" in
+    *"+Image.swift"|*"SkinStore.swift") continue ;;
+  esac
+  SOURCES+=("$file")
+done
+
+for file in AxisTests/QualityGateTests.swift \
+            AxisTests/StatisticsTests.swift \
+            AxisTests/RepeatabilityTests.swift \
+            AxisTests/VaultArchiveTests.swift \
+            AxisTests/QualityFixtures.swift; do
+  [ -f "$file" ] || continue
+  out="$WORK/$(basename "$file")"
+  sed -e 's/^@testable import Axis$//' -e 's/^import XCTest$//' "$file" > "$out"
+  SOURCES+=("$out")
+done
+
+echo "Compiling ${#SOURCES[@]} files (sources + the new test suites)…"
+swiftc -c -wmo -module-name AxisTestCheck -o "$WORK/tests.o" "${SOURCES[@]}"
+echo "OK — the tests compile against the API."
+echo "Running them needs Xcode: make test."

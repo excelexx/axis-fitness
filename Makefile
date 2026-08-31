@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces build test
+verify: skin quality stats repeatability vault surfaces tests build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -99,6 +99,12 @@ vault:
 # The screens for the three surfaces above.
 surfaces:
 	./ios/Tools/check-surfaces-ui.sh
+
+# The XCTest suites for the quality, statistics, repeatability and vault
+# surfaces, compiled but not run -- XCTest ships with Xcode. An uncompilable
+# test file is the most common way a suite silently stops covering anything.
+tests:
+	./ios/Tools/check-tests.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only
 # needed when the corpus, the feature set or the training options change.
