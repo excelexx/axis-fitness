@@ -46,9 +46,9 @@ extension View {
 
 // MARK: - Liquid Glass (iOS 26)
 
-/// `Glass`, `glassEffect` and the two glass button styles are iOS 26 and have
-/// no macOS equivalent, so the design system stopped compiling here the moment
-/// it adopted them.
+/// `Glass` and `glassEffect` are unavailable to this macOS-only check even
+/// though the SDK now exposes the two glass button styles, so only the missing
+/// surface API is shimmed here.
 ///
 /// Shimmed rather than routed around, because the point of this check is to
 /// compile the *real* `Components.swift`: a change to `Card` or `Segmented`
@@ -64,15 +64,6 @@ struct Glass {
 
 extension View {
     func glassEffect<S: Shape>(_ glass: Glass, in shape: S) -> some View { self }
-}
-
-struct GlassButtonStyleShim: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Button(configuration) }
-}
-
-extension PrimitiveButtonStyle where Self == GlassButtonStyleShim {
-    static var glass: GlassButtonStyleShim { GlassButtonStyleShim() }
-    static var glassProminent: GlassButtonStyleShim { GlassButtonStyleShim() }
 }
 
 // MARK: - Images and capture

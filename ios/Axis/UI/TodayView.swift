@@ -155,7 +155,7 @@ private struct LegacyTodayDashboardView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: showsFirstFocusCoach)
+        .axisAnimation(.easeInOut(duration: 0.22), value: showsFirstFocusCoach)
         .module(.body)
     }
 
