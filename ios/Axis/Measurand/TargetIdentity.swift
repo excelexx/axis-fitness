@@ -72,7 +72,13 @@ struct TargetIdentity: Codable, Sendable, Equatable, Hashable {
         /// returns nil otherwise rather than inventing a mirror for a nose.
         var isPaired: Bool {
             switch self {
-            case .forehead, .glabella, .nose, .perioral, .lip, .chin, .jawline,
+            // Note jawline is NOT here. It reads as a single midline contour,
+            // and VerifyBilateral caught that: SkinRegions builds `jawLeft` and
+            // `jawRight`, mandibular asymmetry is a commonly asked question,
+            // and calling the jaw unpaired made every jaw comparison an invalid
+            // measurand. A contour can span the midline and still have two
+            // sides.
+            case .forehead, .glabella, .nose, .perioral, .lip, .chin,
                  .submental, .wholeFace, .scalpVertex, .hairline, .beard,
                  .neck, .chest, .abdomen, .waist, .back, .wholeBody, .silhouette,
                  .ribcage, .umbilicus, .pelvis, .trunk, .spine, .cranium,

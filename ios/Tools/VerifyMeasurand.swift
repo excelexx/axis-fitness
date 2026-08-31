@@ -227,11 +227,22 @@ struct VerifyMeasurand {
         check("a tracking id on a global shape is refused",
               identityOnShape.validate().contains(.trackingIDOnNonIdentifiableTarget))
 
-        let missingIdentity = Measurand(
+        // A PER target does NOT have to carry a tracking identifier. The
+        // schema demanded one at first, and VerifyQuestions caught it on three
+        // corpus rows: "has my nose gotten smaller", "is my canthal tilt
+        // positive", "has my midface gotten longer" are all PER -- the anatomy
+        // persists -- and none is a discrete feature needing an id. PER means
+        // the target is stable, not that there is a lesion to follow.
+        let siteWithoutIdentity = Measurand(
             property: .area, target: TargetIdentity(anatomy: .cheek, laterality: .left),
             unit: .squareMillimetre, stationarity: .persistent)
-        check("a persistent target without a tracking id is refused",
-              missingIdentity.validate().contains(.missingTrackingIDOnIdentifiableTarget))
+        check("a persistent site with no tracking id is valid",
+              siteWithoutIdentity.isValid, "\(siteWithoutIdentity.validate())")
+        // The invariant the rejected rule was reaching for is preserved
+        // elsewhere: a tracked feature never merges with its untracked site.
+        check("but it is still not the same target as a tracked feature on it",
+              !siteWithoutIdentity.target.isSameTarget(as: TargetIdentity(
+                anatomy: .cheek, laterality: .left, trackingID: "axis.abc")))
 
         let sidedNose = Measurand(
             property: .length, target: TargetIdentity(anatomy: .nose, laterality: .left),
@@ -251,6 +262,12 @@ struct VerifyMeasurand {
                 property: .colour,
                 target: TargetIdentity(anatomy: .nose, laterality: .left, trackingID: "x"),
                 unit: .millimetre, stationarity: .globalShape).validate().count >= 3)
+
+        // The jaw is paired. It reads as a single midline contour and is not:
+        // SkinRegions builds jawLeft and jawRight, and mandibular asymmetry is
+        // a commonly asked question. VerifyBilateral caught this.
+        check("the jaw has two sides", TargetIdentity.Anatomy.jawline.isPaired)
+        check("the nose does not", !TargetIdentity.Anatomy.nose.isPaired)
 
         // MARK: - Comparability
 

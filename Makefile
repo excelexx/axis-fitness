@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces tests measurand questions build test
+verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -117,6 +117,18 @@ measurand:
 questions:
 	./ios/Tools/typecheck-questions.sh
 	./ios/Tools/verify-questions.sh
+
+# The contralateral comparison -- the corpus's highest-leverage composition.
+#
+# A left-right comparison in one frame cancels every drift term the rest of this
+# codebase spends its effort on, because the control is in the same photograph
+# as the target. The checks cover the one confound a single frame does NOT
+# cancel (uneven illumination), and the case where both sides are affected so
+# neither is a control -- which produces the same number as both sides being
+# fine, and must not be reported as such.
+bilateral:
+	./ios/Tools/typecheck-bilateral.sh
+	./ios/Tools/verify-bilateral.sh
 
 # The screens for the three surfaces above.
 surfaces:
