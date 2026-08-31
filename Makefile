@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality build test
+verify: skin quality stats build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -63,6 +63,17 @@ skin:
 quality:
 	./ios/Tools/typecheck-quality.sh
 	./ios/Tools/verify-quality.sh
+
+# The statistics module, checked against an external oracle.
+#
+# Unlike `skin` and `quality`, whose fixtures are synthetic and therefore
+# somewhat circular, these checks compare against SciPy and against an
+# independent transcription of the published ICC and Bland-Altman formulas.
+# Shrout & Fleiss's own worked example is included, so the oracle is anchored
+# too. 141 executed comparisons.
+stats:
+	./ios/Tools/typecheck-stats.sh
+	./ios/Tools/verify-stats.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only
 # needed when the corpus, the feature set or the training options change.
