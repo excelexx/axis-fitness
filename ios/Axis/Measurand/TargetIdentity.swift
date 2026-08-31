@@ -52,10 +52,15 @@ struct TargetIdentity: Codable, Sendable, Equatable, Hashable {
 
         // Torso
         case neck, shoulder, chest, abdomen, waist, back, lat, trap
+        case ribcage, breast, umbilicus, pelvis, trunk, spine
 
         // Limbs
-        case upperArm, forearm, wrist, hand, nail
-        case hip, glute, thigh, knee, calf, ankle, foot
+        case upperArm, forearm, wrist, hand, nail, elbow, knuckle, digit
+        case hip, glute, thigh, knee, calf, ankle, foot, achilles
+
+        // Head, eye and mouth structures the corpus names explicitly.
+        case cranium, sclera, palpebralFissure, nostril
+        case tooth, gingiva, smile
 
         // Whole
         case wholeBody, silhouette
@@ -69,7 +74,9 @@ struct TargetIdentity: Codable, Sendable, Equatable, Hashable {
             switch self {
             case .forehead, .glabella, .nose, .perioral, .lip, .chin, .jawline,
                  .submental, .wholeFace, .scalpVertex, .hairline, .beard,
-                 .neck, .chest, .abdomen, .waist, .back, .wholeBody, .silhouette:
+                 .neck, .chest, .abdomen, .waist, .back, .wholeBody, .silhouette,
+                 .ribcage, .umbilicus, .pelvis, .trunk, .spine, .cranium,
+                 .smile, .gingiva:
                 return false
             default:
                 return true
@@ -85,9 +92,10 @@ struct TargetIdentity: Codable, Sendable, Equatable, Hashable {
         /// assumption.
         var reachability: Reachability {
             switch self {
-            case .scalpVertex, .back, .glute:
+            case .scalpVertex, .back, .glute, .spine, .trunk:
                 return .helper
-            case .lat, .trap, .shoulder, .hip, .thigh, .calf, .foot, .ankle:
+            case .lat, .trap, .shoulder, .hip, .thigh, .calf, .foot, .ankle,
+                 .achilles, .pelvis, .ribcage, .breast:
                 return .mirror
             default:
                 return .self_
@@ -139,6 +147,23 @@ struct TargetIdentity: Codable, Sendable, Equatable, Hashable {
             case .calf: return "calf"
             case .ankle: return "ankle"
             case .foot: return "foot"
+            case .ribcage: return "ribcage"
+            case .breast: return "chest"
+            case .umbilicus: return "navel"
+            case .pelvis: return "pelvis"
+            case .trunk: return "trunk"
+            case .spine: return "spine"
+            case .elbow: return "elbow"
+            case .knuckle: return "knuckle"
+            case .digit: return "finger"
+            case .achilles: return "Achilles tendon"
+            case .cranium: return "head shape"
+            case .sclera: return "white of the eye"
+            case .palpebralFissure: return "eye opening"
+            case .nostril: return "nostril"
+            case .tooth: return "teeth"
+            case .gingiva: return "gums"
+            case .smile: return "smile"
             case .wholeBody: return "whole body"
             case .silhouette: return "silhouette"
             }

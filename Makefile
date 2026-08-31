@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces tests measurand build test
+verify: skin quality stats repeatability vault surfaces tests measurand questions build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -106,6 +106,17 @@ vault:
 measurand:
 	./ios/Tools/typecheck-measurand.sh
 	./ios/Tools/verify-measurand.sh
+
+# The question corpus, its compiler, and the refusal list.
+#
+# The corpus is generated from brownfield/expansion/QUESTION_SPACE_STRESS_TEST.md
+# rather than retyped, so the checks assert the transcription as well as the
+# behaviour. The ones that matter most are the refusals: 26 of the 172 questions
+# must never be answered, because the effect asked about is smaller than the
+# measurement noise.
+questions:
+	./ios/Tools/typecheck-questions.sh
+	./ios/Tools/verify-questions.sh
 
 # The screens for the three surfaces above.
 surfaces:

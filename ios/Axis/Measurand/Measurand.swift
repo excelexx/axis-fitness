@@ -198,7 +198,6 @@ struct Measurand: Codable, Sendable, Equatable, Hashable {
     enum Invalidity: String, Sendable, Equatable, CustomStringConvertible {
         case unitNotAdmissibleForProperty
         case trackingIDOnNonIdentifiableTarget
-        case missingTrackingIDOnIdentifiableTarget
         case lateralityOnUnpairedAnatomy
         case metricScaleWithPixelUnit
 
@@ -209,9 +208,6 @@ struct Measurand: Codable, Sendable, Equatable, Hashable {
             case .trackingIDOnNonIdentifiableTarget:
                 return "this target class has no individual identity, so a "
                     + "tracking identifier claims something that does not exist"
-            case .missingTrackingIDOnIdentifiableTarget:
-                return "this target has individual identity and must carry a "
-                    + "tracking identifier, or its history will merge with the site's"
             case .lateralityOnUnpairedAnatomy:
                 return "this anatomy has no left and right"
             case .metricScaleWithPixelUnit:
@@ -235,9 +231,20 @@ struct Measurand: Codable, Sendable, Equatable, Hashable {
         if target.trackingID != nil && !stationarity.supportsIndividualIdentity {
             problems.append(.trackingIDOnNonIdentifiableTarget)
         }
-        if target.trackingID == nil && stationarity == .persistent {
-            problems.append(.missingTrackingIDOnIdentifiableTarget)
-        }
+        // Note what is deliberately NOT required: a PER target does not have to
+        // carry a tracking identifier.
+        //
+        // The first version of this file demanded one, on the reasoning that a
+        // persistent target is an individual feature. That is wrong, and
+        // VerifyQuestions found it on three corpus rows: "has my nose gotten
+        // smaller", "is my canthal tilt positive", "has my midface gotten
+        // longer" are all PER — the anatomy persists — and none of them is a
+        // discrete feature needing an identifier. PER means the *target* is
+        // stable, not that there is a lesion to follow.
+        //
+        // Nothing is lost by allowing both. `TargetIdentity.isSameTarget`
+        // already refuses to merge a tracked feature with its untracked site,
+        // which is the invariant the rejected rule was reaching for.
         if target.laterality != .midline && !target.anatomy.isPaired {
             problems.append(.lateralityOnUnpairedAnatomy)
         }
