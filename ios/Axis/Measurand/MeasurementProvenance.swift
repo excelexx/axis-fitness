@@ -2,6 +2,20 @@ import Foundation
 
 /// The conditions a measurement was made under.
 ///
+/// Named `MeasurementProvenance` rather than `CaptureProvenance` because
+/// `Axis/Face/FaceModels.swift` already has a type by the latter name with a
+/// different and lighter shape (device, system, app, source, camera position).
+/// The collision only surfaced when the test-compile gate started building both
+/// modules together — it would have failed `make build` on a machine with
+/// Xcode, and nothing on this one would have caught it.
+///
+/// The two are not merged deliberately. The Face one records where a
+/// *photograph* came from; this one records the conditions a *measurement* was
+/// made under, and the extra fields — weights hash, lens, lock states, local
+/// hour — exist because they are covariates rather than metadata. Widening the
+/// Face type to carry them would put them on every photograph whether or not
+/// anything was measured from it.
+///
 /// ## Why every field here is load-bearing
 ///
 /// `brownfield/STATE.md`, uncontested next action 1:
@@ -25,7 +39,7 @@ import Foundation
 /// The specific hazards each field exists for are on each property, because a
 /// field whose purpose is not written down is a field someone will later
 /// decide is redundant.
-struct CaptureProvenance: Codable, Sendable, Equatable {
+struct MeasurementProvenance: Codable, Sendable, Equatable {
 
     // MARK: - Software
 
@@ -211,7 +225,7 @@ struct CaptureProvenance: Codable, Sendable, Equatable {
     ///   because this type does not know what is being measured — and a file
     ///   that guessed would be wrong for half the callers.
     func breaks(
-        against other: CaptureProvenance,
+        against other: MeasurementProvenance,
         timeOfDaySensitive: Bool = false
     ) -> [Break] {
         var found: [Break] = []

@@ -40,8 +40,8 @@ struct VerifyMeasurand {
             at: Date = epoch,
             hour: Int = 10,
             flash: Bool = false
-        ) -> CaptureProvenance {
-            CaptureProvenance(
+        ) -> MeasurementProvenance {
+            MeasurementProvenance(
                 deviceModel: device, osVersion: os, appVersion: app,
                 weightsHash: weights, lensIdentifier: lens, focalLength35mm: focal,
                 illuminationAssisted: flash, capturedAt: at, localHour: hour)
@@ -334,7 +334,7 @@ struct VerifyMeasurand {
                 .contains(.timeOfDayDiffers))
         check("locks are reported",
               !provenance().isControlled
-                && CaptureProvenance(
+                && MeasurementProvenance(
                     deviceModel: "d", osVersion: "o", appVersion: "a", weightsHash: "w",
                     exposureLocked: true, whiteBalanceLocked: true, focusLocked: true,
                     capturedAt: epoch, localHour: 10).isControlled)

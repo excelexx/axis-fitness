@@ -28,7 +28,7 @@ struct Observation: Codable, Sendable, Equatable, Identifiable {
     let id: String
     let measurand: Measurand
     let quantity: Quantity
-    let provenance: CaptureProvenance
+    let provenance: MeasurementProvenance
 
     /// The capture-quality report for the frame this came from, when there was
     /// one.
@@ -53,7 +53,7 @@ struct Observation: Codable, Sendable, Equatable, Identifiable {
         id: String,
         measurand: Measurand,
         quantity: Quantity,
-        provenance: CaptureProvenance,
+        provenance: MeasurementProvenance,
         quality: QualityReport? = nil,
         note: String? = nil
     ) {
@@ -80,7 +80,7 @@ struct Observation: Codable, Sendable, Equatable, Identifiable {
         /// The interval is shorter than any real change could occur over.
         case tooSoon(minimum: TimeInterval, actual: TimeInterval)
         /// The instrument changed.
-        case instrumentChanged([CaptureProvenance.Break])
+        case instrumentChanged([MeasurementProvenance.Break])
         /// The frames could not support the measurement.
         case qualityBlocked
 

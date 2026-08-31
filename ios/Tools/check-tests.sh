@@ -28,6 +28,7 @@ SOURCES=(
   Tools/XCTestShim.swift
 )
 SOURCES+=(Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift)
+SOURCES+=(Axis/Measurand/*.swift Axis/Questions/*.swift Axis/Bilateral/*.swift Axis/Control/*.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
     *"+Image.swift"|*"SkinStore.swift") continue ;;
@@ -39,6 +40,9 @@ for file in AxisTests/QualityGateTests.swift \
             AxisTests/StatisticsTests.swift \
             AxisTests/RepeatabilityTests.swift \
             AxisTests/VaultArchiveTests.swift \
+            AxisTests/MeasurandSchemaTests.swift \
+            AxisTests/QuestionCorpusTests.swift \
+            AxisTests/BilateralTests.swift \
             AxisTests/QualityFixtures.swift; do
   [ -f "$file" ] || continue
   out="$WORK/$(basename "$file")"
