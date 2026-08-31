@@ -243,7 +243,6 @@ enum YouDestination: Hashable {
     case settings
     case security
     case linkedAccounts
-    case appLock
 }
 
 // MARK: - You root
@@ -547,8 +546,6 @@ struct ProfileView: View {
             AccountSettingsView()
         case .linkedAccounts:
             LinkedAccountsView()
-        case .appLock:
-            AppLockSettingsView()
         }
     }
 
@@ -1279,10 +1276,6 @@ struct YouSettingsView: View {
 
             SectionLabel("Account management")
             YouGroup {
-                YouRowButton(symbol: "lock", title: "Lock Axis") {
-                    path.append(.appLock)
-                }
-                YouDivider()
                 YouRowButton(symbol: "key.horizontal", title: "Ways to sign in") {
                     path.append(.linkedAccounts)
                 }

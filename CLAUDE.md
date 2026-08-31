@@ -147,13 +147,14 @@ that collide. Prefix every test helper with its owner: `Judge*`, `Auth*`,
   catalogue. Two of three providers spell them identically, so a test over one
   provider passes while the third silently files records under a name nothing
   reads back.
-- **`QualityGateTests` alone takes ~9.4 minutes and can trip the test runner's
-  timeout.** Not the fixtures: one `QualityAssessor.assess` costs 24.7s at
-  `-Onone` and 0.16s at `-O`, and `make test` builds Debug. If `make verify`
-  comes back red with eight `QualityGateTests` failures and "Restarting after
-  unexpected exit, crash, or test timeout" above them, that is this — re-run the
-  suite alone to confirm before hunting a logic bug. `make quality` covers the
-  same ground in seconds.
+- **The quality suite is fast only because `boxBlur` is a running-window sum.**
+  It used to be O(pixels x radius), which put one `QualityAssessor.assess` at
+  24.7s in a Debug build and `QualityGateTests` at 9.4 minutes — long enough to
+  trip the test runner's timeout and report eight failures that pass when
+  re-run alone. It is 1.83s and 65s now. If you rewrite that filter, keep
+  `testBoxBlurMatchesNaiveEdgeClampedReference` passing: it checks the
+  edge-clamped semantics against the naive version, including a radius larger
+  than the image.
 - **A `Tools/*Shim.swift` stand-in is a second copy of a type declaration, and
   it drifts.** `check-tests.sh` compiles the XCTest suites against the shims,
   not the real types, so a shim that has drifted lets a test compile that Xcode

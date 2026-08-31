@@ -52,6 +52,7 @@ struct FaceTarget: Codable, Equatable, Identifiable {
     var goal: TargetGoal
     var createdAt: Date
     var cadenceDays: Int?
+    var category: FaceTrackingCategory? = nil
 }
 
 /// Mirrors Axis/Face/FaceModels.swift
@@ -59,17 +60,53 @@ enum TargetGoal: String, Codable, Equatable {
     case increase, decrease, unspecified
 }
 
+/// Mirrors Axis/Face/FaceModels.swift
+enum FaceTrackingCategory: String, Codable, CaseIterable, Identifiable {
+    case acne, inflammation, redness, texture, underEye, custom
+
+    var id: String { rawValue }
+}
+
+/// Mirrors Axis/Face/FaceModels.swift
+struct CaptureMetrics: Codable, Equatable {
+    var framingRatio: Double
+    var brightnessDelta: Double
+    var blocked: Bool
+    var warned: Bool
+}
+
+/// Mirrors Axis/Face/FaceModels.swift
+enum CaptureSource: String, Codable {
+    case camera, photoLibrary, restored
+}
+
+/// Mirrors Axis/Face/FaceModels.swift
+struct CaptureProvenance: Codable, Equatable {
+    var deviceModel: String
+    var systemVersion: String
+    var appVersion: String
+    var source: CaptureSource
+    var cameraPosition: String?
+}
+
+/// Mirrors Axis/Face/FaceModels.swift
+///
 /// `Verdict` comes from Axis/Judge/VisualJudge.swift, which is Foundation-only
 /// and is compiled for real.
-/// Mirrors Axis/Face/FaceModels.swift
 struct FaceCheckIn: Codable, Equatable, Identifiable {
     var id: String
     var targetId: String
     var seq: Int
     var at: Date
     var blobId: String
+    var metrics: CaptureMetrics?
     var verdict: Verdict?
+    var judgeId: String?
     var error: String?
+    var provenance: CaptureProvenance?
+    var referenceId: String?
+    var referenceEpoch: Int?
+    var skinFraction: Double?
 }
 
 // MARK: - Body

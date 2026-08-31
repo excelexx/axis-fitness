@@ -16,6 +16,7 @@ struct TodayDashboardView: View {
     @State private var snapshot: TodaySnapshot?
     @State private var isRefreshing = false
     @State private var pendingForceBodyRefresh = false
+    @State private var selectedStartModule: TodayModuleID = .face
 
     var body: some View {
         NavigationStack {
@@ -96,33 +97,95 @@ struct TodayDashboardView: View {
 
     @ViewBuilder
     private func dashboard(_ snapshot: TodaySnapshot) -> some View {
-        if !snapshot.attention.isEmpty {
-            SectionLabel("Needs attention")
-            VStack(spacing: 9) {
-                ForEach(snapshot.attention) { item in
-                    attentionRow(item)
+        if snapshot.isFirstRun {
+            firstRunExperience
+        } else {
+            if !snapshot.attention.isEmpty {
+                SectionLabel("Needs attention")
+                VStack(spacing: 9) {
+                    ForEach(snapshot.attention) { item in
+                        attentionRow(item)
+                    }
                 }
             }
-        }
 
-        SectionLabel("Progress overview")
-        moduleGrid(snapshot)
+            SectionLabel("Progress overview")
+            moduleGrid(snapshot)
 
-        if !snapshot.recentChanges.isEmpty {
-            SectionLabel("Recent changes")
-            VStack(spacing: 9) {
-                ForEach(snapshot.recentChanges) { change in
-                    changeRow(change)
+            if !snapshot.recentChanges.isEmpty {
+                SectionLabel("Recent changes")
+                VStack(spacing: 9) {
+                    ForEach(snapshot.recentChanges) { change in
+                        changeRow(change)
+                    }
                 }
             }
+
+            SectionLabel("Upcoming")
+            upcomingSection(snapshot)
+
+            if let health = snapshot.recordHealth {
+                SectionLabel("Record health")
+                recordHealthCard(health)
+            }
         }
+    }
 
-        SectionLabel("Upcoming")
-        upcomingSection(snapshot)
+    private var firstRunExperience: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GlassSegmented(
+                options: [TodayModuleID.face, .body],
+                label: { "\($0.title) goal" },
+                selection: $selectedStartModule,
+                accessibilityLabel: "First goal module"
+            )
+            .frame(maxWidth: Tokens.actionMaxWidth)
+            .frame(maxWidth: .infinity)
 
-        if let health = snapshot.recordHealth {
-            SectionLabel("Record health")
-            recordHealthCard(health)
+            VStack(alignment: .leading, spacing: 10) {
+                Overline("Start here", tint: selectedStartModule.deepColor)
+                Text(selectedStartModule.startTitle)
+                    .font(AxisFont.display(27, .heavy))
+                    .tracking(-0.45)
+                    .foregroundStyle(Tokens.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(selectedStartModule.startDetail)
+                    .font(AxisFont.text(13.5, .medium))
+                    .lineSpacing(4)
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(
+                selectedStartModule.tintColor,
+                in: RoundedRectangle(cornerRadius: Tokens.rCard, style: .continuous)
+            )
+
+            Button {
+                navigate(selectedStartModule.goalDestination)
+            } label: {
+                HStack(spacing: 9) {
+                    Text("Continue in \(selectedStartModule.title)")
+                        .font(AxisFont.display(17, .heavy))
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 14, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .padding(.horizontal, 18)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.roundedRectangle(radius: Tokens.rTile))
+            .tint(selectedStartModule.accentColor)
+            .frame(maxWidth: Tokens.actionMaxWidth)
+            .frame(maxWidth: .infinity)
+            .accessibilityHint("Opens goal setup inside the \(selectedStartModule.title) tab")
+
+            Text("Goal setup stays inside each module, where you can return to it later.")
+                .font(AxisFont.text(12, .medium))
+                .foregroundStyle(Tokens.textMuted)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
@@ -517,6 +580,8 @@ struct TodayDashboardView: View {
                     return .face(
                         cadenceDays: 14,
                         cadenceResolved: false,
+                        bodyGoalCount: 0,
+                        skinProfileCount: 0,
                         targets: [],
                         checkIns: [],
                         failure: "Your Face record is not available yet."
@@ -527,6 +592,8 @@ struct TodayDashboardView: View {
                     return .face(
                         cadenceDays: data.profile?.routine.bodyCadenceDays ?? 14,
                         cadenceResolved: true,
+                        bodyGoalCount: data.bodyGoals.count,
+                        skinProfileCount: data.skinProfiles.count,
                         targets: data.targets,
                         checkIns: data.checkIns,
                         failure: nil
@@ -535,6 +602,8 @@ struct TodayDashboardView: View {
                     return .face(
                         cadenceDays: 14,
                         cadenceResolved: false,
+                        bodyGoalCount: 0,
+                        skinProfileCount: 0,
                         targets: [],
                         checkIns: [],
                         failure: error.localizedDescription
@@ -550,9 +619,19 @@ struct TodayDashboardView: View {
                     input.bodyRecoveryWarning = recoveryWarning
                     input.bodyRecoveredSessionLossCount = recoveredSessionLossCount
                     input.bodyLoading = false
-                case .face(let cadenceDays, let cadenceResolved, let targets, let checkIns, let failure):
+                case .face(
+                    let cadenceDays,
+                    let cadenceResolved,
+                    let bodyGoalCount,
+                    let skinProfileCount,
+                    let targets,
+                    let checkIns,
+                    let failure
+                ):
                     input.bodyCadenceDays = cadenceDays
                     input.bodyCadenceResolved = cadenceResolved
+                    input.bodyGoalCount = bodyGoalCount
+                    input.skinProfileCount = skinProfileCount
                     input.faceTargets = targets
                     input.faceCheckIns = checkIns
                     input.faceFailure = failure
@@ -620,6 +699,8 @@ private enum TodayRefreshResult: @unchecked Sendable {
     case face(
         cadenceDays: Int,
         cadenceResolved: Bool,
+        bodyGoalCount: Int,
+        skinProfileCount: Int,
         targets: [FaceTarget],
         checkIns: [FaceCheckIn],
         failure: String?
@@ -725,6 +806,29 @@ private extension TodayModuleID {
         switch self {
         case .body: .bodyDashboard
         case .face: .faceDashboard
+        }
+    }
+
+    var goalDestination: TodayDestination {
+        switch self {
+        case .body: .bodyGoalSetup
+        case .face: .faceGoalSetup
+        }
+    }
+
+    var startTitle: String {
+        switch self {
+        case .body: "Choose what you want to track"
+        case .face: "Choose something worth noticing"
+        }
+    }
+
+    var startDetail: String {
+        switch self {
+        case .body:
+            "Set a Body focus such as composition, measurements, symmetry, or posture. Your first Body scan becomes its reference."
+        case .face:
+            "Set a specific Face focus, then take a repeatable first photo. That photo becomes the reference for future check-ins."
         }
     }
 }

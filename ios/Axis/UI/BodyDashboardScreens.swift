@@ -395,15 +395,25 @@ struct CreateBodyGoalView: View {
     private var categoryOptionsSurface: some View {
         if #available(iOS 26.0, *) {
             categoryOptions
+                // A floating menu needs a real surface beneath its glass. Clear
+                // glass alone lets the goal field and cadence labels remain
+                // legible through the choices, which turns the menu into a
+                // blur rather than a distinct layer. The semantic fill keeps
+                // this opaque in both appearances while Liquid Glass still
+                // supplies the native edge, highlight, and interaction.
+                .background(
+                    Tokens.surface,
+                    in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+                )
                 .axisGlass(
                     .clear.tint(Module.body.accent.accent.opacity(0.06)),
                     in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous),
-                    fallback: Module.body.accent.tint
+                    fallback: Tokens.surface
                 )
         } else {
             categoryOptions
                 .background(
-                    .ultraThinMaterial,
+                    Tokens.surface,
                     in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
                 )
         }
@@ -592,19 +602,18 @@ private struct BodyCadenceGlassSelector: View {
                 }
             }
             .padding(4)
+            .background(Tokens.surface, in: Capsule())
             .axisGlass(
-                .clear
-                    .tint(Module.body.accent.accent.opacity(0.07))
-                    .interactive(),
+                .regular.interactive(),
                 in: Capsule(),
-                fallback: Module.body.accent.tint
+                fallback: Tokens.surface
             )
         } else {
             HStack(spacing: 0) {
                 cadenceButtons
             }
             .padding(4)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(Tokens.surface, in: Capsule())
         }
     }
 
@@ -617,12 +626,14 @@ private struct BodyCadenceGlassSelector: View {
                 }
             }
             .padding(4)
+            .background(
+                Tokens.surface,
+                in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous)
+            )
             .axisGlass(
-                .clear
-                    .tint(Module.body.accent.accent.opacity(0.07))
-                    .interactive(),
+                .regular.interactive(),
                 in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous),
-                fallback: Module.body.accent.tint
+                fallback: Tokens.surface
             )
         } else {
             VStack(spacing: 2) {
@@ -630,7 +641,7 @@ private struct BodyCadenceGlassSelector: View {
             }
             .padding(4)
             .background(
-                .ultraThinMaterial,
+                Tokens.surface,
                 in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous)
             )
         }
@@ -644,30 +655,28 @@ private struct BodyCadenceGlassSelector: View {
                     selection = option
                 }
             } label: {
-                Text(option.displayName)
-                    .font(BodyFont.text(12, .bold))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(selection == option ? Tokens.ink : Tokens.textMuted2)
-                    .padding(.horizontal, 9)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background {
-                        if selection == option {
-                            if #available(iOS 26.0, *) {
-                                BodyCadenceSelectionIndicator()
-                                    .glassEffectID(
-                                        "body-cadence-selection",
-                                        in: selectionTransition
-                                    )
-                            } else {
-                                BodyCadenceSelectionIndicator()
-                                    .matchedGeometryEffect(
-                                        id: "body-cadence-selection",
-                                        in: selectionTransition
-                                    )
-                            }
-                        }
+                ZStack {
+                    if selection == option {
+                        BodyCadenceSelectionIndicator()
+                            .matchedGeometryEffect(
+                                id: "body-cadence-selection",
+                                in: selectionTransition
+                            )
                     }
+
+                    Text(option.displayName)
+                        .font(BodyFont.text(12, .bold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(
+                            selection == option
+                                ? Module.body.accent.deep
+                                : Tokens.textMuted2
+                        )
+                        .padding(.horizontal, 9)
+                        .zIndex(1)
+                }
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -678,23 +687,11 @@ private struct BodyCadenceGlassSelector: View {
 }
 
 private struct BodyCadenceSelectionIndicator: View {
-    @ViewBuilder
     var body: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear
-                .axisGlass(
-                    .clear
-                        .tint(Module.body.accent.accent.opacity(0.15))
-                        .interactive(),
-                    in: Capsule(),
-                    // This indicator is what marks the selected cadence.
-                    // Without an opaque fallback it disappears under Reduce
-                    // Transparency and the control stops showing its own state.
-                    fallback: Module.body.accent.tint
-                )
-        } else {
-            Capsule().fill(Module.body.accent.tint)
-        }
+        // The surrounding selector owns the Liquid Glass treatment. Keeping
+        // the selection fill in the same compositing layer as its label avoids
+        // iOS 26 drawing the nested glass above (and obscuring) the text.
+        Capsule().fill(Module.body.accent.tint)
     }
 }
 

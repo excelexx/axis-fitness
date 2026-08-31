@@ -76,7 +76,7 @@ see [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
   explicit Face comparison can send the reference and current image to the
   selected model provider.
 - **You** contains profile, preferences, storage, exports, sign-out, linked
-  accounts, account deletion, and app-lock settings.
+  accounts, and account deletion.
 
 The comparison and measurement paths are deliberately conservative. Framing
 checks reject or warn about mismatched captures; one result is never labelled a
@@ -174,7 +174,7 @@ local files and credentials.
 ```text
 ios/Axis/
   App/       app lifecycle and signed-in routing
-  Auth/      Firebase authentication, linked accounts, session and app lock
+  Auth/      Firebase authentication, linked accounts and session monitoring
   Body/      capture, local storage, analysis and export
   Face/      face targets and check-ins
   Judge/     provider requests, budget, cache, diagnostics and results

@@ -22,7 +22,6 @@ Apple / Google
 signed-in Axis app ── Firebase UID ── account-scoped local files
       │                                Application Support/Accounts/<sha256(uid)>
       │                                NSFileProtectionComplete
-      ├─ optional device-owner app lock (Face ID, Touch ID, or passcode)
       ├─ Keychain: one provider key per account and provider, ThisDeviceOnly
       └─ explicit Face comparison ── chosen provider over TLS
                                    Gemini | OpenAI | Anthropic
@@ -43,7 +42,7 @@ the trust boundary for those images; Axis has no server and does not receive the
 | --- | --- |
 | Different Axis account on the same device | Covered by UID-derived directories, per-account Keychain scope, and access-gated store opening. |
 | Someone holding a locked iPhone | Protected at rest by complete file protection and Keychain accessibility. |
-| Someone holding an unlocked, signed-in iPhone | Partly covered if the owner enabled App Lock; otherwise they can use the app. |
+| Someone holding an unlocked, signed-in iPhone | Not covered; Axis relies on the device lock and the active account session. |
 | Someone observing a screen or recording it | Not covered. |
 | Network attacker | TLS protects provider traffic; provider compromise is outside this code's control. |
 | Model provider | Deliberately trusted only for images in an explicit comparison. |
@@ -53,9 +52,9 @@ the trust boundary for those images; Axis has no server and does not receive the
 ## Residual risks
 
 **Local files are not application-encrypted.** File protection and device access
-controls are the security boundary. The optional app lock reduces casual use of an
-already-unlocked phone; it does not encrypt files or defend against a compromised
-OS.
+controls are the security boundary. Axis has no separate app passphrase,
+biometric prompt, or passcode gate, and does not defend against someone already
+using an unlocked, signed-in device or against a compromised OS.
 
 **There is no cloud backup or sync.** Firebase names a local partition but does
 not copy it. App deletion, device loss, or failed restore can lose history. Face
@@ -64,8 +63,8 @@ must be safeguarded after export.
 
 **Sessions persist across launches.** This makes ordinary use viable. Restored
 sessions are revalidated at launch and periodically on foreground, but an
-unlocked device may still resume an account until the app lock or provider state
-intervenes.
+unlocked device may still resume an account until provider state invalidates the
+session or the person signs out.
 
 **Account deletion crosses systems.** Remote identity deletion happens before
 local cleanup. If local removal is temporarily blocked, Axis reports the state
@@ -87,7 +86,7 @@ not analytics.
 ## Release checks
 
 - Test sign-in, cancellation, restoration, revocation, sign-out, linked accounts,
-  account deletion, and app lock on a physical device.
+  and account deletion on a physical device.
 - Sign in as two accounts and confirm neither can read, export, or delete the
   other's files or provider keys.
 - Confirm complete file protection and intended backup-exclusion behaviour.

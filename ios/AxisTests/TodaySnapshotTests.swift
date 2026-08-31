@@ -115,11 +115,67 @@ final class TodaySnapshotTests: XCTestCase {
         )
 
         XCTAssertEqual(snapshot.summary.badge, "No history yet")
+        XCTAssertTrue(snapshot.isFirstRun)
         XCTAssertEqual(snapshot.body.loadState, .empty)
         XCTAssertEqual(snapshot.face.loadState, .empty)
         XCTAssertTrue(snapshot.attention.isEmpty)
         XCTAssertTrue(snapshot.recentChanges.isEmpty)
         XCTAssertTrue(snapshot.upcoming.isEmpty)
+    }
+
+    func testSavedBodyGoalEndsFirstRunBeforeTheFirstScan() {
+        let snapshot = TodaySnapshotBuilder.make(
+            input: TodaySnapshotInput(bodyGoalCount: 1),
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            calendar: torontoCalendar
+        )
+
+        XCTAssertFalse(snapshot.isFirstRun)
+        XCTAssertEqual(snapshot.body.loadState, .empty)
+        XCTAssertEqual(snapshot.face.loadState, .empty)
+    }
+
+    func testLoadingOrFailedRecordsNeverPresentFirstRunAsKnownEmpty() {
+        let loading = TodaySnapshotBuilder.make(
+            input: TodaySnapshotInput(bodyLoading: true),
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            calendar: torontoCalendar
+        )
+        let failed = TodaySnapshotBuilder.make(
+            input: TodaySnapshotInput(faceFailure: "Unavailable"),
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            calendar: torontoCalendar
+        )
+
+        XCTAssertFalse(loading.isFirstRun)
+        XCTAssertFalse(failed.isFirstRun)
+    }
+
+    func testExistingFaceOrRecoveredHistorySuppressesFirstRun() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let target = faceTarget(id: "existing", label: "Texture", createdAt: now)
+        let faceGoal = TodaySnapshotBuilder.make(
+            input: TodaySnapshotInput(faceTargets: [target]),
+            now: now,
+            calendar: torontoCalendar
+        )
+        let skinHistory = TodaySnapshotBuilder.make(
+            input: TodaySnapshotInput(skinProfileCount: 1),
+            now: now,
+            calendar: torontoCalendar
+        )
+        let recoveredBodyHistory = TodaySnapshotBuilder.make(
+            input: TodaySnapshotInput(
+                bodyRecoveryWarning: "A damaged Body record was recovered.",
+                bodyRecoveredSessionLossCount: 1
+            ),
+            now: now,
+            calendar: torontoCalendar
+        )
+
+        XCTAssertFalse(faceGoal.isFirstRun)
+        XCTAssertFalse(skinHistory.isFirstRun)
+        XCTAssertFalse(recoveredBodyHistory.isFirstRun)
     }
 
     func testOneModuleCanRemainUsefulWhenTheOtherFails() throws {

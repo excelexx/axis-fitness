@@ -85,7 +85,7 @@ Until then, candidate values are research/internal evidence, never product facts
   mobility, and accessibility conditions.
 - Improve recapture guidance and make comparability failures actionable.
 - Confirm export/import and deletion behaviour across sign-in, sign-out, and
-  app-lock transitions.
+  restored-session transitions.
 
 ### Phase B — candidate metric research
 
@@ -119,5 +119,5 @@ Until then, candidate values are research/internal evidence, never product facts
 No Body metric ships as numeric progress until its validation gate is met. A
 feature may ship earlier only if its copy accurately describes it as capture
 guidance, record keeping, or non-clinical visual history. Privacy, account
-isolation, app-lock behaviour, export warnings, and deletion tests are release
+isolation, session behaviour, export warnings, and deletion tests are release
 requirements for every phase.

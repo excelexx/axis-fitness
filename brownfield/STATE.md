@@ -466,6 +466,12 @@ value is 0.7148 — their published figure, confirmed independently — and Koo 
 Li put 0.5–0.75 in `moderate`. The implementation was right; the expectation had
 never been executed. It now asserts the number as well as the band.
 
+`1bfc5e8d` reached the same conclusion independently and landed the same
+correction. Two people finding one bug within hours of each other is what a
+suite that had not run for a while looks like when it starts running again —
+and it is the argument for `make shims`, which is what stops the next one
+sitting undiscovered for as long.
+
 ### Second: the durability fix was not reachable
 
 `VaultArchive`, `VaultSnapshot` and `VaultBackupView` are recorded above as
@@ -616,32 +622,41 @@ working product — `make shims`, `make reachable`, `make refusals` — and all
 three are negative-controlled against the actual failure they were written for
 rather than an invented one.
 
-### One thing found on the way out: `make verify` is flaky, and here is the number
+### One thing found on the way out, and fixed from the other direction
 
-`QualityGateTests` takes **9.4 minutes for 29 tests** — essentially the whole
-runtime of the 862-case suite. On one of two full runs it tripped the test
-runner's timeout ("Restarting after unexpected exit, crash, or test timeout")
-and eight cases were reported as failures. Re-run alone, the same 29 pass.
+`QualityGateTests` was taking **9.4 minutes for 29 tests** — essentially the
+whole runtime of the suite — and on one of two full runs it tripped the test
+runner's timeout ("Restarting after unexpected exit, crash, or test timeout"),
+reporting eight cases as failures that pass when re-run alone. A gate that goes
+red for reasons unrelated to the change is a gate people learn to re-run until
+it goes green, which is how a real failure eventually gets waved through.
 
-It is not the fixtures. Measured directly, building the clean face and its mask
-costs 0.15s and a single `QualityAssessor.assess` costs:
+It was not the fixtures. Measured directly, building the clean face and its mask
+costs 0.15s; a single `QualityAssessor.assess` was 24.7s at `-Onone` — which is
+what `make test` builds — against 0.16s at `-O`, which is what
+`verify-quality.sh` builds. Each test performs about one assessment, so the
+suite could not go below ~9 minutes.
 
-| Build | One `assess` |
-| --- | --- |
-| `-Onone` (Debug, which is what `make test` runs) | **24.7s** |
-| `-O` (which is what `verify-quality.sh` runs) | **0.16s** |
+This was written up here as diagnosed-but-not-fixed, because the fixes visible
+from that side were both bad: optimising the app target in Debug trades away
+every breakpoint in the app to speed up a test, and thinning the suite gives up
+coverage that `verify-quality.sh` does not fully duplicate.
 
-**154×.** Each of the 29 tests performs about one assessment, so the suite
-cannot go below ~9 minutes as long as it runs against a Debug build. `make
-quality` executes 55 behaviour checks over the same fixtures in seconds.
+**`b1507488` fixed it properly and from the other end**, arriving while this was
+being written. `QualitySignal.boxBlur` was O(pixels x radius); it is now a
+running-window sum, O(pixels), with `testBoxBlurMatchesNaiveEdgeClampedReference`
+asserting equivalence against the naive implementation across five shapes
+including a radius larger than the image. Measured after the merge:
 
-Not fixed here, and deliberately. The plausible fixes — optimising the app
-target in Debug, or thinning a suite that overlaps `verify-quality.sh` — are
-both changes to someone else's area made on the way past, and one of them
-trades away every breakpoint in the app to speed up a test. **What matters is
-that the flake now has a cause and a number instead of being an occasional red
-run somebody re-runs until it goes green**, which is how a real failure would
-eventually get waved through.
+| | One `assess` at `-Onone` | Whole XCTest suite |
+| --- | --- | --- |
+| Before | 24.7s | 583s |
+| After | **1.83s** | **65s** |
+
+Worth recording as a method note rather than just a number: the measurement was
+taken from the test side and the fix came from the algorithm side, and the fix
+is strictly better than either option the measurement suggested. Diagnosing a
+slow gate did not require guessing what to change.
 
 ### What is still open from the next-actions list
 

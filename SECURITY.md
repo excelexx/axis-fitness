@@ -21,10 +21,8 @@ possible. There is no bug bounty.
   until the matching session is restored. Signing out closes the active store;
   it does not erase that account's history.
 - **Data at rest.** Account and capture files use complete iOS file protection.
-  This protects data while the device is locked; it is not Axis encryption.
-- **App lock.** A person can opt into Face ID, Touch ID, or device-passcode
-  unlock after a configurable background interval. It protects against casual
-  access to an unlocked phone, but does not encrypt stored files.
+  This protects data while the device is locked; it is not Axis encryption, and
+  Axis has no separate app passphrase, biometric prompt, or passcode gate.
 - **Provider keys.** Model-provider API keys are stored per account and provider
   in `ThisDeviceOnly` Keychain items, not in the account JSON or a device backup.
 - **Explicit model processing.** A Face comparison sends only its chosen
@@ -54,7 +52,8 @@ Primary implementations are in `ios/Axis/Auth/`, `ios/Axis/Vault/`,
 ## Out of scope, or outside the guarantee
 
 - A compromised or jailbroken operating system
-- Screen recording, screenshots, or someone observing an unlocked screen
+- Screen recording, screenshots, someone observing an unlocked screen, or
+  someone using an unlocked device with an active Axis session
 - A model provider's processing once the user explicitly requests a comparison
 - Provider availability, policy, or security beyond Axis's integration
 - Loss of local history after app deletion, device loss, or failed restore;
@@ -66,11 +65,11 @@ Primary implementations are in `ios/Axis/Auth/`, `ios/Axis/Vault/`,
 Run `make verify` before release. It generates the Xcode project, builds the
 simulator target, and runs `AxisTests`. Security-relevant coverage includes
 account partitioning and access-gate tests, authentication and deletion tests,
-app-lock tests, and provider-key/diagnostics tests.
+and provider-key/diagnostics tests.
 
 Before a release, exercise Apple and Google sign-in, cancellation, restoration,
-revocation, sign-out, linked accounts, app lock, and account deletion on a
-physical device configured for the production Firebase project.
+revocation, sign-out, linked accounts, and account deletion on a physical device
+configured for the production Firebase project.
 
 For residual risks and trust boundaries, see
 [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md). For the comparison layer, see

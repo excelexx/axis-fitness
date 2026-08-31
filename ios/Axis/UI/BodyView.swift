@@ -18,6 +18,7 @@ struct BodyRootView: View {
     @State private var showingCreateGoal = false
     @ObservedObject private var library: BodyLibrary
     private let dashboardRequest: Int
+    @Binding private var goalCreationRequested: Bool
     @Binding private var usesDarkSurface: Bool
     @Binding private var firstScanCoachVisible: Bool
     @AppStorage private var hasDismissedFirstScanCoach: Bool
@@ -26,11 +27,13 @@ struct BodyRootView: View {
         accountID: String,
         library: BodyLibrary,
         dashboardRequest: Int,
+        goalCreationRequested: Binding<Bool>,
         usesDarkSurface: Binding<Bool>,
         firstScanCoachVisible: Binding<Bool>
     ) {
         _library = ObservedObject(wrappedValue: library)
         self.dashboardRequest = dashboardRequest
+        _goalCreationRequested = goalCreationRequested
         _usesDarkSurface = usesDarkSurface
         _firstScanCoachVisible = firstScanCoachVisible
         _hasDismissedFirstScanCoach = AppStorage(
@@ -181,13 +184,13 @@ struct BodyRootView: View {
         .onChange(of: dashboardRequest) { _, _ in
             returnToDashboardIfSafe()
         }
+        .onChange(of: goalCreationRequested, initial: true) { _, requested in
+            if requested { consumeGoalCreationRequest() }
+        }
         .task {
             await library.load()
         }
         .onAppear {
-            // A Body goal can also be created from Today's Start Here sheet.
-            // Refresh on tab entry so a previously mounted Body tab never
-            // shows a stale goal list after that external save.
             Task { await loadGoals() }
         }
         .overlayPreferenceValue(BodyTutorialTargetPreferenceKey.self) { targets in
@@ -291,6 +294,17 @@ struct BodyRootView: View {
         guard activeCaptureKind == nil, pendingCapture == nil else { return }
         showingScanChooser = false
         route = .dashboard
+    }
+
+    private func consumeGoalCreationRequest() {
+        guard goalCreationRequested else { return }
+        goalCreationRequested = false
+
+        // Goal setup belongs to Body, but it must never discard an in-flight
+        // capture just because Today deep-linked back into this module.
+        guard activeCaptureKind == nil, pendingCapture == nil else { return }
+        returnToDashboardIfSafe()
+        showingCreateGoal = true
     }
 
     @MainActor

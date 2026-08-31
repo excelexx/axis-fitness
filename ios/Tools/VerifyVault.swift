@@ -39,20 +39,25 @@ struct VerifyVault {
                 measuredAt: epoch.addingTimeInterval(offset))
         }
 
-        func makeTarget(_ id: String, _ label: String) -> FaceTarget {
-            FaceTarget(id: id, label: label, goal: .unspecified, createdAt: epoch)
+        // Field values follow origin/main's fixtures; kept behind helpers so
+        // the next time FaceTarget or FaceCheckIn gains a required field there
+        // is one place to change rather than three.
+        func makeTarget(_ id: String, _ label: String, _ offset: Double = 0) -> FaceTarget {
+            FaceTarget(
+                id: id, label: label, goal: .decrease,
+                createdAt: epoch.addingTimeInterval(offset), cadenceDays: 14)
         }
 
         func makeCheckIn(_ index: Int, target: String = "target-0") -> FaceCheckIn {
             FaceCheckIn(
                 id: "checkin-\(index)", targetId: target, seq: index,
-                at: epoch.addingTimeInterval(Double(index) * 86_400),
+                at: epoch.addingTimeInterval(Double(index)),
                 blobId: "blob\(index)")
         }
 
         func makeArchive(profiles: Int = 3, checkIns: Int = 2) -> VaultArchive.Archive {
             var archive = VaultArchive.Archive(exportedAt: epoch)
-            archive.targets = (0..<2).map { makeTarget("target-\($0)", "T\($0)") }
+            archive.targets = (0..<2).map { makeTarget("target-\($0)", "T\($0)", Double($0)) }
             archive.checkIns = (0..<checkIns).map { makeCheckIn($0) }
             archive.photos = (0..<checkIns).map {
                 VaultArchive.Photo(

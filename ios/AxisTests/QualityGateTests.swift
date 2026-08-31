@@ -62,6 +62,51 @@ final class QualityGateTests: XCTestCase {
         }
     }
 
+    /// The running-window implementation must retain the edge-clamped box
+    /// filter's exact semantics, including narrow images and radii larger than
+    /// an image dimension.
+    func testBoxBlurMatchesNaiveEdgeClampedReference() {
+        func reference(_ source: [Double], width: Int, height: Int, radius: Int) -> [Double] {
+            guard radius > 0, width > 0, height > 0 else { return source }
+            let window = Double(radius * 2 + 1)
+            var horizontal = [Double](repeating: 0, count: source.count)
+            for y in 0..<height {
+                let row = y * width
+                for x in 0..<width {
+                    var total = 0.0
+                    for offset in -radius...radius {
+                        let sx = min(max(x + offset, 0), width - 1)
+                        total += source[row + sx]
+                    }
+                    horizontal[row + x] = total / window
+                }
+            }
+
+            var output = [Double](repeating: 0, count: source.count)
+            for y in 0..<height {
+                for x in 0..<width {
+                    var total = 0.0
+                    for offset in -radius...radius {
+                        let sy = min(max(y + offset, 0), height - 1)
+                        total += horizontal[sy * width + x]
+                    }
+                    output[y * width + x] = total / window
+                }
+            }
+            return output
+        }
+
+        for (width, height, radius) in [(1, 1, 3), (4, 3, 0), (4, 3, 1), (3, 5, 4), (2, 3, 8)] {
+            let source = (0..<(width * height)).map { Double(($0 * 17 + 3) % 23) / 7 }
+            let expected = reference(source, width: width, height: height, radius: radius)
+            let actual = QualitySignal.boxBlur(source, width: width, height: height, radius: radius)
+            XCTAssertEqual(actual.count, expected.count)
+            for index in expected.indices {
+                XCTAssertEqual(actual[index], expected[index], accuracy: 1e-10)
+            }
+        }
+    }
+
     // MARK: - Focus
 
     func testDefocusFiresDefocusedAndNotMotion() {
