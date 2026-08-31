@@ -31,6 +31,52 @@ done
 # `SkinStore.analyse` is compiled rather than skipped.
 sed -e 's/^import UIKit$//' Axis/Skin/SkinStore.swift > "$WORK/SkinStore.swift"
 
+# --- SDK-dependent shims -----------------------------------------------------
+#
+# The Liquid Glass button styles (`.glass`, `.glassProminent`) ship in the
+# macOS 26 SDK but not in the macOS 15 SDK that older Command Line Tools carry.
+# Whether they need shimming is therefore a property of the machine, not of the
+# code, and hard-coding either answer breaks the check for whoever has the other
+# SDK -- which is exactly what happened once already, in both directions.
+#
+# So: probe, and shim only if the probe fails. Self-healing when a machine's
+# tools are updated, and no shim silently shadowing a real API.
+PROBE=$WORK/probe.swift
+cat > "$PROBE" <<'PROBE_EOF'
+import SwiftUI
+struct GlassProbe: View {
+    var body: some View { Button("probe") {}.buttonStyle(.glassProminent) }
+}
+PROBE_EOF
+if swiftc -typecheck "$PROBE" >/dev/null 2>&1; then
+  echo "SDK provides the glass button styles — no shim needed."
+else
+  echo "SDK lacks the glass button styles ($(xcrun --show-sdk-version 2>/dev/null || echo unknown)) — shimming."
+  cat > "$WORK/GlassStyleShim.swift" <<'SHIM_EOF'
+import SwiftUI
+
+// Stands in for the Liquid Glass button styles, which exist in the macOS 26 SDK
+// and not in macOS 15. Added by check-skin-ui.sh only when the probe shows the
+// SDK does not have them, so a machine with current tools compiles the real
+// API and this file never exists there.
+//
+// The styles are shimmed rather than the call sites edited, because the point
+// of this check is to compile the *real* Components.swift.
+struct ShimmedGlassButtonStyle: ButtonStyle {
+    var prominent: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+extension ButtonStyle where Self == ShimmedGlassButtonStyle {
+    static var glass: ShimmedGlassButtonStyle { .init(prominent: false) }
+    static var glassProminent: ShimmedGlassButtonStyle { .init(prominent: true) }
+}
+SHIM_EOF
+  SOURCES+=("$WORK/GlassStyleShim.swift")
+fi
+
 SOURCES+=(
   Axis/UI/Theme.swift
   # Components.swift reaches for `axisGlass`, which lives here. Without it the
