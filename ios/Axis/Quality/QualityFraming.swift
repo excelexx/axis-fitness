@@ -32,8 +32,13 @@ enum QualityFraming {
         let interocular: Double
         /// In-plane rotation, degrees. Positive is clockwise in image space.
         let rollDegrees: Double
-        /// Nose tip, pixels.
-        let noseTip: CGPoint
+        /// Yaw as Vision reports it, degrees, when it reports one.
+        ///
+        /// `nil` means the detector gave no pose estimate, and the yaw half of
+        /// the pose check is then skipped rather than guessed. The previous
+        /// version guessed, from the nose, and was wrong on every frontal face
+        /// — see `estimateYaw`.
+        let visionYawDegrees: Double?
         /// Pupil positions, pixels.
         let leftPupil: CGPoint
         let rightPupil: CGPoint
@@ -46,7 +51,7 @@ enum QualityFraming {
             frameHeight: Int,
             interocular: Double,
             rollDegrees: Double,
-            noseTip: CGPoint,
+            visionYawDegrees: Double?,
             leftPupil: CGPoint,
             rightPupil: CGPoint,
             faceCount: Int = 1
@@ -56,7 +61,7 @@ enum QualityFraming {
             self.frameHeight = frameHeight
             self.interocular = interocular
             self.rollDegrees = rollDegrees
-            self.noseTip = noseTip
+            self.visionYawDegrees = visionYawDegrees
             self.leftPupil = leftPupil
             self.rightPupil = rightPupil
             self.faceCount = faceCount
@@ -69,50 +74,60 @@ enum QualityFraming {
         /// Smallest gap between the box and any frame edge, as a fraction of
         /// frame width. Negative if the box extends past the edge.
         let edgeMargin: Double
-        /// Estimated yaw, degrees, absolute. See `estimateYaw` for the caveat.
-        let yawDegrees: Double
+        /// Absolute yaw in degrees, or `nil` where the detector reported none.
+        /// See `estimateYaw` for why this is no longer computed here.
+        let yawDegrees: Double?
         /// Absolute roll, degrees.
         let rollDegrees: Double
         let faceCount: Int
     }
 
-    /// Yaw from the nose tip's offset within the inter-pupil segment.
+    /// Yaw, taken from Vision rather than inferred from the nose.
     ///
-    /// **This is a proxy, not a measurement.** A true yaw needs a 3D fit —
-    /// `face.3ddfa-v2` in the catalogue does it properly and is marked ASSESS.
-    /// What this computes is how far the nose tip sits from the midpoint
-    /// between the pupils, normalised by the inter-pupil distance, mapped to
-    /// degrees by a small-angle approximation.
+    /// ## What this used to do, and why it was wrong
     ///
-    /// It is monotonic in real yaw and roughly correct near frontal, which is
-    /// all the gate needs: the decision is "near frontal or not", not "what
-    /// angle". It will read badly on a face with an unusually asymmetric nose,
-    /// and it cannot distinguish yaw from a translated nose.
+    /// This measured how far the nose tip sat from the midpoint between the
+    /// pupils, normalised by interocular distance and multiplied by 78 to get
+    /// degrees. It was documented as a proxy — *"monotonic in real yaw and
+    /// roughly correct near frontal, which is all the gate needs"* — and marked
+    /// `PROVENANCE: [inference]`, never validated against a measured pose.
     ///
-    /// PROVENANCE: `[inference]` — a geometric approximation, never validated
-    /// against a measured pose.
-    static func estimateYaw(_ input: Input) -> Double {
-        guard input.interocular > 1e-6 else { return 0 }
-        let midX = (input.leftPupil.x + input.rightPupil.x) / 2
-        let midY = (input.leftPupil.y + input.rightPupil.y) / 2
-
-        // Project the nose offset onto the inter-pupil axis, so in-plane roll
-        // does not leak into the yaw estimate.
-        let axisX = Double(input.rightPupil.x - input.leftPupil.x)
-        let axisY = Double(input.rightPupil.y - input.leftPupil.y)
-        let axisLength = sqrt(axisX * axisX + axisY * axisY)
-        guard axisLength > 1e-6 else { return 0 }
-
-        let offsetX = Double(input.noseTip.x - midX)
-        let offsetY = Double(input.noseTip.y - midY)
-        let along = (offsetX * axisX + offsetY * axisY) / axisLength
-
-        let normalised = along / input.interocular
-        // The 78 degree constant maps a full half-interocular displacement to
-        // roughly a 39 degree turn, which matches the geometry of an average
-        // head to within a few degrees over the near-frontal range this gate
-        // cares about.
-        return abs(normalised * 78.0)
+    /// It was measured, and it was not roughly correct. Over the nine faces
+    /// Vision located in a real photo library, on the six it independently
+    /// classified as frontal, this returned **15.7, 24.6, 15.7, 18.0, 22.6 and
+    /// 16.5 degrees**. The thresholds are 12 marginal and 24 disqualifying, so
+    /// every one of those front-on photographs was flagged `.posed` — *"Head
+    /// turned. Look straight at the camera."* — and one was disqualified
+    /// outright.
+    ///
+    /// The cause is in the landmark, not the arithmetic: `SkinGeometry.noseTip`
+    /// is not on the facial midline and is out by up to a third of an
+    /// interocular distance, with a consistent sign. See its documentation for
+    /// the measurements. No constant in front of that offset fixes it.
+    ///
+    /// **The synthetic fixture could not have caught this.** `SkinFixture`
+    /// draws the nose exactly on the midline, so the estimator returned zero
+    /// there and every test agreed with it.
+    ///
+    /// ## What it does now
+    ///
+    /// Asks Vision, which has had a pose estimate all along —
+    /// `FaceAutoCapture` already uses it. It is coarsely quantised: the
+    /// observed values are 0, ±45 and ±90, nothing between. That makes it
+    /// useless for a fine angle and exactly right for this gate, whose own
+    /// documentation says the decision is "near frontal or not". Against the
+    /// existing thresholds, 0 passes cleanly and 45 disqualifies; there is no
+    /// longer a marginal band, which is honest rather than unfortunate.
+    ///
+    /// Returns `nil` when Vision reported no yaw. The pose check then rests on
+    /// roll alone, and says nothing about turn, rather than inventing one.
+    ///
+    /// PROVENANCE: `[vendor]` — Vision's own classifier. Its accuracy is
+    /// Apple's claim, not this repository's, and it has not been independently
+    /// checked here. What *has* been checked is that it agrees with a human
+    /// reading of nine photographs where the previous estimator did not.
+    static func estimateYaw(_ input: Input) -> Double? {
+        input.visionYawDegrees.map(abs)
     }
 
     static func measure(_ input: Input) -> Reading {
@@ -171,11 +186,17 @@ enum QualityFraming {
         // both is "look straight at the camera", and reporting two separate
         // complaints about head position would be noise.
         let yawSeverity: QualityMeasure.Severity
-        if reading.yawDegrees >= QualityThresholds.yawDegreesDisqualifying {
-            yawSeverity = .disqualifying
-        } else if reading.yawDegrees >= QualityThresholds.yawDegreesMarginal {
-            yawSeverity = .marginal
+        if let yaw = reading.yawDegrees {
+            if yaw >= QualityThresholds.yawDegreesDisqualifying {
+                yawSeverity = .disqualifying
+            } else if yaw >= QualityThresholds.yawDegreesMarginal {
+                yawSeverity = .marginal
+            } else {
+                yawSeverity = .none
+            }
         } else {
+            // No pose estimate is not the same as a frontal pose, but it is
+            // also not evidence of a turn. The roll check below still applies.
             yawSeverity = .none
         }
 
@@ -190,11 +211,11 @@ enum QualityFraming {
 
         let poseSeverity = max(yawSeverity, rollSeverity)
         if poseSeverity > .none {
-            let useYaw = yawSeverity >= rollSeverity
+            let useYaw = yawSeverity >= rollSeverity && reading.yawDegrees != nil
             out.append(QualityMeasure.Finding(
                 defect: .posed,
                 severity: poseSeverity,
-                value: useYaw ? reading.yawDegrees : reading.rollDegrees,
+                value: useYaw ? (reading.yawDegrees ?? 0) : reading.rollDegrees,
                 threshold: useYaw
                     ? QualityThresholds.yawDegreesMarginal
                     : QualityThresholds.rollDegreesMarginal,

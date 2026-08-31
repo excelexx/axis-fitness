@@ -141,11 +141,30 @@ enum SkinFeatureExtractor {
 
         // MARK: Pores
 
-        // 8 pores per square interocular unit is a visibly porous nose.
-        set(.poreDensityNose, m(.nose).pores.density / 8, missing: !m(.nose).usable)
+        // 24 pores per square interocular unit is a visibly porous nose.
+        //
+        // Was 8, and never exercised: the detector returned zero on every real
+        // face, so the divisor was chosen against a measurement that never
+        // fired. With `measurePores` fixed, the fixture's visibly-porous
+        // setting yields about 24 and its maximum about 28, while nine real
+        // faces land between 0 and 13.6 with a median of 3.9 — so 24 puts a
+        // clearly porous nose near the top of the scale and ordinary skin in
+        // the lower third.
+        //
+        // The zero point is deliberately *not* taken from the fixture. Its
+        // default surface grain clusters into pore-shaped blobs and reads 11.8
+        // with no pores drawn at all, which real faces do not do — four of the
+        // nine measure exactly zero. Calibrating the floor against a drawing
+        // would import an artefact of the drawing.
+        //
+        // PROVENANCE: `[reasoned]`, cross-checked against nine faces. Not a
+        // population calibration; the number of blobs on a nose is small
+        // (0 to 3 on real faces), so this measurement is coarse and the divisor
+        // should be re-derived from a real distribution.
+        set(.poreDensityNose, m(.nose).pores.density / 24, missing: !m(.nose).usable)
         set(
             .poreDensityCheek,
-            pairMean(measures, .cheekLeft, .cheekRight) { $0.pores.density } / 8,
+            pairMean(measures, .cheekLeft, .cheekRight) { $0.pores.density } / 24,
             missing: !m(.cheekLeft).usable && !m(.cheekRight).usable
         )
         set(.poreSizeNose, m(.nose).pores.size, missing: !m(.nose).usable)
@@ -309,6 +328,10 @@ enum SkinFeatureExtractor {
 
     // MARK: - Periorbital
 
+    /// The under-eye luminance dip, in luma units, of a shadow anyone would
+    /// call pronounced. The scale `eyeBagShadow` is expressed against.
+    static let pronouncedShadowLuma = 40.0
+
     private struct PeriorbitalMeasure {
         var darkness = 0.0
         var vascular = 0.0
@@ -374,7 +397,34 @@ enum SkinFeatureExtractor {
             vascular: mean(vascular),
             pigment: mean(pigment),
             asymmetry: darkness.count == 2 ? abs(darkness[0] - darkness[1]) : 0,
-            bagShadow: clamp01(mean(shadows) / max(1, unit * 0.06)),
+            // Normalised by a luminance, not by a length.
+            //
+            // This divided by `max(1, unit * 0.06)` — the interocular distance
+            // in pixels — while `dip` is a difference of row-mean luma in
+            // 0..255. Dividing a brightness by a length is dimensionally
+            // meaningless, and the consequence was not subtle: for a typical
+            // face the divisor came out near 3.4, so any dip over about three
+            // luma units clamped to 1.0.
+            //
+            // Measured over nine real faces, the dip runs 11 to 57 luma units
+            // with a median of 18. Every one of them saturated. `eyeBagShadow`
+            // carries weight 0.40 in the `eyeBags` sign, so it contributed a
+            // constant 40 severity points to every person — which is exactly
+            // where that sign sat: 40 to 62 across nine different faces, never
+            // once reaching "clear" or "mild".
+            //
+            // The irony is three lines up: the row-count floor exists because
+            // narrow rows "manufacture a dip in every profile, which would
+            // report an eye bag on everyone". That hazard was seen and guarded;
+            // the divisor did it anyway.
+            //
+            // PROVENANCE: `[reasoned]`, checked against nine faces. 40 luma is
+            // the order of a shadow that is plainly visible in a photograph —
+            // about 15% of the full range — and it puts the observed
+            // distribution across the usable scale (median 0.44) instead of
+            // pinned at the top. It is not a population calibration and should
+            // be re-derived from one.
+            bagShadow: clamp01(mean(shadows) / pronouncedShadowLuma),
             bagSharpness: clamp01(mean(sharpness))
         )
     }
@@ -385,7 +435,10 @@ enum SkinFeatureExtractor {
     /// shadow, so the profile falls and then recovers, with a defined edge. A
     /// hollow dips and stays down. Both are dark; the shape is what tells them
     /// apart, and the shape is what changes when someone sleeps.
-    private static func verticalProfile(
+    /// Exposed rather than private so `Tools/VerifyAgainstPhotographs.swift`
+    /// can measure its distribution over real faces. That is how the
+    /// saturation below was found, and a private helper cannot be measured.
+    static func verticalProfile(
         _ grey: [Double],
         mask: [UInt8],
         width: Int
@@ -500,6 +553,13 @@ enum SkinFeatureExtractor {
     /// Fine linear red structures. Reported as a texture measurement and never
     /// named as a condition — visible vessels have many causes and this app is
     /// in no position to say which.
+    /// Ridge strength above which a linear red structure counts as a vessel.
+    ///
+    /// Exposed so `verify-skin.sh` can assert the detector fires below it and
+    /// not above it, which is the check that was missing when it was raised out
+    /// of reach.
+    static let vesselRidgeThreshold = 0.35
+
     private static func measureVessels(
         _ raster: SkinRaster,
         mask: [UInt8],
@@ -522,10 +582,33 @@ enum SkinFeatureExtractor {
         var region = 0
         for index in 0..<mask.count where mask[index] == 1 {
             region += 1
-            // 0.6 rather than 0.35: with the structureness floor in place a
-            // value this high is a genuine linear structure, not the strongest
-            // speck of grain.
-            if field.strength[index] > 0.6 { count += 1 }
+            // 0.35, restored from 0.6.
+            //
+            // It was raised to 0.6 to be conservative — "a value this high is a
+            // genuine linear structure, not the strongest speck of grain" — and
+            // the change made the feature unreachable rather than strict.
+            // Nothing caught it, because `SkinFixture` had no way to draw a
+            // vessel and every real face in the reference set has none, so no
+            // test and no photograph ever put a linear red structure in front
+            // of it.
+            //
+            // Measured, once the fixture could draw one:
+            //
+            //   drawn vessels      max ridge strength
+            //   0                  0.006
+            //   4                  0.585
+            //   40                 0.465
+            //
+            // Unambiguous, deliberately drawn telangiectasia peaks at 0.585.
+            // The threshold sat above every input the detector can ever
+            // receive, so `vesselDensity` was a constant zero by construction.
+            //
+            // 0.35 separates cleanly: zero pixels on a clean fixture, 25 with
+            // four vessels drawn. On nine real faces it is still almost silent,
+            // which is the right answer — none of them has visible
+            // telangiectasia — but the detector can now fire, and
+            // `verify-skin.sh` proves it does.
+            if field.strength[index] > vesselRidgeThreshold { count += 1 }
         }
         return region == 0 ? 0 : Double(count) / Double(region)
     }

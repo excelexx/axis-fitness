@@ -22,17 +22,46 @@ struct SkinFrameQuality: Sendable {
     static let sharpnessReference = 260.0
     private static let idealExposure = 128.0
 
-    static func measure(_ raster: SkinRaster) -> SkinFrameQuality {
+    /// Frame quality, over the face when one has been found.
+    ///
+    /// ## Why the mask matters
+    ///
+    /// Without it every statistic here is taken over the whole photograph,
+    /// background included, and none of them is then about the thing being
+    /// measured. A busy background reads as sharp while the face is soft; a
+    /// dark room drags the exposure score down although the face is lit; and
+    /// most tellingly, **greying out half a face raised this from 0.89 to
+    /// 0.95**, because a flat area improves the exposure and clipping
+    /// statistics. A quality measure that rewards hiding the subject is
+    /// measuring the wrong thing.
+    ///
+    /// The mask is optional because there is a real case without one: a frame
+    /// where no face was found still has to report a quality, and that is the
+    /// only number available for it. That path keeps the whole-frame behaviour
+    /// and is the reason this is not simply required.
+    static func measure(_ raster: SkinRaster, mask: [UInt8]? = nil) -> SkinFrameQuality {
         let grey = raster.luma()
         let width = raster.width
         let height = raster.height
 
+        func included(_ index: Int) -> Bool {
+            guard let mask else { return true }
+            return index < mask.count && mask[index] == 1
+        }
+
         // Variance of the Laplacian — the standard cheap focus measure.
+        //
+        // The neighbours are read whether or not they are inside the mask: a
+        // Laplacian needs its four neighbours, and skipping those outside would
+        // measure the mask's edge rather than the skin. Only the *centre* has
+        // to be inside, which is what confines the statistic to the face while
+        // keeping the operator intact.
         var values: [Double] = []
         values.reserveCapacity(max(0, (width - 2) * (height - 2)))
         for y in 1..<max(2, height - 1) {
             for x in 1..<max(2, width - 1) {
                 let i = y * width + x
+                guard included(i) else { continue }
                 values.append(
                     4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - width] - grey[i + width]
                 )
@@ -47,9 +76,16 @@ struct SkinFrameQuality: Sendable {
         }
         let sharpness = clamp01(variance / sharpnessReference)
 
-        let exposure = grey.isEmpty ? 0 : grey.reduce(0, +) / Double(grey.count)
-        let clipped = grey.reduce(0) { $0 + (($1 <= 4 || $1 >= 251) ? 1 : 0) }
-        let clipping = grey.isEmpty ? 0 : Double(clipped) / Double(grey.count)
+        var total = 0.0
+        var clipped = 0
+        var counted = 0
+        for index in 0..<grey.count where included(index) {
+            total += grey[index]
+            if grey[index] <= 4 || grey[index] >= 251 { clipped += 1 }
+            counted += 1
+        }
+        let exposure = counted == 0 ? 0 : total / Double(counted)
+        let clipping = counted == 0 ? 0 : Double(clipped) / Double(counted)
 
         // Exposure is scored by distance from the middle of the range, since
         // both ends lose the detail every texture measurement depends on.
@@ -266,7 +302,12 @@ enum SkinAnalysis {
         var qualityReports: [QualityReport] = []
 
         for frame in frames {
-            let quality = SkinFrameQuality.measure(frame.raster)
+            // Measured twice on purpose. The first pass is over the whole
+            // frame, because it is the only thing available if no face turns
+            // up; the second is over the skin once there is one, because the
+            // quality that matters is the quality of the subject and not of the
+            // room behind them.
+            let wholeFrameQuality = SkinFrameQuality.measure(frame.raster)
             let found: SkinGeometry?
             if let points = frame.points {
                 found = try? SkinLandmarks.geometry(in: frame.raster, points: points)
@@ -274,6 +315,7 @@ enum SkinAnalysis {
                 found = try? SkinLandmarks.locate(in: frame.raster)
             }
             guard let geometry = found else {
+                let quality = wholeFrameQuality
                 outcomes.append(SkinFrameOutcome(
                     pose: frame.pose, found: false,
                     quality: round3(quality.confidence), sharpness: round3(quality.sharpness),
@@ -281,6 +323,9 @@ enum SkinAnalysis {
                 ))
                 continue
             }
+            let quality = SkinFrameQuality.measure(
+                geometry.raster, mask: geometry.skinMask)
+
             // The capture-quality gate runs on the working raster the
             // measurements are actually taken from, not on the original — every
             // threshold in QualityThresholds is calibrated at that resolution
@@ -293,8 +338,16 @@ enum SkinAnalysis {
                     frameWidth: geometry.width,
                     frameHeight: geometry.height,
                     interocular: geometry.interocular,
-                    rollDegrees: geometry.roll * 180 / Double.pi,
-                    noseTip: geometry.noseTip,
+                    // `geometry.roll` is already in degrees — `SkinGeometry`
+                    // converts when it builds it. This converted a second
+                    // time, turning a 5.8 degree roll into 334, which is past
+                    // every roll threshold the gate has: measured on nine real
+                    // faces, all nine were disqualified for roll alone. The
+                    // fixture could not catch it because it draws both pupils
+                    // at the same height, so the roll it produces is zero and
+                    // zero times anything is zero.
+                    rollDegrees: geometry.roll,
+                    visionYawDegrees: geometry.visionYaw,
                     leftPupil: geometry.leftPupil,
                     rightPupil: geometry.rightPupil
                 )
@@ -351,12 +404,40 @@ enum SkinAnalysis {
         let routine = SkinRoutines.build(type: skinType, signs: signs, preferences: preferences)
         let priorities = SkinSigns.ranked(signs, limit: 5)
 
-        let confidence = clamp01(
-            frameQuality * 0.35
-                + merged.vector[.landmarkConfidence] * 0.25
-                + Double(merged.regionsUsed.count) / Double(SkinRegion.allCases.count) * 0.25
-                + (1 - Double(merged.vector.missing.count) / Double(SkinFeature.count)) * 0.15
-        )
+        /*
+         * Coverage multiplies the rest, for the same reason it does in
+         * `SkinSigns.score` — and this is the level that was left as a sum
+         * after that one was fixed.
+         *
+         * As a weighted sum of four terms, two of them could not fall:
+         * `landmarkConfidence` is pinned at 1.000 by Vision on every real face,
+         * so 0.25 was contributed unconditionally, and `frameQuality` is
+         * measured over the whole raster rather than the face — greying out
+         * half a face *raised* it, from 0.89 to 0.95, because the flat area
+         * improved the exposure and clipping statistics.
+         *
+         * The consequence, measured by occluding a located face:
+         *
+         *   regions used   14      13      11       9
+         *   confidence   0.94    0.94    0.91    0.88
+         *
+         * A reading taken with a third of the face invisible was offered at
+         * 88% confidence. Multiplied, the two halves say what they should:
+         * coverage is how much of the person was actually measured, quality is
+         * how good the look at them was, and neither can carry the number on
+         * its own. The same nine-region frame now reports 0.57.
+         *
+         * Confidences across the board fall by roughly a tenth as a result.
+         * That is the correction, not a regression: a quarter of the old number
+         * was a constant.
+         */
+        let regionCoverage =
+            Double(merged.regionsUsed.count) / Double(SkinRegion.allCases.count)
+        let featureCoverage =
+            1 - Double(merged.vector.missing.count) / Double(SkinFeature.count)
+        let coverage = regionCoverage * featureCoverage
+        let look = frameQuality * merged.vector[.landmarkConfidence]
+        let confidence = clamp01(coverage * look)
 
         return SkinAnalysisResult(
             measured: true, blocked: false, reliability: reliability, frames: outcomes,

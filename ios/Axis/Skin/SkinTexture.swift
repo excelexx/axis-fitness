@@ -508,6 +508,85 @@ enum SkinTexture {
     /// clear five times the region's own noise floor — its median absolute
     /// response — is what makes a smooth surface return nothing instead of
     /// returning its own grain.
+    /// What each gate inside `measurePores` did, for diagnosis against real
+    /// faces. Populated by `measurePoresDiagnostic`; nothing in the app reads
+    /// it.
+    struct PoreDiagnostic {
+        var regionPixels = 0
+        var sigma = 0.0
+        var noiseMedian = 0.0
+        var darknessP965 = 0.0
+        var threshold = 0.0
+        var thresholdSetBy = ""
+        var spotsAboveThreshold = 0
+        var minArea = 0
+        var maxArea = 0
+        var blobsBeforeGates = 0
+        var blobsAfterGates = 0
+        var density = 0.0
+    }
+
+    /// `measurePores` with its working shown.
+    ///
+    /// A duplicate of the real function rather than an instrumented version of
+    /// it, so the shipped path carries no diagnostic cost and cannot drift into
+    /// depending on one. `VerifyAgainstPhotographs` asserts the two agree on
+    /// the density they return.
+    static func measurePoresDiagnostic(
+        _ grey: [Double],
+        mask: [UInt8],
+        width: Int,
+        height: Int,
+        unit: Double
+    ) -> PoreDiagnostic {
+        var out = PoreDiagnostic()
+        let sigma = max(0.7, unit / 55)
+        out.sigma = sigma
+        let response = bandPass(grey, width: width, height: height, sigma: sigma, ratio: 2.2)
+
+        var darkness: [Double] = []
+        var magnitudes: [Double] = []
+        for index in 0..<mask.count where mask[index] == 1 {
+            darkness.append(-response[index])
+            magnitudes.append(abs(response[index]))
+        }
+        out.regionPixels = darkness.count
+        guard darkness.count >= 32 else { return out }
+
+        let noise = percentile(magnitudes, 0.25)
+        let p965 = percentile(darkness, 0.965)
+        let threshold = max(p965, poreFloor, noise * 5)
+        out.noiseMedian = noise
+        out.darknessP965 = p965
+        out.threshold = threshold
+        out.thresholdSetBy = threshold == p965
+            ? "p96.5" : (threshold == poreFloor ? "poreFloor" : "noise*5")
+
+        var spots = [UInt8](repeating: 0, count: mask.count)
+        for index in 0..<mask.count where mask[index] == 1 && -response[index] >= threshold {
+            spots[index] = 1
+        }
+        out.spotsAboveThreshold = SkinMorphology.count(of: spots)
+
+        let maxArea = max(4, Int((Double.pi * (unit / 18) * (unit / 18)).rounded()))
+        out.minArea = 3
+        out.maxArea = maxArea
+        out.blobsBeforeGates = SkinMorphology.labelBlobs(
+            spots, width: width, height: height,
+            minArea: 1, maxArea: Int.max, maxElongation: .infinity, minFill: 0
+        ).count
+        let blobs = SkinMorphology.labelBlobs(
+            spots, width: width, height: height,
+            minArea: 3, maxArea: maxArea, maxElongation: 2.2, minFill: 0.5
+        )
+        out.blobsAfterGates = blobs.count
+
+        let regionArea = SkinMorphology.count(of: mask)
+        let unitArea = max(1, unit * unit)
+        out.density = Double(blobs.count) / Double(max(1, regionArea)) * unitArea
+        return out
+    }
+
     static func measurePores(
         _ grey: [Double],
         mask: [UInt8],
@@ -526,7 +605,26 @@ enum SkinTexture {
         }
         guard darkness.count >= 32 else { return .none }
 
-        let noise = percentile(magnitudes, 0.5)
+        // The noise estimate is taken low in the distribution, not at the
+        // middle.
+        //
+        // It was `percentile(magnitudes, 0.5)` — the median magnitude of the
+        // band-pass response *over the same region the pores are in*. So the
+        // pores contributed to the estimate of the noise they were being
+        // measured against, and the threshold rose with the signal. Measured on
+        // the fixture, drawing more pores raised the median from 0.95 to 1.53
+        // and the threshold from 4.74 to 7.65, and the reported density went
+        // 3.94, 3.94, 7.88, **3.94** — non-monotonic, with the most porous nose
+        // scoring the same as a clear one.
+        //
+        // A quarter-percentile is dominated by ordinary skin between the pores,
+        // which is what a noise floor is supposed to describe. The guard still
+        // exists for its original purpose — a flat, grainy region where the
+        // darkest pixels are only noise — but it no longer chases what it is
+        // guarding against. On every face measured it now sits below `p96.5`
+        // and does not bind, which is the correct behaviour when there is
+        // structure to find.
+        let noise = percentile(magnitudes, 0.25)
         let threshold = max(percentile(darkness, 0.965), poreFloor, noise * 5)
 
         var spots = [UInt8](repeating: 0, count: mask.count)

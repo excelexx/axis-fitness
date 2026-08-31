@@ -27,7 +27,11 @@ for file in Axis/Skin/*.swift; do
   esac
   SOURCES+=("$file")
 done
-for file in AxisTests/Skin*.swift; do
+# QualityFixtures alongside the Skin tests: SkinPoseTests asserts what the
+# framing gate does with a rolled or turned head, because that is where the
+# roll double-conversion and the nose-derived yaw both surfaced. The coupling
+# is real — SkinAnalysis builds a QualityFraming.Input on every frame.
+for file in AxisTests/Skin*.swift AxisTests/QualityFixtures.swift; do
   out="$WORK/$(basename "$file")"
   # `@testable import Axis` goes: there is no Axis module here, the sources are
   # compiled alongside the tests as one module instead. `import XCTest` goes
