@@ -97,24 +97,36 @@ enum QualitySignal {
 
         for y in 0..<height {
             let row = y * width
-            for x in 0..<width {
-                var total = 0.0
-                for offset in -radius...radius {
-                    let sx = min(max(x + offset, 0), width - 1)
-                    total += source[row + sx]
-                }
+            var total = 0.0
+            for offset in -radius...radius {
+                let sx = min(max(offset, 0), width - 1)
+                total += source[row + sx]
+            }
+            horizontal[row] = total / window
+
+            for x in 1..<width {
+                let outgoingX = min(max(x - radius - 1, 0), width - 1)
+                let incomingX = min(max(x + radius, 0), width - 1)
+                total -= source[row + outgoingX]
+                total += source[row + incomingX]
                 horizontal[row + x] = total / window
             }
         }
 
         var output = [Double](repeating: 0, count: source.count)
-        for y in 0..<height {
-            for x in 0..<width {
-                var total = 0.0
-                for offset in -radius...radius {
-                    let sy = min(max(y + offset, 0), height - 1)
-                    total += horizontal[sy * width + x]
-                }
+        for x in 0..<width {
+            var total = 0.0
+            for offset in -radius...radius {
+                let sy = min(max(offset, 0), height - 1)
+                total += horizontal[sy * width + x]
+            }
+            output[x] = total / window
+
+            for y in 1..<height {
+                let outgoingY = min(max(y - radius - 1, 0), height - 1)
+                let incomingY = min(max(y + radius, 0), height - 1)
+                total -= horizontal[outgoingY * width + x]
+                total += horizontal[incomingY * width + x]
                 output[y * width + x] = total / window
             }
         }
