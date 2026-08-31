@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftUI
+import UIKit
 
 private struct TrackerRow: Identifiable {
     var target: FaceTarget
@@ -52,6 +54,7 @@ struct TrackerListView: View {
     @Binding var goalCreationRequested: Bool
 
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var rows: [TrackerRow] = []
     @State private var loaded = false
     @State private var loadError: String?
@@ -60,65 +63,92 @@ struct TrackerListView: View {
     @State private var showingScanTargetPicker = false
     @State private var showingNoGoalAlert = false
     @State private var latestSkinCode: String?
+    @State private var photoThumbnails: [String: UIImage] = [:]
+    @State private var photoThumbnailFailures: Set<String> = []
+    @State private var loadingPhotoThumbnailIDs: Set<String> = []
 
     private var visible: [TrackerRow] {
         scope == .all ? rows : rows.filter { $0.cadenceInfo.state != .waiting }
     }
 
+    private var photoColumns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: 10),
+            count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        )
+    }
+
+    private var photoItems: [FaceDashboardPhotoItem] {
+        let items = rows.flatMap { row in
+            row.checkIns.map { checkIn in
+                FaceDashboardPhotoItem(
+                    targetID: row.target.id,
+                    targetLabel: row.target.label,
+                    checkIn: checkIn
+                )
+            }
+        }
+        return Array(
+            items.sorted {
+                if $0.checkIn.at != $1.checkIn.at {
+                    return $0.checkIn.at > $1.checkIn.at
+                }
+                return $0.checkIn.id > $1.checkIn.id
+            }
+            .prefix(2)
+        )
+    }
+
+    // Laid out to match the Body dashboard rather than wrapped in `Screen`:
+    // same 18/112 gutters so the minimizing tab bar clears the last card, and
+    // the same title → actions → sections order, so crossing between the two
+    // module tabs does not read as crossing between two apps.
     var body: some View {
         NavigationStack {
-            Screen {
-                Overline("Axis", tint: scope.module.accent.deep)
-                ScreenTitle(scope.title)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(scope.title)
+                        .font(AxisFont.display(31, .heavy))
+                        .tracking(-0.5)
+                        .foregroundStyle(Tokens.ink)
+                        .accessibilityAddTraits(.isHeader)
 
-                // Skin analysis answers a different question from a tracker:
-                // what the skin is like, rather than whether one goal changed.
-                if scope == .all {
-                    faceActions
+                    if scope == .all {
+                        FaceDashboardActions(
+                            enabled: loaded && loadError == nil,
+                            onNewScan: startScan,
+                            onSetGoal: { showingCreateGoal = true }
+                        )
+                    }
 
-                    NavigationLink {
-                        SkinView()
-                    } label: {
-                        skinCard
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens your skin type, readings and routine")
-                }
+                    dashboardContent
 
-                if !loaded {
-                    ProgressView("Opening Face history…")
-                        .font(AxisFont.text(13, .medium))
-                        .frame(maxWidth: .infinity, minHeight: 96)
-                } else if let loadError {
-                    LocalHistoryFailure(message: loadError) {
-                        Task { await reload() }
-                    }
-                } else if rows.isEmpty {
-                    emptyState
-                } else if visible.isEmpty {
-                    Card {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Nothing due")
-                                .font(AxisFont.display(18, .heavy))
-                            Text("Everything you are watching has been checked in recently. Coming back too soon mostly produces \u{201c}no change\u{201d}.")
-                                .font(AxisFont.text(13, .medium))
-                                .foregroundStyle(Tokens.textMuted2)
-                        }
-                    }
-                } else {
-                    ForEach(visible) { row in
+                    // Skin analysis answers a different question from a goal:
+                    // what the skin is like, rather than whether one focus
+                    // changed. Keep it distinct, but inside the same dashboard
+                    // hierarchy as Body's secondary destinations.
+                    if scope == .all {
+                        SectionLabel("Skin")
                         NavigationLink {
-                            FaceCheckView(targetId: row.target.id, onChanged: reload)
+                            SkinView()
                         } label: {
-                            trackerCard(row)
+                            skinCard
                         }
                         .buttonStyle(.plain)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("\(row.target.label), \(row.cadenceInfo.label)")
-                        .accessibilityHint("Opens the scan history and check-in camera")
+                        .accessibilityLabel("Skin analysis, \(skinSubtitle)")
+                        .accessibilityHint("Opens your skin type, readings and routine")
                     }
                 }
+                .padding(.horizontal, Tokens.screenPad)
+                .padding(.top, 18)
+                .padding(.bottom, 112)
+                .frame(maxWidth: Tokens.readableMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Tokens.bg)
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarHidden(true)
             .fullScreenCover(isPresented: $showingCreateGoal) {
                 CreateFaceGoalView { _ in
@@ -157,81 +187,56 @@ struct TrackerListView: View {
         }
     }
 
+    @ViewBuilder
+    private var dashboardContent: some View {
+        if !loaded {
+            loadingContent
+        } else if let loadError {
+            LocalHistoryFailure(message: loadError) {
+                Task { await reload() }
+            }
+        } else if rows.isEmpty {
+            emptyState
+        } else if visible.isEmpty {
+            FaceDashboardNoDataCard(
+                title: "Nothing due",
+                detail: "Everything you are watching has been checked in recently. Coming back too soon mostly produces \u{201c}no change\u{201d}.",
+                systemImage: "checkmark.circle"
+            )
+        } else {
+            goalSummary
+
+            SectionLabel("Photos")
+            photoSummary
+        }
+    }
+
     private var skinCard: some View {
         Card(style: .tint) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Skin analysis")
-                    .font(AxisFont.display(20, .heavy))
-                Text(skinSubtitle)
-                    .font(AxisFont.text(13, .medium))
-                    .foregroundStyle(Tokens.textMuted2)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Skin analysis")
+                        .font(AxisFont.display(20, .heavy))
+                    Text(skinSubtitle)
+                        .font(AxisFont.text(13, .medium))
+                        .foregroundStyle(Tokens.textMuted2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Module.face.accent.deep)
+                    .accessibilityHidden(true)
             }
         }
     }
 
     private var skinSubtitle: String {
+        if !loaded { return "Opening your protected skin history…" }
         guard let code = latestSkinCode else {
             return "No reading yet — scan on bare skin to build one"
         }
         return "\(code) · type, fourteen readings and a plan"
-    }
-
-    private var faceActions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 11) {
-                scanAction
-                goalAction
-            }
-
-            VStack(spacing: 10) {
-                scanAction
-                goalAction
-            }
-        }
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var scanAction: some View {
-        Button(action: startScan) {
-            HStack(spacing: 9) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .heavy))
-                    .frame(width: 34, height: 34)
-                Text("New scan")
-                    .font(AxisFont.text(14, .bold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 11)
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        }
-        .buttonStyle(.glassProminent)
-        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
-        .tint(Module.face.accent.accent)
-        .disabled(!loaded || loadError != nil)
-        .accessibilityLabel("New Face scan")
-        .accessibilityHint("Choose the goal this scan should update")
-    }
-
-    private var goalAction: some View {
-        Button {
-            showingCreateGoal = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "scope")
-                    .font(.system(size: 15, weight: .bold))
-                Text("Set a goal")
-                    .font(AxisFont.text(14, .bold))
-            }
-            .foregroundStyle(Module.face.accent.deep)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 11)
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.roundedRectangle(radius: Tokens.rCardSm))
-        .disabled(!loaded || loadError != nil)
-        .accessibilityHint("Creates something new to track without opening the camera")
     }
 
     private func startScan() {
@@ -251,40 +256,135 @@ struct TrackerListView: View {
         showingCreateGoal = true
     }
 
-    private func trackerCard(_ row: TrackerRow) -> some View {
-        Card {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(row.target.label)
-                        .font(AxisFont.display(20, .heavy))
-                        .foregroundStyle(Tokens.ink)
-                    Spacer()
-                    if row.cadenceInfo.state != .waiting {
-                        Chip(row.cadenceInfo.state == .noBaseline ? "Start" : "Due")
-                    }
+    private var loadingContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Loading your protected Face history…")
+                .font(AxisFont.text(13.5, .medium))
+                .foregroundStyle(Tokens.textMuted2)
+            FaceDashboardLoadingCard()
+            SectionLabel("Active goals")
+            FaceDashboardLoadingCard(compact: true)
+            SectionLabel("Photos")
+            FaceDashboardLoadingCard(compact: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading your protected Face history")
+    }
+
+    private var goalSummary: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            SectionLabel(visible.count == 1 ? "Active goal" : "Active goals")
+
+            ForEach(visible) { row in
+                NavigationLink {
+                    FaceCheckView(targetId: row.target.id, onChanged: reload)
+                } label: {
+                    FaceDashboardGoalCard(row: row)
                 }
-                Text(row.headlineText)
-                    .font(AxisFont.text(13.5, .medium))
-                    .foregroundStyle(Tokens.textMuted2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if row.cadenceInfo.state == .waiting {
-                    Text(row.cadenceInfo.label)
-                        .font(AxisFont.text(12, .medium))
-                        .foregroundStyle(Tokens.textFaint)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Active goal, \(row.target.label)")
+                .accessibilityValue("\(row.target.category?.displayName ?? "Custom"), \(row.cadenceInfo.label)")
+                .accessibilityHint("Opens the scan history and check-in camera")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var photoSummary: some View {
+        if photoItems.isEmpty {
+            FaceDashboardNoDataCard(
+                title: "No photos yet",
+                detail: "Open an active goal and take its first scan to create a reference photo.",
+                systemImage: "photo"
+            )
+        } else {
+            LazyVGrid(columns: photoColumns, spacing: 10) {
+                ForEach(Array(photoItems.enumerated()), id: \.element.id) { index, item in
+                    Button {
+                        scanTargetId = item.targetID
+                    } label: {
+                        FaceDashboardPhotoCard(
+                            image: photoThumbnails[item.checkIn.blobId],
+                            loadFailed: photoThumbnailFailures.contains(item.checkIn.blobId),
+                            title: item.targetLabel,
+                            detail: photoDetail(for: item.checkIn),
+                            highlighted: index == 0
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        "\(item.targetLabel), \(photoDetail(for: item.checkIn))"
+                    )
+                    .accessibilityHint("Opens this goal's Face history and photo timeline")
+                    .task(id: item.checkIn.blobId) {
+                        await loadPhotoThumbnail(for: item.checkIn)
+                    }
                 }
             }
         }
     }
 
+    private func photoDetail(for checkIn: FaceCheckIn) -> String {
+        let kind = checkIn.seq == 0 ? "Baseline" : "Check-in \(checkIn.seq + 1)"
+        return "\(kind) · \(checkIn.at.formatted(date: .abbreviated, time: .omitted))"
+    }
+
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Card(style: .tint) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Set a goal, then add your first scan")
-                        .font(AxisFont.display(20, .heavy))
-                    Text("Choose something specific, such as acne or under-eye puffiness. Your first scan becomes the reference, and every later one is compared against it.")
-                        .font(AxisFont.text(13.5, .medium))
+        FaceDashboardNoDataCard(
+            title: "No tracking data yet",
+            detail: "Set a goal, then add your first progress scan. The first photo becomes your reference for later comparisons.",
+            systemImage: "face.smiling"
+        )
+        SectionLabel("Active goals")
+        FaceDashboardNoDataCard(
+            title: "No goals yet",
+            detail: "Choose something specific, such as acne or under-eye puffiness, to start tracking.",
+            systemImage: "scope"
+        )
+        SectionLabel("Photos")
+        FaceDashboardNoDataCard(
+            title: "No photos yet",
+            detail: "Your saved Face progress photos will appear here after your first scan.",
+            systemImage: "photo"
+        )
+    }
+
+    @MainActor
+    private func loadPhotoThumbnail(for checkIn: FaceCheckIn) async {
+        let blobID = checkIn.blobId
+        if photoThumbnails[blobID] != nil {
+            photoThumbnailFailures.remove(blobID)
+            return
+        }
+        guard loadingPhotoThumbnailIDs.insert(blobID).inserted else { return }
+        defer { loadingPhotoThumbnailIDs.remove(blobID) }
+
+        photoThumbnailFailures.remove(blobID)
+        guard let vault = model.store else {
+            photoThumbnailFailures.insert(blobID)
+            return
+        }
+
+        do {
+            guard let data = try await vault.getBlob(id: blobID),
+                  !Task.isCancelled,
+                  let image = faceDashboardThumbnail(from: data),
+                  rows.contains(where: { row in
+                      row.checkIns.contains { $0.blobId == blobID }
+                  }) else {
+                if !Task.isCancelled {
+                    photoThumbnailFailures.insert(blobID)
                 }
+                return
+            }
+            photoThumbnails[blobID] = image
+        } catch {
+            if !Task.isCancelled {
+                photoThumbnailFailures.insert(blobID)
             }
         }
     }
@@ -311,6 +411,12 @@ struct TrackerListView: View {
                 ))
             }
             rows = built.sorted { byUrgency($0.cadenceInfo, $1.cadenceInfo) }
+            // Only the cards still on screen are worth holding decoded selfies
+            // for; anything that fell out of the top two is dropped rather than
+            // kept in memory.
+            let recentBlobIDs = Set(photoItems.map { $0.checkIn.blobId })
+            photoThumbnails = photoThumbnails.filter { recentBlobIDs.contains($0.key) }
+            photoThumbnailFailures.formIntersection(recentBlobIDs)
             latestSkinCode = try await SkinStore.latest(in: vault)?.code
             loadError = nil
             loaded = true
@@ -322,6 +428,355 @@ struct TrackerListView: View {
 
     private func reload() {
         Task { await reload() }
+    }
+}
+
+// MARK: - Face dashboard
+
+/// Face keeps its dashboard controls local so matching Body does not couple
+/// the two modules or change Today/You while those screens evolve separately.
+private struct FaceDashboardActions: View {
+    let enabled: Bool
+    let onNewScan: () -> Void
+    let onSetGoal: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 11) {
+                actions
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            actions
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 11) {
+            FaceDashboardActionButton(
+                title: "New scan",
+                systemImage: "plus",
+                action: onNewScan
+            )
+            .accessibilityLabel("New Face scan")
+            .accessibilityHint("Choose the goal this scan should update")
+            .accessibilityIdentifier("face.new-scan")
+
+            FaceDashboardActionButton(
+                title: "Set a goal",
+                systemImage: "scope",
+                action: onSetGoal
+            )
+            .accessibilityLabel("Set a Face goal")
+            .accessibilityHint("Creates something new to track without opening the camera")
+            .accessibilityIdentifier("face.set-goal")
+        }
+        .frame(maxWidth: .infinity)
+        .disabled(!enabled)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct FaceDashboardActionButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var controlHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 54 : 46
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            button
+                .axisGlass(
+                    .clear
+                        .tint(Module.face.accent.accent.opacity(0.08))
+                        .interactive(isEnabled),
+                    in: Capsule(),
+                    fallback: Module.face.accent.tint
+                )
+        } else {
+            button
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    private var button: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(Module.face.accent.deep)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(AxisFont.text(14, .bold))
+                    .foregroundStyle(Tokens.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .opacity(isEnabled ? 1 : 0.42)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: controlHeight)
+            .padding(.horizontal, 10)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 44)
+    }
+}
+
+private struct FaceDashboardGoalCard: View {
+    let row: TrackerRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 10) {
+                    activeGoalBadge
+                    Spacer(minLength: 8)
+                    cadenceChip
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    activeGoalBadge
+                    cadenceChip
+                }
+            }
+
+            Text(row.target.label)
+                .font(AxisFont.display(18, .heavy))
+                .foregroundStyle(Tokens.ink)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(goalDetails)
+                .font(AxisFont.text(12.5, .semibold))
+                .foregroundStyle(Tokens.textMuted2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(row.headlineText)
+                .font(AxisFont.text(13.5, .medium))
+                .foregroundStyle(Tokens.textMuted2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(row.cadenceInfo.label)
+                .font(AxisFont.text(12.5, .medium))
+                .foregroundStyle(Tokens.textMuted2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Module.face.accent.tint,
+            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+        )
+    }
+
+    private var activeGoalBadge: some View {
+        Label {
+            Text("ACTIVE GOAL")
+                .foregroundStyle(Tokens.ink)
+        } icon: {
+            Image(systemName: "scope")
+                .foregroundStyle(Module.face.accent.deep)
+        }
+        .font(AxisFont.text(11, .bold))
+        .tracking(0.65)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var cadenceChip: some View {
+        Text(choiceForDays(row.target.cadenceDays).rawValue)
+            .font(AxisFont.text(11.5, .bold))
+            .foregroundStyle(Tokens.ink)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(Tokens.bg.opacity(0.8), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var goalDetails: String {
+        let category = row.target.category?.displayName ?? "Custom"
+        let count = row.checkIns.count
+        return "\(category) · \(count) \(count == 1 ? "check-in" : "check-ins")"
+    }
+}
+
+private struct FaceDashboardPhotoItem: Identifiable {
+    let targetID: String
+    let targetLabel: String
+    let checkIn: FaceCheckIn
+
+    var id: String { checkIn.id }
+}
+
+private struct FaceDashboardPhotoCard: View {
+    let image: UIImage?
+    let loadFailed: Bool
+    let title: String
+    let detail: String
+    let highlighted: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else if loadFailed {
+                    FacePhotoUnavailablePlaceholder()
+                } else {
+                    Tokens.bg.overlay {
+                        ProgressView().tint(Module.face.accent.accent)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 148)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+
+            Text(title)
+                .font(AxisFont.text(12.5, .bold))
+                .foregroundStyle(highlighted ? Module.face.accent.deep : Tokens.ink)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(detail)
+                    .font(AxisFont.text(11.5, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Module.face.accent.deep)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(
+            Tokens.surface,
+            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+    }
+}
+
+private struct FacePhotoUnavailablePlaceholder: View {
+    var body: some View {
+        ZStack {
+            Tokens.bg
+            VStack(spacing: 7) {
+                Image(systemName: "photo.badge.exclamationmark")
+                    .font(.system(size: 24, weight: .semibold))
+                Text("Preview unavailable")
+                    .font(AxisFont.text(11.5, .bold))
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(Tokens.textMuted2)
+            .padding(10)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Face check-ins predate the dedicated thumbnail files used by Body. Decode a
+/// small dashboard image from the protected original rather than retaining a
+/// full-resolution selfie just to draw a 148-point card.
+private func faceDashboardThumbnail(from data: Data) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+        return nil
+    }
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 720,
+        kCGImageSourceShouldCacheImmediately: true
+    ]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(
+        source,
+        0,
+        options as CFDictionary
+    ) else {
+        return nil
+    }
+    return UIImage(cgImage: image)
+}
+
+private struct FaceDashboardNoDataCard: View {
+    let title: String
+    let detail: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Module.face.accent.deep)
+                .frame(width: 42, height: 42)
+                .background(Module.face.accent.tint, in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(AxisFont.text(15, .bold))
+                    .foregroundStyle(Tokens.ink)
+                Text(detail)
+                    .font(AxisFont.text(13, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Tokens.surface,
+            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct FaceDashboardLoadingCard: View {
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Circle()
+                .fill(Tokens.surfaceRaised)
+                .frame(width: 42, height: 42)
+
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Tokens.surfaceRaised)
+                    .frame(width: compact ? 116 : 156, height: 13)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Tokens.surfaceRaised)
+                    .frame(maxWidth: compact ? 190 : 250)
+                    .frame(height: 10)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: compact ? 76 : 94, alignment: .leading)
+        .background(
+            Tokens.surface,
+            in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
+        )
+        .accessibilityHidden(true)
     }
 }
 
