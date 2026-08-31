@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral control build test
+verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -141,6 +141,17 @@ bilateral:
 control:
 	./ios/Tools/typecheck-control.sh
 	./ios/Tools/verify-control.sh
+
+# How a marginal result is presented, and what a percentile may compare against.
+#
+# 46% of the question corpus sits at `marginal` -- a number would be false
+# precision and a refusal would be over-cautious -- so the third option is to
+# show the amplified difference and claim nothing. The corpus's warning is that
+# without a negative-control gate this "becomes a hallucination engine", and a
+# convincing one, so the gate is driven from every direction in the checks.
+presentation:
+	./ios/Tools/typecheck-presentation.sh
+	./ios/Tools/verify-presentation.sh
 
 # The screens for the three surfaces above.
 surfaces:
