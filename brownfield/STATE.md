@@ -498,3 +498,30 @@ person's own noise floor no longer waits on it.
 
 **Next agent: the highest-value work is still a reading, not a feature.**
 After that, `make report` says P2.
+
+
+---
+
+## 2026-08-31 (final) — where the readings will live
+
+`ios/Axis/Record/` closes the last gap in the loop. Everything upstream was
+producing values that vanished: `PlanRunner` built observations and returned
+them, `EnrolmentNoiseFloor` computed a noise floor and handed it back,
+`ChangepointDetector` needed a control series nobody was keeping.
+
+**The rule worth carrying forward is where it lives, not what it does.** A
+series may only be built from readings since the most recent instrument change,
+because comparing across one reports an OS update as a change in the person.
+That rule is applied *inside* `MeasurementStore.series(for:)` rather than
+offered beside it, because this file's own record of `JudgeAgreement.partitioned`
+is what happens otherwise — documented, tested, called by nothing, and every
+screen pooled anyway.
+
+The unsegmented history is still reachable, under a name a caller cannot pick up
+by accident.
+
+**And the module boundary was found by the compiler.** `MeasurementStore` began
+in `Measurand/` and did not build there, because a schema must not depend on the
+things written against it. `Record/` is the one module that may depend on
+everything and that nothing may depend on in turn. That is a better outcome than
+a review comment: the layering is now enforced rather than agreed.
