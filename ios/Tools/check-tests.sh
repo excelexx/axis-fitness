@@ -58,5 +58,10 @@ done
 
 echo "Compiling ${#SOURCES[@]} files (sources + the new test suites)…"
 swiftc -c -wmo -module-name AxisTestCheck -o "$WORK/tests.o" "${SOURCES[@]}"
-echo "OK — the tests compile against the API."
-echo "Running them needs Xcode: make test."
+echo "OK — the tests compile against the API as the shims describe it."
+# Said precisely, because the imprecise version of this line was believed. The
+# suites are compiled against Tools/*Shim.swift, not the real Face and Body
+# types, so this cannot prove they build in Xcode -- and for a while they did
+# not, while this printed OK. `make shims` compares the shims to the real
+# declarations; `make test` is still the only thing that builds the real target.
+echo "Compiled against the shims, not the real types: make shims, then make test."

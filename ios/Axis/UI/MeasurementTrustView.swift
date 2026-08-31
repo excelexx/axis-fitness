@@ -214,3 +214,62 @@ struct MeasurementTrustView: View {
         }
     }
 }
+
+// MARK: - Container
+
+/// What actually drives `MeasurementTrustView`.
+///
+/// ## Why this exists
+///
+/// The screen above was written, documented, and presented by nothing — the
+/// third of three screens from the same batch in that state, alongside
+/// `VaultBackupView` and the sub-screens it fronts. `check-reachable-ui.sh`
+/// exists because of them.
+///
+/// ## What it can and cannot show yet, stated plainly
+///
+/// **Estimates** are real as soon as pairs exist. `NoiseStore` harvests them
+/// from duplicate captures the app asks for, so the count climbs with ordinary
+/// use, and until it reaches `PersonalNoise.minimumPairs` the screen says there
+/// is not enough information — which is true rather than empty.
+///
+/// **Calibration is passed empty, and will stay empty until capture-quality
+/// reports are persisted.** `QualityCalibration.calibrateAll` needs a
+/// `QualityReport` per capture; `SkinAnalysisResult.quality` carries them, and
+/// nothing writes them to the vault, so there is nothing to look up by date.
+/// That is a real gap and it is left visible here rather than papered over with
+/// a plausible-looking section: the calibration is the instrument that would
+/// tell us whether the quality gate is worth its friction at all, and a screen
+/// implying it had run when it had not is exactly the overclaim this codebase
+/// is arranged against. `MeasurementTrustView` renders no calibration section
+/// when the array is empty, which is the correct behaviour for "not measured".
+struct MeasurementTrustContainer: View {
+    @EnvironmentObject private var model: AppModel
+
+    @State private var estimates: [PersonalNoise.Estimate] = []
+    @State private var pairsCollected = 0
+
+    var body: some View {
+        MeasurementTrustView(
+            estimates: estimates,
+            pairsCollected: pairsCollected,
+            calibration: [])
+            .task { await refresh() }
+            // `.task` does not re-run when a pushed screen is popped, and a
+            // scan taken from elsewhere in the app changes both numbers. See
+            // the trap recorded in CLAUDE.md.
+            .onAppear { Task { await refresh() } }
+    }
+
+    @MainActor
+    private func refresh() async {
+        guard let vault = model.store else { return }
+        guard let pairs = try? await NoiseStore.pairs(in: vault) else { return }
+        // The count shown is usable pairs, not stored ones. It is the number
+        // the estimate is actually built from, and it is what the policy counts
+        // towards its target -- three different numbers on one screen would
+        // invite the reader to pick the largest.
+        pairsCollected = NoiseStore.usablePairCount(pairs)
+        estimates = PersonalNoise.estimateAll(from: pairs)
+    }
+}

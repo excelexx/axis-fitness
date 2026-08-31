@@ -38,7 +38,7 @@ enum ReferenceDistribution {
         let label: String
         /// Sorted values.
         let values: [Double]
-        let unit: Unit
+        let unit: MeasurandUnit
         /// Whether the population selects on the thing being measured.
         ///
         /// True for anything drawn from app users. A percentile against a
@@ -51,7 +51,7 @@ enum ReferenceDistribution {
         init(
             label: String,
             values: [Double],
-            unit: Unit,
+            unit: MeasurandUnit,
             isSelfSelected: Bool,
             source: String
         ) {
@@ -79,7 +79,7 @@ enum ReferenceDistribution {
     /// is what people are asking when they ask how they compare.
     static func personalReference(
         _ observations: [Observation],
-        unit: Unit
+        unit: MeasurandUnit
     ) -> Reference? {
         let values = observations
             .filter { $0.quantity.unit == unit }

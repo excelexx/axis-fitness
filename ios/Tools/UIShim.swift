@@ -82,15 +82,34 @@ extension SkinRaster {
 /// From `FaceModels.swift`, which is not otherwise part of this check.
 func newId(_ prefix: String) -> String { "\(prefix)_stub" }
 
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+///
+/// `CameraController` publishes this, so the shim cannot describe the
+/// controller without it. Compiling the real file here is not an option: it
+/// reaches `Comparability`, which imports UIKit.
+struct FacePositionObservation: Equatable, Sendable {
+    let faceCount: Int
+    let boundingBox: CGRect?
+    let yawDegrees: Double?
+    let rollDegrees: Double?
+}
+
 /// Mirrors `CameraController`'s public surface exactly. If the real one gains a
-/// member the screen starts using, this stops compiling — which is the point.
+/// member the screen starts using, this stops compiling — which is the point,
+/// and it worked: `isUnavailable` and `configurationFailed` arrived with the
+/// guided-capture change and this check named the missing member before the
+/// Skin screens were built anywhere else.
 @MainActor
 final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
     @Published var isRunning = false
     @Published var authorizationDenied = false
+    @Published private(set) var configurationFailed = false
     @Published var liveSkinFraction: Double?
+    @Published var liveFacePosition: FacePositionObservation?
     @Published private(set) var positionName: String = "front-wide"
+
+    var isUnavailable: Bool { authorizationDenied || configurationFailed }
 
     func start() {}
     func stop() {}
@@ -116,13 +135,49 @@ final class AccountStore {
     }
 }
 
+/// Mirrors Axis/Vault/AccountStore.swift
+///
+/// Cut down to the fields the skin and repeatability code reads. Every field of
+/// the real type is defaulted, so nothing here can be "missing" in the sense
+/// that breaks a call -- but a field here that the real type does not have
+/// still would be, and `check-shim-drift.sh` checks that direction.
 struct AccountStoreData: Codable {
     var skinProfiles: [SkinProfile] = []
     var skinCorrections: [SkinCorrection] = []
     var skinPreferences: SkinPreferences = .default
+    var measurements: MeasurementStore.Record = MeasurementStore.Record()
+}
+
+/// The enum itself is not mirrored: the real one nests `ControlReading`, whose
+/// required fields the drift check would then demand here. `Record` is what the
+/// harvest touches, so `Record` is what is marked.
+enum MeasurementStore {
+    /// Mirrors Axis/Record/MeasurementStore.swift
+    ///
+    /// Only the two fields the harvest touches. The real record layer depends
+    /// on the measurand schema and the plan runner, and this gate compiles
+    /// neither -- pulling them in to reach two stored properties would make a
+    /// fast check slow for nothing. The rest are defaulted there, so omitting
+    /// them can only fail loudly here, never pass falsely.
+    struct Record: Codable {
+        var pairs: [PersonalNoise.Pair] = []
+        var harvest: NoiseHarvestState = .empty
+
+        init() {}
+    }
 }
 
 @MainActor
 final class AppModel: ObservableObject {
     @Published var store: AccountStore?
+    var currentUser: AuthenticatedUser?
+}
+
+/// From Axis/Auth/Authentication.swift. The backup screen reads only the id,
+/// to scope "last saved" per account.
+struct AuthenticatedUser: Equatable, Identifiable {
+    let id: String
+    let displayName: String?
+    let email: String?
+    let providerIDs: [String]
 }

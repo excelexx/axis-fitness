@@ -50,6 +50,29 @@ struct SkinGeometry {
     let browCentre: CGPoint
     let mouthCentre: CGPoint
     let chin: CGPoint
+    /// The lowest point of Vision's nose crest.
+    ///
+    /// **This is not a midline reference and must not be used as one.**
+    /// Measured over the nine faces Vision located in a real photo library, in
+    /// the face-local frame where the midline is `u = 0`:
+    ///
+    /// | | mean \|u\| | median | worst |
+    /// |---|---|---|---|
+    /// | `noseTip` | 0.551 | 0.290 | 1.653 |
+    /// | inner canthi | 0.036 | 0.026 | 0.082 |
+    /// | brow centre | 0.062 | 0.049 | 0.183 |
+    ///
+    /// Vision's `noseCrest` is not a symmetric structure: it drifts steadily
+    /// off-centre as it descends, from about 0.02–0.16 at the bridge to
+    /// 0.17–0.35 at the tip, in the same direction on every near-frontal face.
+    /// So no choice of point along it recovers a midline, and picking the
+    /// lowest point — which is the right *anatomical* end — necessarily lands
+    /// on the most off-centre one.
+    ///
+    /// It is a good estimate of the nose's *height*, which is all
+    /// `SkinFrame.noseV` asks of it. Using its horizontal position as a
+    /// midline is what broke two separate yaw estimators; see
+    /// `Tools/InspectLandmarks.swift`, which measured the table above.
     let noseTip: CGPoint
 
     /// Distance between the pupils — the unit every facial measurement is in.
@@ -62,6 +85,13 @@ struct SkinGeometry {
     let confidence: Double
     /// Share of the frame the face occupies.
     let faceCoverage: Double
+    /// Yaw as Vision itself reports it, in degrees, when it reports one.
+    ///
+    /// Coarsely quantised — observed values are 0, ±45 and ±90 — so it answers
+    /// "near frontal or not" and nothing finer. That is exactly the question
+    /// the capture gate asks, and it is a calibrated classifier rather than a
+    /// geometric guess, which both landmark-derived alternatives were not.
+    var visionYaw: Double?
 
     /// Below this there is no usable face in frame.
     static let minimumFaceCoverage = 0.035
@@ -107,6 +137,36 @@ struct SkinFacePoints {
     var occluders: [[CGPoint]]
     /// How much to trust all of the above, 0..1.
     var confidence: Double
+    /// Vision's own yaw in degrees, where the detector supplied one.
+    ///
+    /// Defaulted so hand-assembled landmark sets — fixtures, and the tests that
+    /// drive mask construction directly — read as "no pose estimate here",
+    /// which is what they are. A fixture cannot supply Vision's opinion.
+    var visionYaw: Double?
+
+    init(
+        leftPupil: CGPoint,
+        rightPupil: CGPoint,
+        browCentre: CGPoint,
+        mouthCentre: CGPoint,
+        chin: CGPoint,
+        noseTip: CGPoint,
+        contour: [CGPoint],
+        occluders: [[CGPoint]],
+        confidence: Double,
+        visionYaw: Double? = nil
+    ) {
+        self.leftPupil = leftPupil
+        self.rightPupil = rightPupil
+        self.browCentre = browCentre
+        self.mouthCentre = mouthCentre
+        self.chin = chin
+        self.noseTip = noseTip
+        self.contour = contour
+        self.occluders = occluders
+        self.confidence = confidence
+        self.visionYaw = visionYaw
+    }
 }
 
 enum SkinLandmarks {
@@ -186,7 +246,10 @@ enum SkinLandmarks {
             noseTip: noseTip,
             contour: contourPoints,
             occluders: [leftEyePoints, rightEyePoints, leftBrowPoints, rightBrowPoints, outerLipPoints],
-            confidence: Double(face.confidence)
+            confidence: Double(face.confidence),
+            // Asked for rather than inferred. Vision has a pose estimate and
+            // the app spent two attempts deriving a worse one from landmarks.
+            visionYaw: face.yaw.map { $0.doubleValue * 180 / .pi }
         )
         _ = roll
         return try geometry(in: raster, points: points)
@@ -234,7 +297,8 @@ enum SkinLandmarks {
             roll: roll,
             box: bounds(of: masks.face, width: raster.width, height: raster.height),
             confidence: points.confidence,
-            faceCoverage: coverage
+            faceCoverage: coverage,
+            visionYaw: points.visionYaw
         )
     }
 

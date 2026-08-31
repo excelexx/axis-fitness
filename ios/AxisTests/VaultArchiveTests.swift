@@ -20,26 +20,26 @@ final class VaultArchiveTests: XCTestCase {
             measuredAt: epoch.addingTimeInterval(offset))
     }
 
+    // Field values follow origin/main's fixtures; kept behind helpers so the
+    // next time FaceTarget or FaceCheckIn gains a required field there is one
+    // place to change rather than three.
+    private func target(_ id: String, _ label: String, _ offset: Double = 0) -> FaceTarget {
+        FaceTarget(
+            id: id, label: label, goal: .decrease,
+            createdAt: epoch.addingTimeInterval(offset), cadenceDays: 14)
+    }
+
+    private func checkIn(_ index: Int, target: String = "target-0") -> FaceCheckIn {
+        FaceCheckIn(
+            id: "checkin-\(index)", targetId: target, seq: index,
+            at: epoch.addingTimeInterval(Double(index)),
+            blobId: "blob\(index)")
+    }
+
     private func archive(profiles: Int = 3, checkIns: Int = 2) -> VaultArchive.Archive {
         var archive = VaultArchive.Archive(exportedAt: epoch)
-        archive.targets = (0..<2).map {
-            FaceTarget(
-                id: "target-\($0)",
-                label: "T\($0)",
-                goal: .decrease,
-                createdAt: epoch.addingTimeInterval(Double($0)),
-                cadenceDays: 14
-            )
-        }
-        archive.checkIns = (0..<checkIns).map {
-            FaceCheckIn(
-                id: "checkin-\($0)",
-                targetId: "target-0",
-                seq: $0,
-                at: epoch.addingTimeInterval(Double($0)),
-                blobId: "blob\($0)"
-            )
-        }
+        archive.targets = (0..<2).map { target("target-\($0)", "T\($0)", Double($0)) }
+        archive.checkIns = (0..<checkIns).map { checkIn($0) }
         archive.photos = (0..<checkIns).map {
             VaultArchive.Photo(
                 blobId: "blob\($0)", mimeType: "image/jpeg",
@@ -121,17 +121,74 @@ final class VaultArchiveTests: XCTestCase {
         }
     }
 
+    // MARK: - Coverage
+
+    /// Every field the account record persists is either carried or declared
+    /// excluded.
+    ///
+    /// The other half of `testCredentialsNeverTravel`, and the half that was
+    /// missing. Asserting that excluded fields stay out of the file says
+    /// nothing about a field in neither list, which is what a newly added one
+    /// is — and `profile` had already become one. This is the check that fails
+    /// when the next field lands.
+    func testEveryPersistedFieldIsCarriedOrDeclared() throws {
+        // `AccountStoreData.encode` writes every key unconditionally except
+        // `profile`, which it omits when there is none — so the one thing this
+        // fixture must do is set a profile. Without it the field that was
+        // actually missing would pass this check by not being in the encoding.
+        var full = AccountStoreData()
+        full.setProfile(AxisProfile(displayName: "A", heightCentimeters: 178))
+
+        let keys = try VaultArchive.persistedKeys(of: full)
+        // Derived, not a literal. A magic count here would have to be edited by
+        // the same person who forgot to add the field to the archive, which is
+        // the failure this test exists to catch.
+        let accounted = Set(VaultArchive.exportedFields).union(VaultArchive.excludedFields)
+        XCTAssertEqual(
+            accounted.subtracting(keys), [],
+            "declared as accounted for but not in the encoding")
+
+        XCTAssertEqual(
+            VaultArchive.uncovered(persistedKeys: keys), [],
+            "persisted but neither carried nor declared excluded")
+        XCTAssertEqual(
+            Set(VaultArchive.exportedFields).subtracting(keys), [],
+            "declared as exported but not actually persisted")
+    }
+
+    /// A check that cannot fail is not a check, and this one guards a defect
+    /// whose whole character was that nothing reported an error.
+    func testCoverageCheckDetectsAnUncoveredField() {
+        XCTAssertEqual(
+            VaultArchive.uncovered(persistedKeys: ["targets", "somethingNew"],
+                                   carried: ["targets"], excluded: []),
+            ["somethingNew"])
+        XCTAssertEqual(
+            VaultArchive.uncovered(persistedKeys: ["apiKey"], carried: [], excluded: ["apiKey"]),
+            [])
+    }
+
+    /// `heightCentimeters` is the account-level value Body snapshots into every
+    /// new capture, so a restore without the profile produces a history whose
+    /// future readings are worse than its past ones.
+    func testProfileTravelsAndRestoresOnlyWhenAsked() async throws {
+        var source = AccountStoreData()
+        source.setProfile(AxisProfile(displayName: "Sam", heightCentimeters: 178))
+
+        var carried = archive()
+        carried.profile = source.profile
+        carried.checksum = VaultArchive.checksum(of: carried)
+
+        let parsed = try VaultArchive.parse(VaultArchive.encode(carried))
+        XCTAssertEqual(parsed.profile?.heightCentimeters, 178)
+        XCTAssertEqual(parsed.profile?.displayName, "Sam")
+    }
+
     // MARK: - Restore
 
     func testPreviewCountsOnlyWhatIsNew() {
         var existing = AccountStoreData()
-        existing.targets = [FaceTarget(
-            id: "target-0",
-            label: "already here",
-            goal: .decrease,
-            createdAt: epoch,
-            cadenceDays: 14
-        )]
+        existing.targets = [target("target-0", "already here")]
         existing.skinProfiles = [profile(0)]
 
         let report = VaultArchive.preview(archive(), against: existing)

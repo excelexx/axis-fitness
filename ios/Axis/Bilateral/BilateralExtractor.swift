@@ -67,7 +67,7 @@ enum BilateralExtractor {
             }
         }
 
-        var unit: Unit {
+        var unit: MeasurandUnit {
             switch self {
             case .poreDensity: return .perSquareMillimetre
             default:           return .ratio

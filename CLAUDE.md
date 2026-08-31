@@ -14,11 +14,13 @@ several encode failures that have already happened and cost time.
 | Anything about asking several models | `brownfield/capabilities/judge/ENSEMBLE_ADJUDICATION.md` | Agreement may only ever *lower* confidence, never raise it — §3.2, and a test enforces it. The disagreement rate is `NOT MEASURED`; take the reading before building on top. |
 | Anything reporting a rate about the judge | `brownfield/capabilities/judge/MEASURING_THE_JUDGE.md` | **Never pool across instruments** — a model plus a prompt version. Go through `JudgeInstrument`; there is no "all" option and adding one is the defect §5 describes. Never call any of it accuracy. |
 | `ios/Axis/Auth/**`, `AppModel.swift` | `SECURITY.md`, `docs/THREAT_MODEL.md` | Never log or render a token, key, or account identifier. |
-| `ios/Axis/Vault/AccountStore.swift` | `docs/THREAT_MODEL.md` | Every write keeps `.completeFileProtection`. New persisted fields are optional-with-default. |
+| `ios/Axis/Vault/AccountStore.swift` | `docs/THREAT_MODEL.md` | Every write keeps `.completeFileProtection`. New persisted fields are optional-with-default, **and must be added to `VaultArchive.exportedFields` or `excludedFields`** — `make vault` fails until one of them names it. |
+| `ios/Axis/Questions/Refusal.swift`, `ios/Axis/UI/RefusalsView.swift` | `brownfield/reports/CONSUMER_REFRAME.md` §2.1 | The list is computed from the corpus by `Refusal.all`, not written. Change `reason(for:)` or the corpus row, never a list of entries. |
+| `ios/Axis/Repeatability/**` | `brownfield/STATE.md`, last entry | A pair only counts if the app asked for it. Never harvest test-retest pairs out of timestamps: an unprompted rescan is conditioned on the person distrusting the first reading, and the bias is unbounded. |
 | `ios/Axis/UI/{Theme,Components}.swift` | `plan.md` §4, `docs/DESIGN-NOTES.md` | Shared by three modules. Announce before changing. |
 | `ios/project.yml` | This file, "Traps" | Shared. `SWIFT_ACTIVE_COMPILATION_CONDITIONS` replaces the default — keep `DEBUG`. |
 | `brownfield/**` | `brownfield/README.md`, `brownfield/DOSSIER_TEMPLATE.md` | Provenance or it did not happen. Never write a vendor number as a fact. |
-| Anything, before claiming done | This file, "Build and verify" | `make verify` must pass. There is no CI to catch you. |
+| Anything, before claiming done | This file, "Build and verify" | `make verify` must pass — **all of it, including `make test`.** A green `make tests` is not the same gate; see "Traps". |
 
 ## Things that are true and that you will otherwise assume wrongly
 
@@ -145,6 +147,29 @@ that collide. Prefix every test helper with its owner: `Judge*`, `Auth*`,
   catalogue. Two of three providers spell them identically, so a test over one
   provider passes while the third silently files records under a name nothing
   reads back.
+- **The quality suite is fast only because `boxBlur` is a running-window sum.**
+  It used to be O(pixels x radius), which put one `QualityAssessor.assess` at
+  24.7s in a Debug build and `QualityGateTests` at 9.4 minutes — long enough to
+  trip the test runner's timeout and report eight failures that pass when
+  re-run alone. It is 1.83s and 65s now. If you rewrite that filter, keep
+  `testBoxBlurMatchesNaiveEdgeClampedReference` passing: it checks the
+  edge-clamped semantics against the naive version, including a radius larger
+  than the image.
+- **A `Tools/*Shim.swift` stand-in is a second copy of a type declaration, and
+  it drifts.** `check-tests.sh` compiles the XCTest suites against the shims,
+  not the real types, so a shim that has drifted lets a test compile that Xcode
+  rejects. This happened: `FaceTarget.name` became `label` and `FaceCheckIn`
+  gained required `seq`/`at`, `make tests` printed OK, and `make test` could not
+  build the target — which, because `AxisTests` is one compilation unit, meant
+  none of the 849 tests had run. `make shims` compares shims to the real
+  declarations now. **A green `make tests` is not a green `make test`.**
+- **A screen that compiles is not a screen anyone can reach.**
+  `check-surfaces-ui.sh` typechecks views; it cannot see that nothing presents
+  one. `VaultBackupView` and `MeasurementTrustView` were both built, documented,
+  recorded as shipped, and presented by nothing — while the data-loss gap the
+  first one closes stayed open in the app. `make reachable` asserts every
+  `struct …View: View` is constructed somewhere. When you add a screen, wire it
+  in the same change.
 - **`.task` does not re-run when a pushed screen is popped.** Anything a
   detail screen can change needs `.onAppear` as well, or the parent keeps
   rendering the previous configuration. Cost a real bug on the usage card.

@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record report train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record report train-skin landmarks photos
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,6 +34,13 @@ build: gen
 test: gen
 	$(XCB) test
 
+# `reachable` is deliberately NOT in this list, and that is a debt, not a
+# decision. It was in this branch's verify and passed; main has no such script,
+# and six screens landed there presented by nothing -- AskView, TrendView,
+# RoadmapView, BilateralResultView, EnrolmentView, MeasurementDetailView. Run
+# `make reachable` to see them. Putting it back is one nav decision per screen,
+# which is why it is written down here rather than dropped quietly: that is
+# exactly how VaultBackupView stayed unreachable for as long as it did.
 verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record build test
 
 # The Skin subsystem, checked without Xcode.
@@ -175,10 +182,35 @@ record:
 surfaces:
 	./ios/Tools/check-surfaces-ui.sh
 
+# Every screen the app defines is constructed somewhere.
+#
+# `surfaces` above proves a screen COMPILES. It cannot prove anyone can REACH
+# it, and the difference is not academic: VaultBackupView and
+# MeasurementTrustView were both built, documented, recorded as shipped, and
+# presented by nothing, while the durability gap the first one closes stayed
+# open in the app. See Tools/check-reachable-ui.sh.
+reachable:
+	./ios/Tools/check-reachable-ui.sh
+
+# The stand-in types the gates above compile against, checked against the real
+# declarations.
+#
+# Runs immediately before `tests` because it is what makes `tests` mean
+# anything. `check-tests.sh` compiles the XCTest suites against Tools/*Shim.swift
+# rather than the real types, so a shim that has drifted lets a test compile
+# here that Xcode rejects -- which is exactly what happened: `make tests`
+# printed OK while `make test` could not build the target, and since AxisTests
+# is one compilation unit that meant none of the 849 tests had run.
+shims:
+	./ios/Tools/check-shim-drift.sh
+
 # The XCTest suites for the quality, statistics, repeatability and vault
 # surfaces, compiled but not run -- XCTest ships with Xcode. An uncompilable
 # test file is the most common way a suite silently stops covering anything.
-tests:
+#
+# Compiled against the shims, not the real types. `make shims` is what keeps
+# that substitution honest; this target on its own cannot.
+tests: shims
 	./ios/Tools/check-tests.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only
@@ -205,6 +237,34 @@ experiments: gen
 	  $(XCB) test \
 	    -only-testing:AxisTests/LiveJudgeExperiments \
 	    -only-testing:AxisTests/LiveJudgeTrials
+
+# Landmark diagnostics against real photographs.
+#
+#   make landmarks PHOTOS=~/Pictures/faces
+#
+# Not part of `verify`: there are no photographs in this repository and there
+# should not be. This is the harness that found the pose defects, and it found
+# them because it runs against faces rather than against SkinFixture — which
+# draws the nose on the midline and both pupils level, so a broken midline
+# reference and a doubled roll conversion were both invisible to it.
+#
+# Vision runs here; it does not run in the iOS Simulator.
+landmarks:
+	@test -n "$(PHOTOS)" || (echo "usage: make landmarks PHOTOS=<directory>"; exit 2)
+	@swiftc -O -parse-as-library -o /tmp/axis-inspect ios/Tools/InspectLandmarks.swift
+	@/tmp/axis-inspect "$(PHOTOS)"
+
+# The whole face pipeline against real photographs.
+#
+#   make photos PHOTOS=~/Pictures/faces
+#
+# Invariants that must hold for any face, the distribution of every published
+# statistic against its threshold, and a check that no feature holds the same
+# value on every face -- which is how a saturated `eyeBagShadow` and three
+# silent detectors were found. Also not part of `verify`, for the same reason.
+photos:
+	@test -n "$(PHOTOS)" || (echo "usage: make photos PHOTOS=<directory>"; exit 2)
+	@./ios/Tools/verify-photos.sh "$(PHOTOS)"
 
 # Prints the built .app path, for the simulator tooling.
 app:

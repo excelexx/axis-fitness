@@ -172,3 +172,45 @@ enum NoiseHarvest {
     static let askDecline = "Not now"
     static let askDeclineForever = "Don't ask again"
 }
+
+/// What the app has to remember between captures for `NoiseHarvest.decide` to
+/// mean anything.
+///
+/// Kept in the account record rather than `UserDefaults` for one reason: it is
+/// the provenance of a measurement. `PersonalNoise.Estimate` is only
+/// interpretable if you know how its pairs were obtained, and a policy state
+/// that lives in a different store from the pairs it produced can drift out of
+/// step with them — a restored vault would carry the pairs and not the record
+/// of how they were sampled.
+///
+/// Every field is optional-with-default so records written before harvesting
+/// existed still decode. See `FaceModels.swift:139`.
+struct NoiseHarvestState: Codable, Sendable, Equatable {
+    /// When the person was last asked for a duplicate.
+    var lastAskedAt: Date?
+    /// The person said never again. Honoured permanently; `decide` checks it
+    /// first, before any sampling.
+    var optedOut: Bool = false
+    /// The reading a pending ask is waiting to be paired with.
+    ///
+    /// Set when the person accepts an ask, cleared when the second capture
+    /// arrives or when it stops being plausible that one will. Without it the
+    /// second capture is indistinguishable from an ordinary rescan — and the
+    /// difference matters, because an ordinary rescan is a biased sample: a
+    /// person rescans when they did not like the first reading, which
+    /// correlates with capture quality, which inflates apparent noise by an
+    /// unknown factor. Only a capture the app asked for is a test-retest pair.
+    var awaitingSecondCaptureSince: Date?
+
+    static let empty = NoiseHarvestState()
+
+    init(
+        lastAskedAt: Date? = nil,
+        optedOut: Bool = false,
+        awaitingSecondCaptureSince: Date? = nil
+    ) {
+        self.lastAskedAt = lastAskedAt
+        self.optedOut = optedOut
+        self.awaitingSecondCaptureSince = awaitingSecondCaptureSince
+    }
+}

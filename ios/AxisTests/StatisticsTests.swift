@@ -113,11 +113,20 @@ final class StatisticsTests: XCTestCase {
     /// point estimate. In the canonical data the point estimate is moderate,
     /// while its lower confidence bound is poor; reporting only the former is
     /// the error the bands exist to prevent.
+    ///
+    /// The value is asserted alongside the bands because this test previously
+    /// read `.good` and had never been executed -- the suite it lives in could
+    /// not compile. ICC(3,1) on Shrout & Fleiss's own worked example is 0.7148,
+    /// their published figure, and Koo & Li put 0.5-0.75 in `moderate`. The
+    /// implementation was never wrong; the expectation was, invisibly.
     func testBandUsesTheLowerBoundNotThePointEstimate() throws {
         let sample = try StatsSample.RepeatedMeasures(shroutFleiss)
         let result = StatsReliability.icc(sample, form: .twoWayConsistencySingle)
+        XCTAssertEqual(result.value, 0.7148, accuracy: 1e-4)
         XCTAssertEqual(result.pointBand, .moderate)
         XCTAssertEqual(result.band, .poor)
+        // The point of the test: the reported band comes from the lower bound,
+        // so it is more conservative than the point estimate's would be.
         XCTAssertNotEqual(result.band, result.pointBand)
     }
 

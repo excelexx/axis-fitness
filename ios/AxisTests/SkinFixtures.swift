@@ -60,6 +60,26 @@ enum SkinFixture {
         var spots = 0
         /// Density of small dark pore openings over the T-zone, 0..1.
         var pores = 0.0
+        /// Depth of the nasolabial folds, 0..1.
+        ///
+        /// Added for the same reason as `vessels`: nothing here could draw one,
+        /// so `smileLines` had no behavioural test at all and read `clear` for
+        /// every real face without anything being able to say whether that was
+        /// right.
+        var smileLines = 0.0
+        /// Count of fine red linear structures on the cheeks — telangiectasia.
+        ///
+        /// Added because nothing in this fixture could draw one, so the vessel
+        /// detector in `SkinFeatureExtractor.measureVessels` had never been
+        /// exercised by any test. Measured over nine real faces its ridge
+        /// strength never exceeded 0.429 against a threshold of 0.60, and over
+        /// this fixture it never exceeded 0.054 — the detector could not fire
+        /// on anything the suite was capable of showing it.
+        ///
+        /// Diffuse `redness` is not a substitute: a vessel is a *linear*
+        /// structure and the detector looks for ridges, so a uniform flush
+        /// raises no ridge at all.
+        var vessels = 0
         /// Overall redness lift, 0..1.
         var redness = 0.0
         /// Multiplies the skin colour — a darker or lighter subject.
@@ -197,6 +217,35 @@ enum SkinFixture {
                 }
             }
         }
+        // A nasolabial fold: a crease running from beside the nostril down and
+        // out to the corner of the mouth, drawn the same way as the other
+        // creases so the detector sees the same kind of structure.
+        if options.smileLines > 0 {
+            // Placed from the region geometry, not by eye. `SkinRegions` puts
+            // the nasolabial ellipse at u = ±0.46 with a radius of 0.20, and
+            // v = 0.92·(eye-to-mouth) with a radius of 0.22 of the same — so a
+            // fold drawn anywhere else is measured only where it happens to
+            // overlap. The first attempt ran from beside the nostril and sat
+            // mostly outside, which read as the detector barely responding.
+            let interocular = Truth.eyeOffset * 2
+            for side in [-1.0, 1.0] {
+                let startX = Truth.centreX + side * 0.30 * interocular
+                let startY = Truth.eyeY + 0.82 * interocular
+                let endX = Truth.centreX + side * 0.60 * interocular
+                let endY = Truth.eyeY + 1.22 * interocular
+                let steps = 46
+                for step in 0...steps {
+                    let t = Double(step) / Double(steps)
+                    let x = Int(startX + (endX - startX) * t)
+                    let y = Int(startY + (endY - startY) * t)
+                    let depth = 30 * options.smileLines
+                    for (dx, weight) in [(-1, 0.5), (0, 1.0), (1, 0.9), (2, 0.4)] {
+                        add(x + dx, y, -depth * weight, -depth * weight * 0.9,
+                            -depth * weight * 0.85)
+                    }
+                }
+            }
+        }
         if options.crowsFeet > 0 {
             for side in [-1.0, 1.0] {
                 for ray in -2...2 {
@@ -240,6 +289,27 @@ enum SkinFixture {
         }
         placeBlobs(&random, count: options.spots, radius: 6.5) { x, y, fade in
             add(x, y, -30 * fade, -26 * fade, -20 * fade)
+        }
+
+        // --- telangiectasia ---------------------------------------------------
+        //
+        // Thin red lines with a small random walk, on the cheeks where they
+        // actually occur. Roughly one pixel wide at the fixture's scale, which
+        // is what makes them ridges rather than patches: a wider stroke would
+        // be found by the lesion detector instead and would test nothing.
+        for index in 0..<options.vessels {
+            let side = index.isMultiple(of: 2) ? -1.0 : 1.0
+            var x = Truth.centreX + side * (52 + random.next() * 26)
+            var y = Truth.centreY + (random.next() - 0.5) * 70
+            var angle = random.next() * 2 * .pi
+            let length = 26 + random.next() * 20
+            for step in 0..<Int(length) {
+                angle += (random.next() - 0.5) * 0.5
+                x += cos(angle)
+                y += sin(angle)
+                let taper = 1 - Double(step) / length * 0.4
+                add(Int(x), Int(y), 34 * taper, -20 * taper, -16 * taper)
+            }
         }
 
         // --- eyes, brows and mouth, drawn last -------------------------------

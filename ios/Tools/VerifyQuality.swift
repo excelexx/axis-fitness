@@ -167,7 +167,7 @@ struct VerifyQuality {
         check("small face fires faceTooSmall", fired(smallReport, .faceTooSmall),
               "fraction=\(statistic(smallReport, "faceWidthFraction"))")
 
-        let turnedReport = assess(clean, framing: QualityFixtures.framing(yawOffset: 0.42))
+        let turnedReport = assess(clean, framing: QualityFixtures.framing(visionYaw: 45))
         check("turned head fires posed", fired(turnedReport, .posed),
               "yaw=\(statistic(turnedReport, "yawDegrees"))")
 

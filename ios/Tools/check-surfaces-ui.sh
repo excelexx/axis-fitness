@@ -83,6 +83,9 @@ SOURCES=(
   "$WORK/UIShim.swift"
 )
 SOURCES+=(Axis/Stats/*.swift Axis/Quality/*.swift Axis/Repeatability/*.swift)
+# Named rather than globbed: the one Repeatability file that needs the vault
+# sits outside `*.swift`. MeasurementTrustView reads its pairs.
+SOURCES+=(Axis/Repeatability/Store/NoiseStore.swift)
 SOURCES+=(Axis/Measurand/*.swift Axis/Questions/*.swift Axis/Bilateral/*.swift Axis/Control/*.swift)
 SOURCES+=(Axis/Record/*.swift)
 for file in Axis/Skin/*.swift; do

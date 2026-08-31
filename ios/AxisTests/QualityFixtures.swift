@@ -74,11 +74,18 @@ enum QualityFixtures {
     }
 
     /// Framing input matching `faceMask`'s defaults — a well-placed frontal face.
+    ///
+    /// `visionYaw` replaced a `yawOffset` that moved a synthetic nose tip: yaw
+    /// is no longer derived from the nose, because on real faces that landmark
+    /// is not on the midline and the derivation flagged every front-on
+    /// photograph as turned. `nil` is the honest default — a drawn fixture has
+    /// no Vision pose estimate — and it exercises the path where the gate has
+    /// no yaw to judge.
     static func framing(
         width: Int = edge,
         height: Int = edge,
         widthFraction: Double = 0.60,
-        yawOffset: Double = 0,
+        visionYaw: Double? = nil,
         rollDegrees: Double = 0,
         faceCount: Int = 1
     ) -> QualityFraming.Input {
@@ -99,7 +106,7 @@ enum QualityFixtures {
             frameHeight: height,
             interocular: interocular,
             rollDegrees: rollDegrees,
-            noseTip: CGPoint(x: cx + yawOffset * interocular, y: cy + boxHeight * 0.10),
+            visionYawDegrees: visionYaw,
             leftPupil: CGPoint(x: cx - interocular / 2, y: cy - boxHeight * 0.12),
             rightPupil: CGPoint(x: cx + interocular / 2, y: cy - boxHeight * 0.12),
             faceCount: faceCount

@@ -272,7 +272,7 @@ final class QualityGateTests: XCTestCase {
                    framing: QualityFixtures.framing(widthFraction: 0.20)), .faceTooSmall))
         XCTAssertTrue(fired(
             assess(QualityFixtures.cleanFace(),
-                   framing: QualityFixtures.framing(yawOffset: 0.42)), .posed))
+                   framing: QualityFixtures.framing(visionYaw: 45)), .posed))
         XCTAssertTrue(fired(
             assess(QualityFixtures.cleanFace(),
                    framing: QualityFixtures.framing(rollDegrees: 26)), .posed))

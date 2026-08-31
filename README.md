@@ -21,7 +21,7 @@ make verify
 the simulator, and runs the XCTest suite. There is no CI, so run it before
 pushing.
 
-Seven of those gates need no Xcode at all. Everything below the image decoder
+Ten of those gates need no Xcode at all. Everything below the image decoder
 and the Vision call is arithmetic on a byte buffer, so it compiles and runs
 against the macOS SDK that ships with the Command Line Tools — which means the
 bulk of the measurement code can be checked on a machine that cannot build the
@@ -50,10 +50,17 @@ that the quality gate reports `notPredictive` when it is buying nothing, that a
 question below the noise floor is never answered, that a control that moved
 produces no magnified image at all, and that a percentile against a
 self-selected population says so.
+| `make photos PHOTOS=<dir>` | The whole face pipeline against **real photographs** — invariants, threshold distributions, and a check that no feature is constant across faces. Not in `verify`: no photographs live here |
+| `make landmarks PHOTOS=<dir>` | Facial landmark geometry against real photographs. Not in `verify`, same reason |
 
 None of them proves an assertion passes on device; `make verify` remains the
-gate. `make train-skin` deterministically regenerates the checked-in model
-weights.
+gate. Three of them exist because that distinction was learned the hard way — a
+screen that compiled but that nothing presented, a stand-in type that had
+drifted from the real one (which let a broken test suite report OK while the
+whole XCTest target failed to build), and two hand-maintained lists that were
+supposed to agree. See `brownfield/STATE.md`.
+
+`make train-skin` deterministically regenerates the checked-in model weights.
 
 `make report` prints what this build can actually answer, derived from the
 question corpus and from which measurement primitives exist rather than

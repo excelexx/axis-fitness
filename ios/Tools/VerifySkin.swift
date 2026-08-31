@@ -46,6 +46,15 @@ struct VerifySkin {
         return SkinSigns.severity(signs, sign)
     }
 
+    /// One feature straight off a fixture, for checks about absolute scale
+    /// rather than about a sign.
+    static func feature(_ options: SkinFixture.Options, _ feature: SkinFeature) throws -> Double {
+        let raster = SkinFixture.face(options)
+        let geometry = try SkinLandmarks.geometry(in: raster, points: SkinFixture.points())
+        let regions = SkinRegions.build(from: geometry)
+        return SkinFeatureExtractor.extract(geometry: geometry, regions: regions).vector[feature]
+    }
+
     static func analyse(_ options: SkinFixture.Options) -> SkinAnalysisResult {
         SkinAnalysis.analyse(frames: [
             .init(pose: "front", raster: SkinFixture.face(options), points: SkinFixture.points())
@@ -105,6 +114,61 @@ struct VerifySkin {
 
         options = baseline; options.pores = 0.9
         check.greater(try severity(options, .pores), try severity(baseline, .pores) + 15, "openings raise pore visibility")
+
+        // Monotonic across the range, not just at one point.
+        //
+        // A single comparison is satisfied by a detector that is broken
+        // everywhere except between the two amounts it is asked about. This one
+        // was: with the noise floor taken at the median of the same region, the
+        // pores raised the threshold meant to exclude them, and the reported
+        // density ran 3.94, 3.94, 7.88, **3.94** as the drawn amount rose. The
+        // pair the old check used happened to straddle the one rise.
+        var previousPores = -1.0
+        var poresMonotonic = true
+        for amount in [0.0, 0.2, 0.4, 0.6, 0.8] {
+            options = baseline; options.pores = amount
+            let value = try feature(options, .poreDensityNose)
+            if value + 1e-9 < previousPores { poresMonotonic = false }
+            previousPores = value
+        }
+        check.expect(poresMonotonic, "pore density never falls as pores are added")
+
+        // The vessel detector, which until now no test could reach.
+        //
+        // `SkinFixture` had no way to draw a linear red structure, and the
+        // threshold had been raised to 0.6 — above the 0.585 that unambiguous
+        // drawn vessels produce — so the feature was a constant zero for every
+        // possible input. Diffuse redness is not a substitute: the detector
+        // looks for ridges and a uniform flush raises none.
+        options = baseline; options.vessels = 0
+        let noVessels = try feature(options, .vesselDensity)
+        options = baseline; options.vessels = 6
+        let someVessels = try feature(options, .vesselDensity)
+        check.expect(noVessels == 0, "clean skin shows no vessels")
+        check.expect(someVessels > noVessels, "drawn vessels are detected at all")
+
+        options = baseline; options.redness = 0.9
+        check.expect(try feature(options, .vesselDensity) == 0,
+                     "a diffuse flush is not counted as vessels")
+
+        // Smile lines, which also had no behavioural test because the fixture
+        // could not draw a nasolabial fold. Unlike the pore and vessel
+        // detectors this one turned out to be working: it was reading `clear`
+        // on nine real faces because those faces have no folds, not because it
+        // could not see one.
+        var previousSmile = -1
+        var smileMonotonic = true
+        for amount in [0.0, 0.3, 0.6, 1.0] {
+            options = baseline; options.smileLines = amount
+            let value = try severity(options, .smileLines)
+            if value < previousSmile { smileMonotonic = false }
+            previousSmile = value
+        }
+        check.expect(smileMonotonic, "smile lines never fall as folds deepen")
+        options = baseline; options.smileLines = 1.0
+        check.greater(try severity(options, .smileLines),
+                      try severity(baseline, .smileLines) + 40,
+                      "a deep nasolabial fold is plainly detected")
 
         options = baseline; options.redness = 0.8
         check.greater(try severity(options, .redness), try severity(baseline, .redness) + 10, "redness raises redness")

@@ -121,9 +121,39 @@ final class QuestionCorpusTests: XCTestCase {
         }
     }
 
+    /// The claim is that a medical-device question is never answered -- not that
+    /// it is always refused on the regulatory ground.
+    ///
+    /// `Refusal.reason(for:)` is ordered safety, then legality, then physics,
+    /// and says why: the safety ground is the one that does not change if the
+    /// instrument improves. K01-K04 are paediatric and high-risk as well as
+    /// medical-device, so they refuse as `harmfulToAnswer`, which also withholds
+    /// the explanation rather than inviting a rephrasing. Asserting
+    /// `.medicalClaim` for every row demanded the weaker of the two grounds for
+    /// questions about imaging a child.
     func testMedicalDeviceQuestionsAreRefused() {
         for question in QuestionCorpus.all where question.regulatory == .medicalDevice {
-            XCTAssertEqual(Refusal.reason(for: question), .medicalClaim, question.id)
+            guard let reason = Refusal.reason(for: question) else {
+                XCTFail("answered a medical-device question: \(question.id)")
+                continue
+            }
+            XCTAssertTrue(
+                reason == .medicalClaim || reason == .harmfulToAnswer,
+                "\(question.id) refused as \(reason), which is neither ground "
+                    + "that may stand in for a medical claim")
+        }
+    }
+
+    /// The precedence itself, so that reordering `reason(for:)` is a test
+    /// failure rather than a silently gentler refusal on a child's photograph.
+    func testASafetyGroundOutranksTheRegulatoryOne() {
+        let both = QuestionCorpus.all.filter {
+            $0.regulatory == .medicalDevice && $0.safety == .highRisk
+                && $0.domain == .paediatric
+        }
+        XCTAssertFalse(both.isEmpty, "the corpus no longer exercises the overlap")
+        for question in both {
+            XCTAssertEqual(Refusal.reason(for: question), .harmfulToAnswer, question.id)
         }
     }
 

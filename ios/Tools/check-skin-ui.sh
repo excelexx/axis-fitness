@@ -27,7 +27,10 @@ for file in Axis/Skin/*.swift; do
 done
 
 # SkinAnalysis attaches a QualityReport to every reading.
-SOURCES+=(Axis/Quality/*.swift)
+SOURCES+=(Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift)
+# Named rather than globbed: it is the one Repeatability file that needs the
+# vault, so it sits outside `*.swift`. SkinScanView presents its ask.
+SOURCES+=(Axis/Repeatability/Store/NoiseStore.swift)
 
 # The design system, the screens, and the store they read through. Only the
 # UIKit import is dropped — the shim supplies the two symbols it provided, so

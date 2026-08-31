@@ -39,26 +39,26 @@ struct VerifyVault {
                 measuredAt: epoch.addingTimeInterval(offset))
         }
 
+        // Field values follow origin/main's fixtures; kept behind helpers so
+        // the next time FaceTarget or FaceCheckIn gains a required field there
+        // is one place to change rather than three.
+        func makeTarget(_ id: String, _ label: String, _ offset: Double = 0) -> FaceTarget {
+            FaceTarget(
+                id: id, label: label, goal: .decrease,
+                createdAt: epoch.addingTimeInterval(offset), cadenceDays: 14)
+        }
+
+        func makeCheckIn(_ index: Int, target: String = "target-0") -> FaceCheckIn {
+            FaceCheckIn(
+                id: "checkin-\(index)", targetId: target, seq: index,
+                at: epoch.addingTimeInterval(Double(index)),
+                blobId: "blob\(index)")
+        }
+
         func makeArchive(profiles: Int = 3, checkIns: Int = 2) -> VaultArchive.Archive {
             var archive = VaultArchive.Archive(exportedAt: epoch)
-            archive.targets = (0..<2).map {
-                FaceTarget(
-                    id: "target-\($0)",
-                    label: "T\($0)",
-                    goal: .decrease,
-                    createdAt: epoch.addingTimeInterval(Double($0)),
-                    cadenceDays: 14
-                )
-            }
-            archive.checkIns = (0..<checkIns).map {
-                FaceCheckIn(
-                    id: "checkin-\($0)",
-                    targetId: "target-0",
-                    seq: $0,
-                    at: epoch.addingTimeInterval(Double($0)),
-                    blobId: "blob\($0)"
-                )
-            }
+            archive.targets = (0..<2).map { makeTarget("target-\($0)", "T\($0)", Double($0)) }
+            archive.checkIns = (0..<checkIns).map { makeCheckIn($0) }
             archive.photos = (0..<checkIns).map {
                 VaultArchive.Photo(
                     blobId: "blob\($0)", mimeType: "image/jpeg",
@@ -176,18 +176,79 @@ struct VerifyVault {
             check("credential exclusion", false, "\(error)")
         }
 
+        do {
+            // The hazard the version guard in `checksum` exists for: a term
+            // added unconditionally would recompute every archive written
+            // before it to a different value and reject all of them.
+            for version in 1...VaultArchive.version {
+                var older = makeArchive()
+                older.version = version
+                older.checksum = VaultArchive.checksum(of: older)
+                let parsed = try VaultArchive.parse(VaultArchive.encode(older))
+                check("a version \(version) archive still passes its own checksum",
+                      parsed.version == version)
+            }
+        } catch {
+            check("older archives still verify", false, "\(error)")
+        }
+
+        // MARK: - Coverage
+
+        section("Coverage — every persisted field is carried or declared")
+
+        do {
+            // `AccountStoreData.encode` writes every key unconditionally except
+            // `profile`, which it omits when there is none — so the one thing
+            // this fixture must do is set a profile. Without it the field that
+            // was actually missing would pass by not being in the encoding.
+            var full = AccountStoreData()
+            full.setProfile(AxisProfile())
+
+            let keys = try VaultArchive.persistedKeys(of: full)
+            // Derived, not a literal: a magic number here would have to be
+            // edited by the same person who forgot the archive, which is the
+            // failure this whole section exists to catch.
+            let accounted = Set(VaultArchive.exportedFields)
+                .union(VaultArchive.excludedFields)
+            check("the fixture encodes every accounted-for field",
+                  accounted.isSubset(of: keys),
+                  "missing from the encoding: \(accounted.subtracting(keys).sorted())")
+
+            let uncovered = VaultArchive.uncovered(persistedKeys: keys)
+            check("no persisted field is unaccounted for",
+                  uncovered.isEmpty,
+                  "not carried and not declared excluded: \(uncovered.joined(separator: ", "))")
+
+            check("every declared exported field is really persisted",
+                  Set(VaultArchive.exportedFields).subtracting(keys).isEmpty,
+                  "declared but not persisted: "
+                    + Set(VaultArchive.exportedFields).subtracting(keys).sorted()
+                        .joined(separator: ", "))
+
+            // Negative control. A check that cannot fail is not a check, and
+            // this one guards a defect whose entire character was that nothing
+            // reported an error.
+            check("a field in neither list is reported",
+                  VaultArchive.uncovered(persistedKeys: keys.union(["somethingNew"]))
+                    == ["somethingNew"])
+            check("a field that is only excluded is not reported",
+                  VaultArchive.uncovered(
+                    persistedKeys: ["apiKey"], carried: [], excluded: ["apiKey"]).isEmpty)
+            check("dropping a field from the carried list is reported",
+                  VaultArchive.uncovered(
+                    persistedKeys: keys,
+                    carried: Set(VaultArchive.exportedFields).subtracting(["skinProfiles"]))
+                    == ["skinProfiles"])
+        } catch {
+            check("coverage", false, "\(error)")
+        }
+
         // MARK: - Restore arithmetic
 
         section("Restore — additive, and honest about what it would do")
 
         var existing = AccountStoreData()
-        existing.targets = [FaceTarget(
-            id: "target-0",
-            label: "already here",
-            goal: .decrease,
-            createdAt: epoch,
-            cadenceDays: 14
-        )]
+        existing.targets = [makeTarget("target-0", "already here")]
         existing.skinProfiles = [makeProfile(0)]
 
         let preview = VaultArchive.preview(archive, against: existing)

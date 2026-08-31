@@ -62,7 +62,7 @@ struct Measurand: Codable, Sendable, Equatable, Hashable {
         ///
         /// A closed list, so a colour cannot be recorded in millimetres. That
         /// sounds unnecessary until a refactor renames a field.
-        var admissibleUnits: Set<Unit> {
+        var admissibleUnits: Set<MeasurandUnit> {
             switch self {
             case .length, .girth:  return [.millimetre, .centimetre, .pixel]
             case .area:            return [.squareMillimetre, .squareCentimetre, .pixel]
@@ -175,14 +175,14 @@ struct Measurand: Codable, Sendable, Equatable, Hashable {
 
     let property: Property
     let target: TargetIdentity
-    let unit: Unit
+    let unit: MeasurandUnit
     let stationarity: Stationarity
     let captureProtocol: CaptureProtocol
 
     init(
         property: Property,
         target: TargetIdentity,
-        unit: Unit,
+        unit: MeasurandUnit,
         stationarity: Stationarity,
         captureProtocol: CaptureProtocol = .singleFrontalSelfie
     ) {
