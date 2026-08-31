@@ -1,0 +1,403 @@
+import Foundation
+
+/// Getting **everything** out, and back in again.
+///
+/// ## Why this exists alongside `Face/Backup.swift`
+///
+/// `BackupManager` exports targets, check-ins and photographs. It was written
+/// when those were the whole product. Since then the vault has grown
+/// `skinProfiles`, `skinCorrections`, `skinPreferences` and `bodyGoals`, and
+/// **none of them is in any backup.** A person who exports today, deletes the
+/// app and restores gets their face history back and silently loses every skin
+/// reading they have ever taken.
+///
+/// `brownfield/STATE.md` ranks this first among current next actions and is
+/// explicit that it is not a rigour concern:
+///
+/// > Durability fix — `navigator.storage.persist()`, export, recovery. Not
+/// > rigour; data loss.
+///
+/// The specific mechanism it names is web-era — this app no longer runs in a
+/// browser, and `AccountStore` says plainly that *"there is intentionally no
+/// app-level passphrase or key"*, so there is no passphrase to lose and iOS
+/// file protection does the work `navigator.storage.persist()` was meant to.
+/// The **reasoning** survives the port intact: a longitudinal product keeps its
+/// only asset in one place with no way to get it out.
+///
+/// ## What is deliberately not exported
+///
+/// `apiKey` and anything else that authenticates. An export is a file a person
+/// will put in cloud storage, mail to themselves, or hand to support. Bundling
+/// a credential into it converts a backup into a leak, and the person has no
+/// way to know they did it. `VaultArchive.excludedFields` names what is left
+/// out and is asserted in the tests, so a field added to `AccountStoreData`
+/// later cannot silently start travelling.
+///
+/// ## Compatibility
+///
+/// Version 2 is a superset of version 1 and uses the same JSON shape for the
+/// fields they share, so `parse` accepts either. A v1 file restores exactly as
+/// it always did. This file never writes v1.
+enum VaultArchive {
+
+    static let version = 2
+    static let kind = "axis-vault-archive"
+
+    /// Fields of `AccountStoreData` that are intentionally never exported.
+    ///
+    /// Written down rather than left implicit so the omission is reviewable and
+    /// so a test can assert it. A credential that leaks through a backup is
+    /// invisible until it is not.
+    static let excludedFields = ["apiKey"]
+
+    // MARK: - Format
+
+    struct Photo: Codable, Equatable {
+        var blobId: String
+        var mimeType: String
+        /// base64, with no data-URL prefix.
+        var data: String
+    }
+
+    struct Archive: Codable, Equatable {
+        var kind: String = VaultArchive.kind
+        var version: Int = VaultArchive.version
+        var exportedAt: Date
+
+        // v1 fields, same shape.
+        var targets: [FaceTarget] = []
+        var checkIns: [FaceCheckIn] = []
+        var photos: [Photo] = []
+
+        // v2 additions.
+        var bodyGoals: [BodyGoal] = []
+        var skinProfiles: [SkinProfile] = []
+        var skinCorrections: [SkinCorrection] = []
+        var skinPreferences: SkinPreferences?
+
+        /// SHA-256 over the canonical encoding of the payload, hex.
+        ///
+        /// Not a security measure — anyone editing the file can recompute it.
+        /// It catches the failure that actually happens: a truncated download,
+        /// a half-written file, a transfer that mangled the encoding. Without
+        /// it a partial archive imports partially and silently, and the person
+        /// believes they restored.
+        var checksum: String?
+
+        /// Rows the exporter could not read. Recorded rather than dropped, so
+        /// an export from a partly-corrupt vault says so instead of quietly
+        /// being smaller than the history it came from.
+        var omissions: [String] = []
+    }
+
+    enum ArchiveError: Error, LocalizedError, Equatable {
+        case notJSON
+        case notAnArchive
+        case unsupportedVersion(Int)
+        case checksumMismatch(expected: String, computed: String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notJSON:
+                return "That file is not JSON."
+            case .notAnArchive:
+                return "That file is not an Axis backup."
+            case .unsupportedVersion(let found):
+                return "That backup was made by a newer version of Axis "
+                    + "(format \(found); this build reads up to \(VaultArchive.version))."
+            case .checksumMismatch:
+                return "That backup is incomplete or was damaged in transit, "
+                    + "so restoring it could lose data. Try exporting it again."
+            }
+        }
+    }
+
+    struct RestoreReport: Equatable {
+        var targets = 0
+        var checkIns = 0
+        var photos = 0
+        var bodyGoals = 0
+        var skinProfiles = 0
+        var skinCorrections = 0
+        var preferencesReplaced = false
+        var skipped = 0
+
+        var total: Int {
+            targets + checkIns + bodyGoals + skinProfiles + skinCorrections
+        }
+
+        var summary: String {
+            guard total > 0 || skipped > 0 else { return "Nothing to restore." }
+            var parts: [String] = []
+            if targets > 0 { parts.append("\(targets) targets") }
+            if checkIns > 0 { parts.append("\(checkIns) check-ins") }
+            if photos > 0 { parts.append("\(photos) photos") }
+            if bodyGoals > 0 { parts.append("\(bodyGoals) body goals") }
+            if skinProfiles > 0 { parts.append("\(skinProfiles) skin readings") }
+            if skinCorrections > 0 { parts.append("\(skinCorrections) corrections") }
+            var text = parts.isEmpty ? "Nothing new" : "Restored " + parts.joined(separator: ", ")
+            if skipped > 0 { text += "; \(skipped) already present" }
+            return text + "."
+        }
+    }
+
+    // MARK: - Checksum
+
+    /// A canonical string over the payload, hashed.
+    ///
+    /// Built from the identifiers and counts rather than from the encoded JSON,
+    /// because `JSONEncoder`'s key order is not guaranteed stable across OS
+    /// versions and a checksum that changes when Apple reorders a dictionary
+    /// would reject every old backup. What this needs to detect is truncation
+    /// and mangling, and identifiers plus counts detect both.
+    static func checksum(of archive: Archive) -> String {
+        var parts: [String] = [
+            "v\(archive.version)",
+            "t\(archive.targets.count)",
+            "c\(archive.checkIns.count)",
+            "p\(archive.photos.count)",
+            "g\(archive.bodyGoals.count)",
+            "s\(archive.skinProfiles.count)",
+            "k\(archive.skinCorrections.count)",
+        ]
+        parts.append(contentsOf: archive.targets.map(\.id).sorted())
+        parts.append(contentsOf: archive.checkIns.map(\.id).sorted())
+        parts.append(contentsOf: archive.photos.map(\.blobId).sorted())
+        parts.append(contentsOf: archive.skinProfiles
+            .map { String(format: "%.0f", $0.measuredAt.timeIntervalSince1970) }.sorted())
+        return Json.sha256Hex(parts.joined(separator: "\u{1}"))
+    }
+
+    // MARK: - Export
+
+    /// Build an archive from the vault.
+    static func build(from vault: AccountStore, now: Date = Date()) async throws -> Archive {
+        let data = try await vault.loadData()
+
+        var archive = Archive(exportedAt: now)
+        archive.targets = data.targets
+        archive.checkIns = data.checkIns
+        archive.bodyGoals = data.bodyGoals
+        archive.skinProfiles = data.skinProfiles
+        archive.skinCorrections = data.skinCorrections
+        archive.skinPreferences = data.skinPreferences
+
+        var photos: [Photo] = []
+        for checkIn in data.checkIns {
+            guard AccountStore.isValidBlobIdentifier(checkIn.blobId) else {
+                archive.omissions.append("check-in \(checkIn.id): invalid photo identifier")
+                continue
+            }
+            // A missing photograph is recorded rather than aborting the export.
+            // An archive of the rows whose images have gone is far better than
+            // no archive at all, and the person needs to know which.
+            guard let bytes = (try? await vault.getBlob(id: checkIn.blobId)) ?? nil else {
+                archive.omissions.append("check-in \(checkIn.id): photo not found")
+                continue
+            }
+            photos.append(Photo(
+                blobId: checkIn.blobId,
+                mimeType: "image/jpeg",
+                data: bytes.base64EncodedString()))
+        }
+        archive.photos = photos
+        archive.checksum = checksum(of: archive)
+        return archive
+    }
+
+    static func encode(_ archive: Archive) throws -> Data {
+        try Json.encoder.encode(archive)
+    }
+
+    // MARK: - Import
+
+    /// Parse and validate. Accepts v1 and v2.
+    static func parse(_ bytes: Data) throws -> Archive {
+        guard let archive = try? Json.decoder.decode(Archive.self, from: bytes) else {
+            // Distinguish "not JSON at all" from "JSON that is not ours", since
+            // the two need different advice.
+            if (try? JSONSerialization.jsonObject(with: bytes)) == nil {
+                throw ArchiveError.notJSON
+            }
+            throw ArchiveError.notAnArchive
+        }
+        guard archive.kind == kind || archive.kind == "axis-face-backup" else {
+            throw ArchiveError.notAnArchive
+        }
+        guard archive.version <= version, archive.version >= 1 else {
+            throw ArchiveError.unsupportedVersion(archive.version)
+        }
+        // v1 files carry no checksum, and that is not an error — it is what a
+        // v1 file looks like. Only a checksum that is present and wrong is a
+        // problem.
+        if let stated = archive.checksum {
+            let computed = checksum(of: archive)
+            guard stated == computed else {
+                throw ArchiveError.checksumMismatch(expected: stated, computed: computed)
+            }
+        }
+        return archive
+    }
+
+    /// What a restore would do, without doing it.
+    ///
+    /// Restore is additive and cannot destroy anything, so a dry run is not a
+    /// safety measure — it is an honesty measure. "Restored 0 items, 412
+    /// already present" and "restored 412 items" look identical from the
+    /// outside once the operation has run, and a person restoring onto the
+    /// wrong account needs to find out before rather than after.
+    static func preview(
+        _ archive: Archive,
+        against data: AccountStoreData
+    ) -> RestoreReport {
+        var report = RestoreReport()
+        let targetIDs = Set(data.targets.map(\.id))
+        let checkInIDs = Set(data.checkIns.map(\.id))
+        let goalIDs = Set(data.bodyGoals.map(\.id))
+        let profileStamps = Set(data.skinProfiles.map(\.measuredAt))
+        let correctionIDs = Set(data.skinCorrections.map(\.id))
+
+        for target in archive.targets {
+            if targetIDs.contains(target.id) { report.skipped += 1 } else { report.targets += 1 }
+        }
+        for checkIn in archive.checkIns {
+            if checkInIDs.contains(checkIn.id) { report.skipped += 1 } else { report.checkIns += 1 }
+        }
+        for goal in archive.bodyGoals {
+            if goalIDs.contains(goal.id) { report.skipped += 1 } else { report.bodyGoals += 1 }
+        }
+        for profile in archive.skinProfiles {
+            if profileStamps.contains(profile.measuredAt) {
+                report.skipped += 1
+            } else {
+                report.skinProfiles += 1
+            }
+        }
+        for correction in archive.skinCorrections {
+            if correctionIDs.contains(correction.id) {
+                report.skipped += 1
+            } else {
+                report.skinCorrections += 1
+            }
+        }
+        return report
+    }
+
+    /// Restore into the vault. Additive: it can only gain history.
+    static func restore(
+        _ archive: Archive,
+        into vault: AccountStore,
+        replacePreferences: Bool = false
+    ) async throws -> RestoreReport {
+        var photoByBlob: [String: Photo] = [:]
+        for photo in archive.photos {
+            guard AccountStore.isValidBlobIdentifier(photo.blobId) else {
+                throw AccountStoreError.invalidBlobIdentifier
+            }
+            if photoByBlob[photo.blobId] == nil { photoByBlob[photo.blobId] = photo }
+        }
+
+        // Imported bytes get a deterministic, app-owned filename, so an
+        // untrusted archive cannot replace an existing photograph by reusing a
+        // legitimate-looking identifier. Same rule and same derivation as
+        // BackupManager.restore, deliberately — two different rules for the
+        // same hazard is how one of them ends up wrong.
+        let prepared: [(checkIn: FaceCheckIn, jpeg: Data?)] = try archive.checkIns.map { source in
+            guard AccountStore.isValidBlobIdentifier(source.blobId) else {
+                throw AccountStoreError.invalidBlobIdentifier
+            }
+            var restored = source
+            restored.blobId = "restored_" + AccountStore.accountKey(
+                for: source.id + "\u{0}" + source.blobId)
+            let jpeg = photoByBlob[source.blobId].flatMap { Data(base64Encoded: $0.data) }
+            return (restored, jpeg)
+        }
+
+        return try await vault.updateDataAndPutBlobs { data in
+            var report = RestoreReport()
+            var targetIDs = Set(data.targets.map(\.id))
+            var checkInIDs = Set(data.checkIns.map(\.id))
+            var goalIDs = Set(data.bodyGoals.map(\.id))
+            var profileStamps = Set(data.skinProfiles.map(\.measuredAt))
+            var correctionIDs = Set(data.skinCorrections.map(\.id))
+            var blobs: [String: Data] = [:]
+
+            for target in archive.targets {
+                guard targetIDs.insert(target.id).inserted else {
+                    report.skipped += 1; continue
+                }
+                data.targets.append(target)
+                report.targets += 1
+            }
+
+            for item in prepared {
+                guard checkInIDs.insert(item.checkIn.id).inserted else {
+                    // An existing row is skipped, but its missing photograph
+                    // may still be repaired — the store writes only where the
+                    // destination is absent.
+                    if let existing = data.checkIns.first(where: { $0.id == item.checkIn.id }),
+                       let jpeg = item.jpeg,
+                       AccountStore.isValidBlobIdentifier(existing.blobId),
+                       blobs[existing.blobId] == nil {
+                        blobs[existing.blobId] = jpeg
+                    }
+                    report.skipped += 1
+                    continue
+                }
+                if let jpeg = item.jpeg {
+                    blobs[item.checkIn.blobId] = jpeg
+                    report.photos += 1
+                }
+                data.checkIns.append(item.checkIn)
+                report.checkIns += 1
+            }
+
+            for goal in archive.bodyGoals {
+                guard goalIDs.insert(goal.id).inserted else { report.skipped += 1; continue }
+                data.bodyGoals.append(goal)
+                report.bodyGoals += 1
+            }
+
+            // Skin readings have no identifier — `SkinProfile` is keyed by when
+            // it was measured. That is adequate here because two readings a
+            // person took at the same instant are the same reading, and it is
+            // recorded as an assumption rather than left to be discovered.
+            for profile in archive.skinProfiles {
+                guard profileStamps.insert(profile.measuredAt).inserted else {
+                    report.skipped += 1; continue
+                }
+                data.skinProfiles.append(profile)
+                report.skinProfiles += 1
+            }
+            data.skinProfiles.sort { $0.measuredAt < $1.measuredAt }
+
+            for correction in archive.skinCorrections {
+                guard correctionIDs.insert(correction.id).inserted else {
+                    report.skipped += 1; continue
+                }
+                data.skinCorrections.append(correction)
+                report.skinCorrections += 1
+            }
+            data.skinCorrections.sort { $0.createdAt < $1.createdAt }
+
+            // Preferences are a single value, not a list, so "additive" has no
+            // meaning for them and merging silently would overwrite a choice
+            // the person made after the export. Off unless asked for.
+            if replacePreferences, let preferences = archive.skinPreferences {
+                data.skinPreferences = preferences
+                report.preferencesReplaced = true
+            }
+
+            return (report, blobs)
+        }
+    }
+
+    /// Filename that sorts chronologically and says what it is.
+    static func filename(now: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return "axis-vault-\(formatter.string(from: now)).json"
+    }
+}

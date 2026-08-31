@@ -215,6 +215,11 @@ actor AccountStore {
     private let directoryURL: URL
     private let dataURL: URL
     private let photosDirectoryURL: URL
+    private let snapshotsDirectoryURL: URL
+
+    /// Set when `loadData` had to fall back to a snapshot, so the app can tell
+    /// the person what was lost. Read once through `takeRecoveryNotice`.
+    private var pendingRecovery: VaultSnapshot.Recovery?
     nonisolated private let accountKey: String
     nonisolated private let accessGate: AccountStoreAccessGate
 
@@ -235,6 +240,8 @@ actor AccountStore {
         directoryURL = account
         dataURL = account.appendingPathComponent("axis.json")
         photosDirectoryURL = photos
+        snapshotsDirectoryURL = account.appendingPathComponent(
+            VaultSnapshot.directoryName, isDirectory: true)
         accountKey = key
         accessGate = AccountStoreAccessRegistry.gate(for: key)
     }
@@ -289,16 +296,71 @@ actor AccountStore {
         guard FileManager.default.fileExists(atPath: dataURL.path) else {
             return AccountStoreData()
         }
-        do {
-            return try Json.decoder.decode(AccountStoreData.self, from: Data(contentsOf: dataURL))
-        } catch {
-            throw AccountStoreError.corrupt
+        if let bytes = try? Data(contentsOf: dataURL),
+           let decoded = try? Json.decoder.decode(AccountStoreData.self, from: bytes) {
+            return decoded
         }
+
+        // The live file is unreadable. Before this existed that was the end of
+        // the history -- one bad write, or one release that broke decoding of
+        // an existing field, took every reading the person had ever recorded.
+        // Walk back through the snapshot ring instead.
+        let (recovered, outcome) = VaultSnapshot.recover(
+            in: snapshotsDirectoryURL,
+            now: Date()
+        ) { bytes in
+            try? Json.decoder.decode(AccountStoreData.self, from: bytes)
+        }
+        guard let recovered else { throw AccountStoreError.corrupt }
+
+        pendingRecovery = outcome
+        // Promote the recovered copy so the next load is a normal one. If this
+        // write fails the recovery still stands for this session; it just has
+        // to happen again next launch, which is strictly better than throwing.
+        try? Json.encoder.encode(recovered).write(to: dataURL, options: Self.protection)
+        return recovered
+    }
+
+    /// Whether the last load had to fall back to a snapshot, cleared on read.
+    ///
+    /// Consumed once so the notice is shown once. Silently recovering would be
+    /// worse than not recovering: anything written after the snapshot is gone,
+    /// and someone who is not told will notice later and conclude the app loses
+    /// data at random.
+    func takeRecoveryNotice() -> VaultSnapshot.Recovery? {
+        defer { pendingRecovery = nil }
+        return pendingRecovery
+    }
+
+    /// How the local snapshot ring is doing.
+    ///
+    /// A best-effort mechanism that has quietly failed for months looks exactly
+    /// like one that works, right up until it is needed.
+    func snapshotHealth(now: Date = Date()) -> VaultSnapshot.Health {
+        VaultSnapshot.health(in: snapshotsDirectoryURL, now: now)
     }
 
     func saveData(_ data: AccountStoreData) throws {
         try accessGate.ensureActive()
-        try Json.encoder.encode(data).write(to: dataURL, options: Self.protection)
+        let encoded = try Json.encoder.encode(data)
+
+        // Snapshot the copy that is about to be replaced, not the new one. The
+        // point of the ring is to hold versions known to have loaded, and the
+        // outgoing file is the only one that qualifies -- the incoming one has
+        // never been read back.
+        //
+        // Rate-limited, and the `isDue` check comes first so an ordinary save
+        // does not read the whole file back for nothing.
+        if VaultSnapshot.isDue(in: snapshotsDirectoryURL, at: Date()),
+           let previous = try? Data(contentsOf: dataURL), !previous.isEmpty {
+            VaultSnapshot.write(
+                previous,
+                into: snapshotsDirectoryURL,
+                at: Date(),
+                protection: Self.protection)
+        }
+
+        try encoded.write(to: dataURL, options: Self.protection)
     }
 
     /// Keeps a read-modify-write inside one actor turn. Without this, a Face

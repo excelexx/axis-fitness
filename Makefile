@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability build test
+verify: skin quality stats repeatability vault build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -85,6 +85,16 @@ stats:
 # backwards relationship rather than counting it as validation.
 repeatability:
 	./ios/Tools/verify-repeatability.sh
+
+# The vault: its archive format and its local snapshot ring.
+#
+# Worth its own gate because the vault is the one place in this app where a
+# mistake is unrecoverable -- multi-year history, no server copy. The behaviour
+# checks run against a real temporary directory, because the failures worth
+# catching are filesystem failures.
+vault:
+	./ios/Tools/check-vault.sh
+	./ios/Tools/verify-vault.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only
 # needed when the corpus, the feature set or the training options change.
