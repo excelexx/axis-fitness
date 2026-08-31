@@ -28,6 +28,10 @@ SOURCES=(
   Tools/XCTestShim.swift
 )
 SOURCES+=(Axis/Quality/*.swift Axis/Stats/*.swift Axis/Repeatability/*.swift)
+# Questions and Refusals are Foundation-only, so the real declarations compile
+# here. Preferred over a shim wherever it is possible: a shim is a second copy
+# of a type declaration and it drifts, which is what `make shims` exists for.
+SOURCES+=(Axis/Questions/*.swift Axis/Refusals/*.swift Axis/Bilateral/*.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
     *"+Image.swift"|*"SkinStore.swift") continue ;;
@@ -39,6 +43,10 @@ for file in AxisTests/QualityGateTests.swift \
             AxisTests/StatisticsTests.swift \
             AxisTests/RepeatabilityTests.swift \
             AxisTests/VaultArchiveTests.swift \
+            AxisTests/QuestionCatalogueTests.swift \
+            AxisTests/SkinPoseTests.swift \
+            AxisTests/BilateralTests.swift \
+            AxisTests/SkinFixtures.swift \
             AxisTests/QualityFixtures.swift; do
   [ -f "$file" ] || continue
   out="$WORK/$(basename "$file")"

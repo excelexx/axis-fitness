@@ -728,3 +728,1088 @@ instead of hiding behind a green gate. The shim now mirrors the controller's new
 surface, and `FacePositionObservation` is mirrored rather than the real file
 compiled, because `FaceAutoCapture` reaches `Comparability`, which imports
 UIKit.
+
+---
+
+## 2026-08-31 — item 4: the 84 MVP-filter questions, consumed
+
+The next-actions table above has said "the corpus enumerates them; nothing
+consumes it" since the list was written. It does now, and the shape of the
+result is worth recording because it was not the shape the item implied.
+
+### What the item implied, and what it turned out to be
+
+Read plainly, item 4 is "ship the 84". Built plainly, that is a screen listing
+eighty-four questions, and it would have been false for fifty-five of them. The
+MVP predicate is a statement about the *question* — detectable or marginal at
+the horizon asked about, scale-free, 2D, one or two casual frames, self or
+mirror, short of a medical claim. It says nothing about whether this app can do
+it, and conflating those two is the same overclaim the refusal list exists to
+prevent, pointed the other way.
+
+So the feature is two layers, and the lower one is the point:
+
+- `QuestionPrimitive` — the fourteen measurement primitives the corpus tags
+  rows with, each carrying what Axis actually has (`present`, `restricted`,
+  `absent`), the type that has it, and — for `restricted` — exactly how the
+  implementation is narrower than the corpus's definition.
+- `Question.answerability` — computed as the weakest primitive under the
+  question. Not settable. `QuestionCatalogue` and the generated file cannot
+  raise it, and neither can a screen.
+
+**18 ready, 41 answerable-with-a-stated-narrowing, 25 blocked.**
+
+### The catalogue is generated
+
+The refusal list is twenty-six entries of hand-written copy and that was the
+right trade at twenty-six. Eighty-four rows of eleven classification fields is
+about nine hundred chances to mistype a field nothing downstream would question,
+so `Tools/generate_questions.py` emits the Swift and `make questions`
+regenerates and diffs byte-for-byte. The prose a person has to write is attached
+to the primitive and the evidence class, where there are fourteen and two of
+them instead of eighty-four.
+
+The MVP predicate is transcribed into the generator rather than imported — the
+corpus defines it below the rows, inside an output section that writes files
+when executed — so the gate also asserts the transcription is still a literal
+substring of the corpus. That check exists because a filter that drifts produces
+a catalogue that is internally consistent and wrong, which the byte diff alone
+cannot see.
+
+### The blockers are the roadmap, and they are derived
+
+Two capabilities account for all twenty-five blocked questions:
+
+| Missing | Blocks | Status |
+| --- | --- | --- |
+| `P12` contemporaneous bilateral comparison | 18 | **Open item 3 on this list.** Unblocked, not started. |
+| `P9` girth at a landmark-defined height | 9 | `BodyAnalysisMetricID` declares ten circumferences and withholds all ten. |
+
+Item 3 turns out to be the single highest-leverage thing left: eighteen of the
+eighty-four are waiting on it, it needs no longitudinal registration, and the
+detail screen for each of those eighteen currently names it by hand-free
+derivation. That number came out of the data rather than an estimate, which is
+the argument for building the capability layer rather than a list.
+
+### `make reachable` was green while the screen was unreachable
+
+Worth writing down as its own item, because it is the second time this exact
+class of failure has been paid for and the first fix did not cover this case.
+
+`ProfileView`'s stack is `@State private var path: [YouDestination]` — a
+homogeneous typed path. `QuestionsView` pushed its detail with
+`NavigationLink(value: QuestionRoute(...))`, and a typed path silently discards
+a value of any other type: no crash, no log, the row simply does not respond.
+
+Every gate passed. `check-surfaces-ui.sh` compiled the screen.
+`check-reachable-ui.sh` passed because `QuestionDetailView` is *mentioned* in
+`QuestionsView` whether or not the link works — which is precisely the limit
+that gate prints in its own closing line, "not covered: whether the reference is
+on a path a person can walk". Eighty-four dead rows shipped through ten green
+targets, and the thing that found it was tapping one in the simulator.
+
+Fixed by pushing with `NavigationLink { destination } label:`, which does not go
+through the path, so the feature stays self-contained instead of widening the
+shared router. Recorded in CLAUDE.md's traps.
+
+No new gate for it. A gate that could tell a live link from a dead one would
+have to run the app, and `check-reachable-ui.sh` already says out loud that it
+cannot — the honest fix is the habit, not a tenth grep.
+
+### Gate count
+
+Eleven no-Xcode targets. `make questions` is two: `check-questions.sh` for the
+corpus join and the capability witnesses, `verify-questions.sh` for the sixty
+executed checks over the derivation. Both negative-controlled — a renamed
+witness, a hand-edited generated file, and an absent primitive claiming a
+witness were each confirmed to fail the gate before the gate was kept.
+
+`make verify` passes: 878 tests, 0 failures.
+
+### What is still open from the next-actions list
+
+| Item | Status |
+| --- | --- |
+| 1. Durability | Done and reachable. |
+| 2. Capture quality gate | Built; thresholds still calibrated on a synthetic fixture. |
+| 3. Contralateral-pair question end to end | **Still not started — and now measured: 18 of the 84.** |
+| 4. Widen to the 84 MVP-filter questions | **Done.** Generated, gated, reachable, 26 tests. |
+| 5. Refusal list | Done. 26 questions, gated against the corpus. |
+| 6. Duplicate-capture noise harvesting | Wired. |
+
+Item 3 is the whole honest remainder now, and it is the top blocker by count.
+
+---
+
+## 2026-08-31 — item 3: the contralateral pair, built and then cut back
+
+`ios/Axis/Bilateral/` is `P12`. The previous entry measured that it blocked
+eighteen of the eighty-four; sixteen have moved. The other two need girth as
+well, which is now the only capability blocking anything at all.
+
+**18 ready, 57 answerable-with-a-stated-narrowing, 9 blocked.**
+
+What is worth recording is not that it was built. It is that it was built twice
+as large as it shipped, and each cut was forced by a measurement.
+
+### The confound that sets the whole design
+
+The case for bilateral comparison is that both sides come from one frame, so
+none of the between-session drift applies. That is true and it invites the wrong
+conclusion, which is that no gating applies either.
+
+Turning the head by θ is harmless to a left/right *ratio* under an orthographic
+camera: a point at face-local `u` projects to `u·cos θ` on both sides equally.
+What does not cancel is that a real camera is a finite distance away. At yaw θ,
+half-face width `w`, camera distance `D`, the near side is magnified relative to
+the far side by `(D + w·sin θ)/(D − w·sin θ) ≈ 1 + 2·(w/D)·sin θ`.
+
+At arm's length — `w ≈ 7 cm`, `D ≈ 40 cm` — **a ten-degree turn manufactures
+about 6% of apparent asymmetry.** The lay perceptual threshold for facial
+asymmetry is ~3.4 mm on a ~63 mm interocular distance, under 5%. A barely
+noticeable head turn therefore produces more apparent asymmetry than the
+smallest real asymmetry anyone can see, in a consistent direction that looks
+exactly like a finding. The gates are the feature.
+
+### Cut one: texture, caught by a face drawn symmetric
+
+`SkinFixture` draws a face symmetric to the pixel apart from a fine random
+grain, so "a symmetric face produces no findings" is the strongest negative
+control available. The first version failed it, reporting a texture asymmetry
+on **all five** region pairs.
+
+The floor at that point came from the spread of *brightness* residuals across
+pairs. That is a good estimate of what the lighting correction leaves behind and
+a bad estimate of anything else: roughness is a variance statistic over a
+band-passed field, and band-passing correlates neighbouring pixels, so its
+effective sample size is far below its pixel count. The floor was understated by
+roughly an order of magnitude.
+
+Two fixes followed, and the second is the general one:
+
+- **`BilateralControl`** judges each pair against the spread of the *same
+  statistic* across the other pairs. Region pairs share the frame but not any
+  one condition, which makes them a negative control needing no reference value
+  — the same move `ChangeReport` makes across time, taken across the face.
+- **Scaled by sample size.** The pairs are not exchangeable: a crow's-feet patch
+  is a fraction of a cheek and its statistic is noisier by construction.
+  Assuming otherwise left two findings standing on the smallest two regions.
+
+That took it from five spurious findings to zero for colour, and from five to
+two for texture. Two is not zero, and the mechanism was understood but the
+correlation factor was not measured — so texture is withheld rather than
+tuned until the fixture went quiet. Fitting a constant to one drawing would have
+produced a floor calibrated to a cartoon.
+
+### Cut two: shape, caught by real photographs
+
+The pose gate estimated yaw two ways — from the nose tip's offset off the
+midline, and from the contour's half-widths — and required them to agree.
+
+Run over the twenty-one images in a real simulator photo library, Vision located
+nine faces. **The two estimators agreed on none of them**, and the nose-based
+one returned 34°, 43° and 60° for photographs that are plainly front-on.
+
+The cause is upstream, and the numbers are unambiguous. In the face-local frame,
+on near-frontal shots:
+
+| file | noseU | browU | mouthU | chinU |
+| --- | --- | --- | --- | --- |
+| IMG_0007 | 0.179 | −0.013 | −0.007 | −0.017 |
+| IMG_0009 | 0.344 | 0.072 | 0.059 | 0.031 |
+| IMG_0011 | 0.299 | 0.099 | 0.094 | 0.082 |
+| IMG_0016 | 0.277 | 0.040 | 0.059 | 0.046 |
+
+Brow, mouth and chin find the midline to within 0.02–0.1 interocular units. The
+`noseTip` landmark is out by 0.18–0.34 — 11 to 22 mm — with an inconsistent
+sign. Dividing that by a 0.32 lever arm is measuring the landmark's own error.
+
+**The synthetic fixture could not have caught this**, because it draws the nose
+exactly on the midline by construction. That is a limit of testing against
+drawings worth remembering: a fixture cannot falsify an assumption it was built
+from.
+
+So shape is withheld too, and colour — which barely depends on pose — carries
+the feature alone. Spun out as a task against the landmark; fixing it re-enables
+shape by changing one line in `BilateralMeasure.hasGroundedNoiseModel`.
+
+### What shipped
+
+One measurement: regional erythema, per mirrored region pair, with
+
+- a lighting decomposition into a global tilt (median across pairs, so one
+  affected region cannot be counted as the lighting and erase itself) and
+  per-pair residuals, refusing outright past a 25% brightness difference;
+- an in-frame control per measurement, scaled by sample size;
+- four outcomes — withheld, indistinguishable, **below perception**, present.
+  The third exists because every face is asymmetric under a precise enough
+  measurement, and a tool that reports every measurable difference to someone
+  already anxious about their face is not a measurement tool.
+
+The whole-side component is reported separately rather than folded in: a person
+genuinely more sun-damaged down one side and a person standing next to a window
+are not separable from one frame, and `G04` is exactly that question. Saying so
+is the honest answer.
+
+### A note on handedness, now settled
+
+`BilateralSide` is frame-relative and never names an anatomical side, because
+`SkinLandmarks` clamps its roll denominator with
+`max(1, rightPupil.x - leftPupil.x)`, which is only safe if Vision names eyes by
+image side rather than anatomically. Measured on all nine located faces:
+`leftPupil.x < rightPupil.x` every time. **The clamp is safe.** The hedge in
+`BilateralSide` can be relaxed, though the design — a person marks their own
+side rather than the app inferring one — is worth keeping regardless.
+
+### Vision does not run in the simulator
+
+Every `VNDetectFaceLandmarksRequest` on the iOS Simulator fails with
+`com.apple.Vision` code 9, *"Could not create inference context"*. The model
+cannot load there. It works on macOS, which is why the harnesses can drive it.
+
+This is now in CLAUDE.md's traps, because CLAUDE.md tells agents to verify in
+the simulator and this makes every face-dependent screen look broken. It also
+produced a real bug: the error is a bridged `NSError`, so
+`error as? LocalizedError` is nil, and the fallback message blamed the user's
+photograph for an environment failure — sending them off to take a better one
+that would fail identically.
+
+### Gate count
+
+Twelve no-Xcode targets. `make bilateral` is 86 executed checks, most of them
+negative controls. `make verify` passes: 899 tests, 0 failures.
+
+### What is still open
+
+| Item | Status |
+| --- | --- |
+| 1. Durability | Done. |
+| 2. Capture quality gate | Built; thresholds still calibrated on a synthetic fixture. |
+| 3. Contralateral pair | **Colour shipped. Shape and texture withheld, each behind a named, measured gap.** |
+| 4. The 84 MVP questions | Done. |
+| 5. Refusal list | Done. |
+| 6. Duplicate-capture noise harvesting | Wired. |
+
+The two gaps that would buy the most now, in order:
+
+1. **The `noseTip` midline landmark.** Re-enables shape comparison for the
+   whole bilateral set, and is a landmark-selection problem rather than a
+   modelling one.
+2. **A measured test-retest figure for bilateral readings.**
+   `BilateralNorms.bilateralTestRetest` is `.notMeasured` and it is what
+   texture, area and any trend over time all wait on.
+   `Repeatability/NoiseHarvest` already collects this shape of data; the
+   prompted-rescan rule applies unchanged.
+
+---
+
+## 2026-08-31 — the nose is not the midline, and two shipped defects behind it
+
+Follow-up to the bilateral entry, which withdrew shape comparison because two
+yaw estimators disagreed on all nine real faces. The cause is now measured, and
+it was not in the estimator.
+
+`Tools/InspectLandmarks.swift` is the harness — `make landmarks PHOTOS=<dir>`.
+It runs Vision against a directory of photographs and prints every landmark in
+the face-local frame. It is not part of `make verify` and cannot be: there are
+no photographs in this repository and there should not be.
+
+### `noseTip` is off the midline, and no choice of point fixes it
+
+Over the nine faces Vision located, mean `|u|` in the face-local frame where the
+midline is `u = 0`:
+
+| reference | mean | median | worst |
+| --- | --- | --- | --- |
+| `noseTip` | **0.551** | 0.290 | 1.653 |
+| crest mean | 0.313 | 0.102 | 1.158 |
+| nose centroid | 0.279 | 0.086 | 1.105 |
+| mouth centre | 0.341 | 0.074 | 1.586 |
+| chin | 0.406 | 0.064 | 1.833 |
+| brow centre | 0.062 | 0.049 | 0.183 |
+| **inner canthi midpoint** | **0.036** | 0.026 | 0.082 |
+
+Answering the three questions the task asked:
+
+1. **`max(by: { $0.y < $1.y })` picks the right end.** After the y-flip the
+   largest `y` is the lowest point on screen, which is the tip. It is not
+   inverted.
+2. **Vision's `noseCrest` is not a midline structure.** It drifts steadily
+   off-centre as it descends — about 0.02–0.16 at the bridge, 0.17–0.35 at the
+   tip — in the same direction on every near-frontal face. So the *correct*
+   anatomical end is necessarily the *most* off-centre one, and no point along
+   the crest recovers a midline. A different landmark is required, not a
+   different point on this one.
+3. **Two other consumers.** `SkinFrame.noseV` uses only the vertical component
+   and is unaffected — asserted now in `SkinPoseTests`. `QualityFraming
+   .estimateYaw` used the horizontal component and was badly affected.
+
+Note the inner canthi are the best reference and the *pupil midpoint the frame
+already uses* is nearly as good — brow, mouth and chin all cluster near zero.
+The frame was never the problem. **The nose was, and only ever as a horizontal
+reference.** So nothing about the midline changed; what changed is that nothing
+uses the nose horizontally any more, and `noseTip` now carries the table above
+in its documentation so the next person does not try again.
+
+### Defect one: every front-on face was told to look straight at the camera
+
+`QualityFraming.estimateYaw` computed yaw as the nose's offset from the pupil
+midpoint, normalised by interocular distance, times 78. On the six faces Vision
+independently classified as frontal it returned **15.7, 24.6, 15.7, 18.0, 22.6
+and 16.5 degrees**, against thresholds of 12 marginal and 24 disqualifying. All
+six fired `.posed` — *"Head turned. Look straight at the camera."* — and one was
+disqualified outright.
+
+It was honestly documented as a proxy and marked
+`PROVENANCE: [inference] — never validated against a measured pose`. It simply
+had never been validated, and it was wrong.
+
+Replaced with `VNFaceObservation.yaw`, which Vision has reported all along and
+which `FaceAutoCapture` was already using. It is coarsely quantised — the
+observed values are 0, ±45 and ±90, nothing between — so it cannot support a
+fine angle and answers exactly the question this gate asks, which its own
+comment already said was "near frontal or not". Against the unchanged
+thresholds 0 passes and 45 disqualifies. `nil` skips the yaw half of the check
+rather than guessing.
+
+### Defect two: every real face was disqualified for roll
+
+`SkinAnalysis` passed `geometry.roll * 180 / Double.pi` into the framing gate.
+`geometry.roll` is already in degrees. A 5.8° roll arrived as **334°**; the roll
+thresholds are 10 and 22, so all nine faces were disqualified for roll alone,
+independently of the yaw defect.
+
+### Why neither was caught, which is the durable lesson
+
+`SkinFixture` draws both pupils at the same height and the nose exactly on the
+midline. Its roll is 0, and 0 × 57.3 is 0. Its nose offset is 0, so the yaw
+estimator returned 0 and every test agreed with it.
+
+**A fixture cannot falsify an assumption it was built from.** `SkinPoseTests`
+therefore builds its own `SkinFacePoints` — rolled, and with the nose displaced
+— rather than using the fixture, and asserts the units at every hop.
+
+### Measured before and after, same nine photographs
+
+| | flagged "Head turned" |
+| --- | --- |
+| before | **9 of 9** |
+| after | **4 of 9** |
+
+The four are correct: Vision yaw 45 on one, ±90 on two profile shots, and one
+genuine 35° roll. The five front-on upright faces now pass cleanly.
+
+### Shape comparison stays withheld, and now the reason is quantitative
+
+The pose estimator is sound now, and it is still not enough. Vision quantises
+yaw to 0, ±45 and ±90, so a reported 0 covers everything up to about 22 degrees
+— and 22 degrees manufactures roughly **19%** of apparent asymmetry through
+perspective, far more than the ~5% lay perceptual threshold. A floor built on
+that bound would be so wide nothing could ever clear it, which is a capability
+that finds nothing rather than one that is honest.
+
+So `BilateralMeasure.hasGroundedNoiseModel` is unchanged: colour only. What
+would restore shape is a *continuous* yaw — a 3D fit, catalogued as
+`face.3ddfa-v2` and marked ASSESS — not a better landmark. That is a different
+and larger piece of work than this entry expected to hand over, and it is the
+honest size of it.
+
+What did improve: `BilateralPose` no longer reports a fabricated angle, and
+`SymmetryView` no longer displays one. It says "near enough straight on,
+reported coarsely" or "turned about 45°", which are both true.
+
+### Gate count
+
+Twelve no-Xcode targets, plus `make landmarks`, which takes a directory and is
+not a gate. `make verify` passes: **912 tests, 0 failures.**
+
+---
+
+## 2026-08-31 — the bilateral comparison, measured against real photographs and withdrawn
+
+`make photos PHOTOS=<dir>` runs the whole face pipeline over a directory of
+photographs: invariants that must hold for any face, the distribution of every
+published statistic against its threshold, a mirror-invariance property test, a
+perturbation suite, and a positive control. It is not part of `make verify` and
+cannot be — no photographs live here.
+
+It was written to answer one open caveat and it answered several questions
+nobody had asked, including whether the feature it was pointed at works. It does
+not.
+
+### What it established, in order
+
+**1. A measured test-retest figure, where there had been none.**
+`BilateralNorms.bilateralTestRetest` was `.notMeasured`. Mirroring a photograph
+mirrors the subject, the light and the lens together; Vision then re-detects the
+face independently and every regional statistic is recomputed over different
+pixels. That is a real re-measurement with pose and expression held fixed — a
+lower bound. Over nine faces: erythema median 0.021, p90 0.040 as a fraction.
+
+**2. Melanin is five times noisier than erythema, so pigment came out.**
+Median 0.102, p90 0.177 over the same photographs and the same masks. Three of
+the four pigment differences large enough to report were 0.125 to 0.209: at or
+below the channel's own noise. The mechanism is plain — `erythemaIndex` is a
+ratio between channels so illumination largely cancels, `melaninIndex` is closer
+to an absolute reflectance and does not. Added and withdrawn the same day.
+
+**3. The lighting gate was not a reproducible decision.** One photograph sat at
+a tilt of 0.185 one way round and 0.246 the other, straddling the 0.220 refusal,
+so whether its comparisons were admitted depended on which way the image was
+flipped. The gate now fails closed by the measured worst tilt movement (0.060).
+
+**4. Comparing an optical density by ratio reintroduces the exposure dependence
+the index cancels.** This was a real design error. `erythemaIndex` is
+`100·(1.335·log₁₀Rᵣ − log₁₀R_g)`, so scaling both channels by `k` shifts it by
+`33.5·log₁₀ k` — **identically on both sides**. The difference is invariant; the
+fraction is not, because the mean in its denominator moves. Measured: a 6%
+exposure change moved a regional index of ~8.9 by ~0.85, shrinking every
+fractional difference by ~9%. `BilateralMeasure.ComparisonBasis` now compares
+log-domain quantities by subtraction and linear ones by ratio.
+
+**5. A pair was acting as its own control.** Injecting a flush into one cheek
+raised the control's spread from 0.55 to 2.20 index points — the effect
+inflating the floor it then had to clear. `BilateralControl` is leave-one-out
+now, and `minimumPairs` went from three to four: on a three-pair face the
+injection moved the control's *centre* from −0.47 to −0.90, so the centre
+followed the injection and the residual vanished.
+
+### And then the positive control, which is why it is all withdrawn
+
+Every negative control passed at every stage. That is exactly the problem: a
+negative control is satisfied perfectly by a pipeline that reports nothing.
+
+So: inject a known flush into one cheek of a real photograph — 12 of 255 on the
+red channel, inside the skin gate, a visible change — and require it to be
+found, on the right side, and to survive a small re-take.
+
+It is found, on the right side. It does not survive.
+
+| | measured left/right difference, index points |
+| --- | --- |
+| baseline | +0.13 |
+| **with the flush injected** | **−2.32** |
+| flush, exposure +6% | **−0.14** |
+| flush, exposure −6% | **−3.30** |
+
+A six percent exposure change moves the answer across a range wider than the
+injected signal. Two mechanisms, both measured, neither closable by a constant:
+
+- **Clipping.** Subtraction removes exposure dependence exactly, until a
+  highlight clips. The signature is unmistakable: +6% drifts the difference by
+  0.14 at the median and 0.59 at worst; −6% by 0.03 and 0.07.
+- **Regions overlap.** `SkinRegions` assigns a pixel to every region whose
+  ellipse contains it, so a change confined to one cheek also lands in the smile
+  line and the jaw. The control's premise — the other pairs share the frame but
+  not the condition — fails near a boundary.
+
+An answer that changes with the exposure of the same scene is arbitrary, not
+merely uncertain. So **nothing is compared**: `hasGroundedNoiseModel` is false
+for all seven measurements, `P12` is `.absent` again, and the eighteen bilateral
+questions are blocked. Counts are back to **18 ready / 41 narrowed / 25
+blocked**, with `P12` the larger blocker.
+
+The engine still reads every pair and withholds every comparison, and the tests
+assert both halves. A module that stopped measuring could not be re-enabled.
+
+### What would unblock it, in order of tractability
+
+1. **Non-overlapping region masks.** A pixel should belong to one region. This
+   is the cheapest of the three and it is what makes the control's premise true.
+2. **A clipping gate.** Refuse frames with saturated skin inside a measured
+   region. The specular share already exists and its threshold (12% of a region)
+   is far too loose to catch this.
+3. **A real test-retest figure** from prompted duplicate captures through
+   `Repeatability/NoiseHarvest`. The mirror bound understates it and always will.
+
+### Two shipped defects fixed on the way
+
+Both in the capture-quality gate, both invisible to the fixture, both found by
+running against faces:
+
+- **Every front-on photograph was told "Head turned. Look straight at the
+  camera."** `QualityFraming.estimateYaw` derived yaw from the nose tip's offset
+  from the midline and returned 15.7° to 24.6° on the six faces Vision
+  independently classified as frontal, against thresholds of 12 and 24. Now
+  taken from `VNFaceObservation.yaw`.
+- **Every real face was disqualified for roll.** `SkinAnalysis` passed
+  `geometry.roll * 180 / Double.pi` when `roll` was already degrees; 5.8° arrived
+  as 334°, against a threshold of 22°.
+
+Measured before and after on the same nine photographs: **9 of 9 flagged → 4 of
+9**, and the four are correct.
+
+### Gate count
+
+Thirteen no-Xcode targets, plus `make landmarks` and `make photos`, which take a
+directory and are not gates. `make verify` passes: **914 tests, 0 failures**.
+`make photos` runs 336 invariant checks over nine faces.
+
+---
+
+## 2026-08-31 — the first two unblockers, built and measured
+
+The previous entry named three things that would unblock the bilateral
+comparison, in order of tractability. The first two are done. The third needs
+the app in people's hands and is untouched.
+
+### 1. Disjoint region masks — `BilateralRegions`
+
+`SkinRegions.build` assigns a pixel to **every** region whose ellipse contains
+it. Correct for the skin readout, fatal for a control: `BilateralControl` judges
+one pair against the others on the premise that they share the frame but not the
+condition, and overlapping masks mean a flush confined to one cheek also lands
+in the smile line and the jaw.
+
+**`SkinRegions` was not changed.** `SkinWeights` is trained on a simulator of
+`SkinFeatureExtractor`, which measures over those masks; narrowing them would
+shift every feature the model was fitted to and decalibrate the skin readout
+silently. The disjoint version is scoped to the bilateral module.
+
+Resolution assigns each pixel to the region it sits furthest inside, by
+normalised radius rather than distance to centre — the regions differ enough in
+size that a pixel deep inside a cheek can be nearer the centre of a crow's-feet
+patch. Midline regions compete and are then discarded, so a pixel shared between
+a cheek and the nose is *excluded* rather than handed to the cheek.
+
+Measured on the sample: 227 to 2153 pixels per face were claimed twice before
+resolution. A symmetric fixture resolves evenly, within 12% per pair, which the
+verifier asserts — resolution that introduced its own handedness would be worse
+than the overlap it fixes.
+
+One side effect worth recording: on turned faces the jaw pair resolves very
+unevenly (1092 against 25 on a 45° face), which `supportIsBalanced` then
+withholds. That is the gate working, but it costs a pair on frames that had four.
+
+### 2. A clipping gate
+
+Subtraction cancels exposure exactly — `erythemaIndex` shifts by `33.5·log₁₀ k`
+identically on both sides — right up to the point a channel saturates, and then
+it fails completely, because a clipped pixel stops moving with the exposure.
+
+That is what the earlier asymmetry was: +6% exposure drifted a regional
+difference by 0.14 at the median and 0.59 at worst, −6% by 0.03 and 0.07.
+
+`refuseAboveClippedShare` is 1% of a region, tested **per channel** at 250 —
+not on luma, because a warmly lit face clips red while green and blue are still
+in range, and red is the channel `erythemaIndex` weights at 1.335. The specular
+gate did not catch this and could not: it thresholds at 12%, the right order for
+"under a highlight" and two orders too loose for "the invariance no longer
+holds".
+
+Refused as `.overexposed` rather than `.unevenLight`, because they are different
+things to do about it. Someone told one side is brighter moves; someone told
+they are overexposed reduces the light.
+
+### What that changed, and what it did not
+
+It did not make the comparison shippable. `hasGroundedNoiseModel` is still false
+for every measurement and `P12` is still `.absent`.
+
+What it produced instead is a complete characterisation of what a photograph has
+to be. Over the same nine faces, **none is eligible for a bilateral colour
+comparison at all**:
+
+| ineligible because | faces |
+| --- | --- |
+| midline incoherent (profiles, one strongly rolled) | 4 |
+| lit unevenly beyond the effective threshold | 3 |
+| overexposed — clipped skin inside a measured region | 1 |
+| paired regions too unequal after resolution | 1 |
+
+Zero of nine. That is not a failure of the harness and the harness does not
+report it as one; it prints the reasons and says that a set taken under even,
+unclipped light would be needed to exercise the positive control at all.
+
+It is, though, the most useful single number this work has produced. The gates
+required to make the measurement valid exclude every ordinary photograph in a
+normal camera roll. A feature that only works on photographs taken specifically
+for it is a feature that has to *ask* for them — which is exactly what
+`SymmetryView` tells people to do, and now there is evidence for how strictly it
+has to be followed.
+
+### Gate count
+
+`make verify` passes: **916 tests, 0 failures**. `make bilateral` is 110
+executed checks. `make photos` runs 314 invariant checks over nine faces.
+
+---
+
+## 2026-08-31 — the subject was missing, and the catalogue was overclaiming by half
+
+`Question.answerability` was computed from `QuestionPrimitive` alone: does Axis
+have landmark geometry, regional colour, blob counting. That is one of two
+questions and it was answering as though it were both.
+
+A primitive is only ever available **for some anatomy**. The catalogue was
+reporting eighteen questions as answerable today. Among them:
+
+| question | claimed on | actually |
+| --- | --- | --- |
+| *can I lift my arm higher than last week* | `P3`, landmark angles | the witness is `SkinLandmarks`, which finds **faces** |
+| *are my eyes less red than yesterday* | `P4`, regional colour | the sclera is an **occluder**, cut out before any colour is read |
+| *is my hairline lower after FFS* | landmark geometry | Vision reports no trichion; `foreheadHeight` is the constant `0.95` |
+| *how many hairs did I lose in the shower* | `P5`, blob counting | that counts blobs **inside a registered facial ROI** |
+| *is my midline off* | landmark geometry | there is no dental landmark of any kind |
+
+Every one was a confident claim that Axis could answer a question whose subject
+it cannot see.
+
+### `QuestionSite`
+
+A second axis of availability with the same three states, so the two combine
+without a special case. Fourteen sites; two are present, three restricted, nine
+absent. Each present or restricted site names a witness the gate greps for, and
+each absent one owes a reason.
+
+`Question.answerability` is now the weakest of *every primitive* **and** the
+site. `isBlockedBySite` separates "Axis has no measurement for this" from "Axis
+cannot see the part of you this is about", because those send a person somewhere
+different and the second is the more surprising.
+
+### The correction
+
+| | before | after |
+| --- | --- | --- |
+| ready | 18 | **9** |
+| narrowed | 41 | **31** |
+| blocked | 25 | **44** |
+
+Nine of the eighteen "ready" questions were false claims. Every question that
+remains ready is about a face, which is asserted rather than observed — it is
+the only subject Axis sees without a caveat.
+
+Where the eighty-four actually point:
+
+| subject | questions | |
+| --- | --- | --- |
+| body silhouette | 20 | restricted |
+| facial landmarks | 12 | present |
+| facial skin | 12 | present |
+| limb girth | 6 | absent |
+| hair | 5 | absent |
+| skin, site unstated | 5 | restricted |
+| hairline | 4 | absent |
+| skin off the face | 4 | absent |
+| teeth, extremities, occluded surfaces, not-an-observable | 3 each | absent |
+| a pointed-at patch | 3 | restricted |
+| something not on you | 1 | absent |
+
+Twenty-four of eighty-four are about a face. That is the honest shape of a face
+app pointed at a corpus of questions about whole people.
+
+### Why the assignment is a table
+
+The corpus's `target` column is free text written for a human — "scleral vessel
+redness", "trichion position", "whole physique". Keyword-matching it would be a
+guess dressed as a derivation, and guessing wrong is exactly the overclaim this
+exists to stop. So it is one token per question in
+`Tools/generate_questions.py`, emitted into the generated catalogue and gated
+both directions: a row that passes the MVP filter with no site fails the build,
+and a site naming a row that no longer passes fails it too.
+
+Three negative controls, all firing: a dropped site entry, an absent site
+claiming to be present, and a witness renamed out from under one.
+
+### A parser bug found by its own negative control
+
+The second control did not fire at first. The gate's switch parser only
+collected cases from lines beginning `case .`, so a case list wrapped across two
+lines —
+
+```swift
+case .facialFeatureSurface, .hairline, .hair, .teeth, .bodySkin,
+     .limbGirth, .extremity, .external, .notAnObservable:
+```
+
+— lost everything after the break, and four sites went unchecked. A gate that
+reads source has to parse the shape the source is actually written in. Fixed,
+and the control now fires.
+
+### Gate count
+
+`make verify` passes: **919 tests, 0 failures**. `make questions` is 80 executed
+checks plus the corpus join.
+
+---
+
+## 2026-08-31 — the skin readout, run against faces for the first time
+
+`make photos` now runs the whole skin pipeline — extractor, feature vector,
+sign scores — and prints the readout the app would actually show. It is the
+product's flagship measurement and it had never been run against a face:
+`verify-skin.sh` exercises it on drawn fixtures, which is the same blindness
+that hid two pose defects.
+
+The good news first: it works. Fifty-three of fifty-seven features vary across
+faces, the signs discriminate with spreads of 13 to 45 points, and the
+confidences move sensibly with frame quality. This is not a broken feature.
+
+It had one bug that mattered a great deal, and it was visible the moment the
+numbers were laid side by side.
+
+### Every user was being told they had moderate under-eye puffiness
+
+`eyeBags` read **40 to 62 across nine different faces** and never once reached
+`clear` or `mild`. The cause:
+
+```swift
+bagShadow: clamp01(mean(shadows) / max(1, unit * 0.06))
+```
+
+`dip` is a difference of row-mean luma, in 0..255. `unit` is the interocular
+distance **in pixels**. Dividing a brightness by a length is dimensionally
+meaningless, and for a typical face the divisor came out near 3.4 — so any dip
+over about three luma units clamped to 1.0.
+
+Measured over nine faces, the dip runs **11 to 57 luma units**, median 18. All
+nine saturated. `eyeBagShadow` carries weight 0.40 in the sign, so it
+contributed a constant **forty severity points to every person**, which is
+precisely where the sign sat.
+
+The irony is three lines above it. The row-count floor exists because narrow
+rows "manufacture a dip in every profile, **which would report an eye bag on
+everyone**". The hazard was seen, guarded, and then delivered by the divisor.
+
+Normalised by `pronouncedShadowLuma = 40.0` — the order of a shadow plainly
+visible in a photograph. `eyeBagShadow` now spans 0.274 to 1.000, and the sign
+moved from *8 moderate, 1 marked* to *8 mild, 1 moderate*, which is a plausible
+reading of nine young adult faces.
+
+### Why nothing caught it, and the check that now does
+
+Every skin test asserts a **relative** property: more shadow scores higher. Two
+saturated values satisfy that perfectly. A fixture drawn with controlled amounts
+cannot fail an absolute-scale bug, and a relative assertion will not either.
+
+So: **no feature may hold the same value on every face.** A feature that does
+not vary across different people is not measuring those people; it is reporting
+its own constant, and every sign leaning on it runs on a prior. Opt-out is by
+name with a reason, the way `check-reachable-ui.sh` handles screens.
+
+It found three more immediately.
+
+### Three silent detectors, and one honest vendor constant
+
+| feature | value on 9/9 | |
+| --- | --- | --- |
+| `poreDensityNose` | 0.000 | detector returns nothing on any real nose |
+| `poreSizeNose` | 0.000 | same detector |
+| `vesselDensity` | 0.000 | same class of failure |
+| `landmarkConfidence` | 1.000 | **not a defect** — Vision reports 1.00 for every located face |
+
+The first two carry 0.56 of the `pores` sign between them, which is why
+**`pores` scored `clear` on 9 of 9 faces**, median severity 0. The app tells
+everyone their pores are clear regardless of their skin. `smileLines` is in the
+same state for a different reason — its features are not pinned but sit near
+zero.
+
+All four are named in the allowlist with reasons and spun out as a task. Naming
+them is the point: the gate now fails if a fifth appears, and fails again the
+moment one is removed from the list without being fixed.
+
+The `landmarkConfidence` entry is worth keeping visible for a different reason.
+It is constant because Vision's output is, which means the term
+`SkinSigns.score` multiplies periorbital confidence by never does anything.
+
+### A band label the score cannot support
+
+`SkinSignScore.severity` documents itself as *"comparable across days for one
+person, not between people"*. The readout renders it as a number out of 100, a
+progress bar, and a coloured population-shaped badge — CLEAR, MILD, MODERATE,
+MARKED — with no caveat anywhere on the row.
+
+Measured, six of fourteen signs never leave one band across nine different
+faces. Four never reach `clear`; two never leave it. Those labels are not
+grading people.
+
+Not changed yet, because the fix is a product decision rather than a bug fix:
+either the bands get a population calibration this repository has no data for,
+or the readout stops using population words and presents the number as the
+within-person baseline it actually is. Recorded here with the evidence so the
+choice is made deliberately.
+
+### Gate count
+
+`make verify` passes: **919 tests, 0 failures**. `make photos` runs 314
+invariant checks over nine faces, and now covers the skin readout.
+
+---
+
+## 2026-08-31 — three silent detectors: two broken, one working
+
+Follow-up to the pinned-feature finding. All three are resolved; the answers
+were not the same.
+
+### `pores` — the noise floor included the signal
+
+`measurePores` estimated its noise as `percentile(magnitudes, 0.5)` — the
+**median** band-pass magnitude over the same region the pores are in. So the
+pores contributed to the estimate of the noise they were being measured
+against, and the threshold rose with the signal.
+
+Measured on the fixture, drawing more pores raised the median from 0.95 to 1.53
+and the threshold from 4.74 to 7.65. The reported density ran:
+
+| drawn pores | 0.0 | 0.3 | 0.6 | 0.9 |
+| --- | --- | --- | --- | --- |
+| density | 3.94 | 3.94 | 7.88 | **3.94** |
+
+Non-monotonic, with the most porous nose scoring the same as a clear one. On
+real faces `noise * 5` came out at 5.4 to 10.5 while the 96.5th percentile of
+darkness was 2.7 to 7.8 — **the threshold sat above the data on seven of nine
+faces**, so nothing could ever be counted.
+
+Estimating the floor at the quarter-percentile — ordinary skin between the
+pores, which is what a noise floor is meant to describe — makes the fixture
+monotonic and real faces vary from 0 to 13.6. The guard still exists for its
+original purpose and no longer chases what it is guarding.
+
+The `/8` divisor was re-derived to `/24`: it had been chosen against a
+measurement that never fired. The zero point is deliberately **not** taken from
+the fixture, whose default grain clusters into pore-shaped blobs and reads 11.8
+with no pores drawn, while four of nine real faces measure exactly zero.
+
+`pores` moved from **9/9 clear** to 7 clear, 2 mild. It grades now.
+
+### `vesselDensity` — a threshold above every possible input
+
+The ridge threshold had been raised from 0.35 to 0.6, with the reasoning that
+"a value this high is a genuine linear structure, not the strongest speck of
+grain". Conservative in intent; unreachable in fact.
+
+`SkinFixture` had no way to draw a linear red structure, and diffuse `redness`
+is not a substitute — the detector looks for ridges and a uniform flush raises
+none. So no test and no photograph had ever put a vessel in front of it. Adding
+that capability settled it in one run:
+
+| drawn vessels | 0 | 4 | 10 | 20 | 40 |
+| --- | --- | --- | --- | --- | --- |
+| max ridge strength | 0.006 | **0.585** | 0.487 | 0.465 | 0.465 |
+
+Unambiguous, deliberately drawn telangiectasia peaks at 0.585. The threshold was
+above every input the detector can receive; the feature was a constant zero by
+construction. Real faces reach 0.429 at most.
+
+Restored to 0.35, which separates cleanly — zero pixels on a clean fixture, 25
+with four vessels drawn — and `verify-skin.sh` now proves it fires.
+
+### `smileLines` — working correctly, and the fixture was the problem
+
+The third suspicion was wrong, which is worth recording as clearly as the two
+that were right.
+
+`SkinFixture` could not draw a nasolabial fold either, so `smileLines` had no
+behavioural test. Adding one appeared at first to show a detector barely
+responding — severity 10 to 12 across the full range.
+
+That was my fold, not the detector. `SkinRegions` places the nasolabial ellipse
+at `u = ±0.46 ± 0.20`, and I had drawn from beside the nostril, mostly outside
+it. Placed from the region geometry instead:
+
+| fold depth | 0.0 | 0.3 | 0.6 | 1.0 |
+| --- | --- | --- | --- | --- |
+| severity | 10 | 22 | 50 | **67** |
+
+So `smileLines` reads `clear` on nine real faces because those faces are young
+adults with no visible folds. **That is the correct answer**, and it had simply
+never been demonstrated.
+
+### What the gates hold now
+
+`make skin` is 84 checks, up from 78. Four are new and each is
+negative-controlled — reverting the vessel threshold to 0.6 fails "drawn vessels
+are detected at all", and reverting the pore noise estimator to the median fails
+"pore density never falls as pores are added".
+
+The added ones are absolute or multi-point, not single relative comparisons. The
+old pore check —"openings raise pore visibility" — passed throughout, because
+the two amounts it compared happened to straddle the one place the broken
+detector rose.
+
+`make photos` now reports **56 of 57 features varying**, with one pin left:
+`landmarkConfidence`, constant because Vision reports 1.00 for every face it
+locates. That is the vendor's output, not a defect, and it means the term
+`SkinSigns.score` multiplies periorbital confidence by never does anything.
+
+`make verify` passes: **919 tests, 0 failures.**
+
+### The pattern across all three
+
+Every existing skin test asserts a relative property between two fixture
+settings. Three detectors were silent and all three survived that, because a
+relative comparison is satisfied by two identical wrong answers, and because a
+fixture can only exercise what it can draw.
+
+The additions that catch this class: multi-point monotonicity rather than a
+single pair, positive controls that prove a detector fires at all, and the
+cross-face variation check in `make photos`. A fixture that cannot draw the
+thing is indistinguishable from a detector that cannot see it — and until this
+week, both were true here and neither was visible.
+
+---
+
+## 2026-08-31 — the orchestrator, and a confidence a quarter of which was a constant
+
+`make photos` now runs `SkinAnalysis.analyse` — the whole orchestrated result,
+not just the extractor. It is pure once the pixels are in hand, so the layer
+that merges frames, applies the reliability gate, runs the model, builds a
+routine and writes the headline can be exercised on a real photograph without a
+vault or a camera. None of it ever had been.
+
+### It works, and it works well
+
+Nine faces produced nine plausible readouts: four distinct skin-type codes
+(`ORPT`, `DRNT`, `ORNT`, `?RPT`), different leading signs, different routines,
+and the colour-cast reliability finding firing on three indoor shots without
+blocking them.
+
+The abstain path is particularly good. One face came back `?RPT` — *"Skin type
+unclear from this scan… The reading could not settle oil and moisture from this
+photograph, so nothing below depends on it"* — with a primary confidence of 0.55
+and a routine that leans only on the axes that did commit. That is the product
+behaving exactly as its documentation says it should.
+
+### The defect: a confidence with a floor it could not fall below
+
+The composite was a weighted sum of four terms:
+
+```
+0.35·frameQuality + 0.25·landmarkConfidence
+  + 0.25·(regionsUsed/total) + 0.15·(1 − missing/total)
+```
+
+Two of those could not fall.
+
+`landmarkConfidence` is pinned at 1.000 by Vision on every real face, so **0.25
+was contributed unconditionally**. And `SkinFrameQuality` is measured over the
+whole raster rather than over the face — so greying out half a face *raised* it,
+from 0.89 to 0.95, because the flat area improved the exposure and clipping
+statistics.
+
+Measured by occluding a located face from one side:
+
+| regions used | 14 | 13 | 11 | 9 |
+| --- | --- | --- | --- | --- |
+| confidence | 0.94 | 0.94 | 0.91 | **0.88** |
+
+**A reading taken with a third of the face invisible was offered at 88%
+confidence.**
+
+### The fix was already written, one level down
+
+`SkinSigns.score` carries a long comment about precisely this, and the change it
+describes was applied there and nowhere else:
+
+> Coverage multiplies the rest rather than being one term among four, and the
+> difference is not cosmetic. As a sum, the frame and landmark terms contributed
+> a quarter of the total unconditionally — so a sign whose features were almost
+> entirely unmeasurable still scored 0.38 and cleared the actionable floor.
+
+The per-sign confidence was fixed. The confidence for the reading as a whole was
+left as a sum. Now:
+
+```
+coverage = (regionsUsed/total) × (1 − missing/total)
+look     = frameQuality × landmarkConfidence
+confidence = coverage × look
+```
+
+| | full face | half occluded |
+| --- | --- | --- |
+| before | 0.94 – 0.97 | 0.83 – 0.90 |
+| after | **0.82 – 0.91** | **0.50 – 0.63** |
+
+Confidences fall by roughly a tenth across the board. That is the correction and
+not a regression: a quarter of the old number was a constant.
+
+### How the degradation was chosen
+
+Two attempts failed before one worked, and both failures are informative.
+
+**Blur** does not test this: the reliability gate checks sharpness first and
+blocks a blurred frame outright with a confidence of zero, which is correct
+behaviour. **Sliding the frame** does not test it either — the face simply moves
+within the frame and Vision re-finds all of it, so no regions are lost.
+
+What was needed was a frame that is *sharp but incomplete*: occlusion relative
+to the **detected face box**, in neutral grey rather than black so the exposure
+and clipping gates do not fire and catch it for a different reason than the one
+under test.
+
+Negative-controlled: restoring the weighted sum fails four assertions, naming
+the exact frames and confidences.
+
+### Still open, and still a product decision
+
+The band label on each sign — CLEAR / MILD / MODERATE / MARKED — remains a
+population-shaped word attached to a score documented as *"not between
+people"*. Six of fourteen signs never leave one band across nine faces. That is
+recorded in the entry above and is unchanged: it needs either a population
+calibration this repository has no data for, or a decision to stop using
+population words.
+
+`make verify` passes: **919 tests, 0 failures.** `make photos` runs 327
+invariant checks over nine faces.
+
+---
+
+## 2026-08-31 — frame quality was measuring the room
+
+Follow-up to the confidence entry, which recorded an oddity without acting on
+it: greying out half a face **raised** `SkinFrameQuality.confidence` from 0.89
+to 0.95.
+
+The cause is plain once stated. `measure` took its sharpness, exposure and
+clipping over the **whole photograph**, background included, so none of the
+three was about the thing being measured. A busy background reads as sharp
+while the face is soft; a dark room drags the exposure score down although the
+face is lit; and a flat grey rectangle over half a face improves the exposure
+and clipping statistics outright.
+
+A quality measure that rewards hiding the subject is measuring the wrong thing.
+
+### The fix, and the one case that keeps the old behaviour
+
+`measure(_:mask:)` now takes an optional skin mask. `SkinAnalysis` measures
+twice on purpose: once over the whole frame, because that is the only number
+available if no face turns up, and again over the skin once there is one.
+
+The Laplacian reads its four neighbours whether or not they are inside the
+mask — only the *centre* has to be — because skipping the neighbours would
+measure the mask's edge rather than the skin.
+
+### A test I wrote that was wrong, and what it taught
+
+The obvious assertion is that occluding a face must not improve its quality
+score. It fired immediately, on one frame going 0.93 to 0.99 with a third of the
+face hidden.
+
+The assertion was wrong, not the code. Greying out part of a face removes those
+pixels from the **skin mask** — grey is not skin-coloured and the chrominance
+gate drops it — so the measure is then taken over the skin that survived, which
+may genuinely be the better-lit, sharper part. "The skin we looked at was good"
+and "we looked at very little of them" are both true at once.
+
+That is precisely why coverage has to be a separate, multiplied term rather than
+folded into quality. The two answer different questions and can move in opposite
+directions; only their product is fit to show anyone. On the same frame the
+confidence still fell, 0.81 to 0.66, which is the assertion that was worth
+keeping.
+
+The over-strict check was removed and the reasoning written down in its place.
+
+### Measured
+
+| | full face | a third hidden | half hidden |
+| --- | --- | --- | --- |
+| quality, whole frame | 0.89 | 0.94 | 0.95 |
+| quality, face only | 0.99 | 0.87 | 0.82 |
+| confidence | 0.93 | 0.64 | 0.49 |
+
+The whole-frame row rises as the subject disappears. The face-only row falls.
+The confidence, which multiplies coverage by quality, falls further and faster
+than either.
+
+`make verify` passes: **919 tests, 0 failures.** `make photos` runs 327
+invariant checks over nine faces.

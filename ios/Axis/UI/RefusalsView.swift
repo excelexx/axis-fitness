@@ -46,6 +46,16 @@ struct RefusalsView: View {
                 + "That answer is noise, and noise read as progress is worse "
                 + "than no answer.")
 
+            // The pair, named. This screen alone reads as a product
+            // apologising for itself; the count on the other side is what
+            // makes it read as a boundary instead. Both numbers come from the
+            // same corpus, which is the only reason either can be trusted.
+            Paragraph(
+                "There are eighty-four it will attempt, on the "
+                + "\"What Axis can try to answer\" screen. Both lists come "
+                + "from the same set of 172 real questions, sorted by whether "
+                + "a photograph can carry the answer.")
+
             ForEach(RefusalCatalogue.groundOrder, id: \.rawValue) { ground in
                 let group = refusals.filter { $0.ground == ground }
                 if !group.isEmpty {
