@@ -72,6 +72,7 @@ SOURCES=(
   Axis/UI/AskView.swift
   Axis/UI/BilateralResultView.swift
   Axis/UI/MeasurementDetailView.swift
+  Axis/UI/RoadmapView.swift
   Axis/Judge/VisualJudge.swift
   Axis/Vault/Json.swift
   Axis/Vault/AccountStore.swift

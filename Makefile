@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation report train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -152,6 +152,14 @@ control:
 presentation:
 	./ios/Tools/typecheck-presentation.sh
 	./ios/Tools/verify-presentation.sh
+
+# Prints what this build can and cannot answer.
+#
+# Derived from the question corpus and from which measurement primitives
+# actually exist, not maintained by hand -- a hand-written capability list is
+# correct on the day it is written and drifts silently after.
+report:
+	@./ios/Tools/capability-report.sh
 
 # The screens for the three surfaces above.
 surfaces:

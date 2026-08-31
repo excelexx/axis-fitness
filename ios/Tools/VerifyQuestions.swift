@@ -373,6 +373,48 @@ struct VerifyQuestions {
                           unit: .ratio, stationarity: .globalShape),
                 by: .firmness))
 
+
+        // MARK: - Capability report
+
+        section("Capability report — derived, so it cannot drift")
+
+        let capability = CapabilityReport.summary()
+        check("the report accounts for every question",
+              capability.total == corpus.count)
+        check("answerable is a subset of in-scope",
+              capability.answerable <= capability.inScope)
+        check("in-scope and refused do not overlap",
+              capability.inScope + capability.refused <= capability.total)
+        check("blocked plus answerable is the in-scope set",
+              capability.answerable + capability.blockedOnPrimitives == capability.inScope)
+        check("the headline is unflattering rather than rounded up",
+              capability.headline.contains("will never be answered"))
+
+        let blocking = CapabilityReport.blockingPrimitives()
+        check("something is blocking", !blocking.isEmpty)
+        check("blocking primitives are ordered by how many they block",
+              zip(blocking, blocking.dropFirst()).allSatisfy { $0.blocks >= $1.blocks })
+        check("no implemented primitive appears in the blocking list",
+              !blocking.contains { $0.primitive.isImplemented })
+
+        // Blocking count and unlock count are different numbers. Reporting the
+        // first as the second is the flattering error every roadmap makes.
+        if let next = CapabilityReport.nextPrimitive() {
+            check("the unlock count is smaller than the blocking count",
+                  next.unlocks <= (blocking.first?.blocks ?? 0),
+                  "\(next.unlocks) vs \(blocking.first?.blocks ?? -1)")
+        } else {
+            check("there is a next primitive", false)
+        }
+
+        let byDomain = CapabilityReport.byDomain()
+        check("every domain with questions appears",
+              byDomain.reduce(0) { $0 + $1.total } == corpus.count)
+        check("domains are ordered by size",
+              zip(byDomain, byDomain.dropFirst()).allSatisfy { $0.total >= $1.total })
+        check("the text report mentions the never-answerable set",
+              CapabilityReport.text().contains("will never be answered"))
+
         print("\n\(checks - failures)/\(checks) checks passed")
             exit(1)
         }
@@ -647,6 +689,48 @@ struct VerifyQuestions {
                           target: TargetIdentity(anatomy: .cheek, laterality: .left),
                           unit: .ratio, stationarity: .globalShape),
                 by: .firmness))
+
+
+        // MARK: - Capability report
+
+        section("Capability report — derived, so it cannot drift")
+
+        let capability = CapabilityReport.summary()
+        check("the report accounts for every question",
+              capability.total == corpus.count)
+        check("answerable is a subset of in-scope",
+              capability.answerable <= capability.inScope)
+        check("in-scope and refused do not overlap",
+              capability.inScope + capability.refused <= capability.total)
+        check("blocked plus answerable is the in-scope set",
+              capability.answerable + capability.blockedOnPrimitives == capability.inScope)
+        check("the headline is unflattering rather than rounded up",
+              capability.headline.contains("will never be answered"))
+
+        let blocking = CapabilityReport.blockingPrimitives()
+        check("something is blocking", !blocking.isEmpty)
+        check("blocking primitives are ordered by how many they block",
+              zip(blocking, blocking.dropFirst()).allSatisfy { $0.blocks >= $1.blocks })
+        check("no implemented primitive appears in the blocking list",
+              !blocking.contains { $0.primitive.isImplemented })
+
+        // Blocking count and unlock count are different numbers. Reporting the
+        // first as the second is the flattering error every roadmap makes.
+        if let next = CapabilityReport.nextPrimitive() {
+            check("the unlock count is smaller than the blocking count",
+                  next.unlocks <= (blocking.first?.blocks ?? 0),
+                  "\(next.unlocks) vs \(blocking.first?.blocks ?? -1)")
+        } else {
+            check("there is a next primitive", false)
+        }
+
+        let byDomain = CapabilityReport.byDomain()
+        check("every domain with questions appears",
+              byDomain.reduce(0) { $0 + $1.total } == corpus.count)
+        check("domains are ordered by size",
+              zip(byDomain, byDomain.dropFirst()).allSatisfy { $0.total >= $1.total })
+        check("the text report mentions the never-answerable set",
+              CapabilityReport.text().contains("will never be answered"))
 
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {
