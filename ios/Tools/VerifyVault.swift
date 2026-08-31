@@ -217,6 +217,88 @@ struct VerifyVault {
         check("a no-op restore says so rather than claiming success",
               idempotent.summary.contains("Nothing new"), idempotent.summary)
 
+
+        // MARK: - Measurements travel too
+
+        section("Measurements — the gap this file exists for, not reopened")
+
+        // The last time a vault field shipped without a backup entry, four of
+        // them accumulated before anyone noticed and every skin reading was
+        // silently absent from every export. MeasurementStore.Record was added
+        // to the archive the moment it existed.
+        var withMeasurements = makeArchive()
+        var record = MeasurementStore.Record()
+        let jaw = Measurand(
+            property: .contour, target: TargetIdentity(anatomy: .jawline),
+            unit: .ratio, stationarity: .globalShape)
+        for index in 0..<3 {
+            if let observation = Observation(
+                id: "m\(index)", measurand: jaw,
+                quantity: Quantity(1.4 + Double(index) * 0.01, .ratio,
+                                   uncertainty: .standard(0.01)),
+                provenance: MeasurementProvenance(
+                    deviceModel: "iPhone17,2", osVersion: "26.1.2",
+                    appVersion: "1.4.0", weightsHash: "abc",
+                    capturedAt: epoch.addingTimeInterval(Double(index) * 86_400),
+                    localHour: 10)) {
+                _ = MeasurementStore.record([observation], into: &record)
+            }
+        }
+        withMeasurements.measurements = record
+        withMeasurements.checksum = VaultArchive.checksum(of: withMeasurements)
+
+        do {
+            let parsed = try VaultArchive.parse(VaultArchive.encode(withMeasurements))
+            check("measurements survive the round trip",
+                  parsed.measurements?.observations.count == 3,
+                  "\(parsed.measurements?.observations.count ?? -1)")
+        } catch {
+            check("measurements survive the round trip", false, "\(error)")
+        }
+
+        // The checksum covers them, so a truncated measurement history is
+        // caught rather than restored silently.
+        do {
+            var damaged = withMeasurements
+            damaged.measurements?.observations.removeLast()
+            _ = try VaultArchive.parse(VaultArchive.encode(damaged))
+            check("a truncated measurement history is caught", false)
+        } catch let error as VaultArchive.ArchiveError {
+            if case .checksumMismatch = error {
+                check("a truncated measurement history is caught", true)
+            } else {
+                check("a truncated measurement history is caught", false, "\(error)")
+            }
+        } catch {
+            check("a truncated measurement history is caught", false, "\(error)")
+        }
+
+        let measurementPreview = VaultArchive.preview(
+            withMeasurements, against: AccountStoreData())
+        check("the preview counts measurements",
+              measurementPreview.observations == 3,
+              "\(measurementPreview.observations)")
+        check("and names them in the summary",
+              measurementPreview.summary.contains("measurements"),
+              measurementPreview.summary)
+
+        var alreadyHas = AccountStoreData()
+        alreadyHas.measurements = record
+        check("restoring the same measurements twice adds nothing",
+              VaultArchive.preview(withMeasurements, against: alreadyHas).observations == 0)
+
+        // A v1 or v2 archive with no measurements key is not damaged.
+        do {
+            var without = makeArchive()
+            without.measurements = nil
+            without.checksum = VaultArchive.checksum(of: without)
+            let parsed = try VaultArchive.parse(VaultArchive.encode(without))
+            check("an archive with no measurements still parses",
+                  parsed.measurements == nil)
+        } catch {
+            check("an archive with no measurements still parses", false, "\(error)")
+        }
+
         // MARK: - Snapshots
 
         section("Snapshot ring — keeps a bounded history and recovers through it")

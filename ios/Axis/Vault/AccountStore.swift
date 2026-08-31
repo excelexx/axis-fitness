@@ -59,9 +59,22 @@ struct AccountStoreData: Codable {
     /// How the routine builder should treat this person.
     var skinPreferences: SkinPreferences = .default
 
+    /// Observations, noise estimates, harvested pairs and control history.
+    ///
+    /// One field rather than four, and one list rather than a list per surface.
+    /// Every surface that has touched `AccountStoreData` so far added its own
+    /// array, which works until two of them want the same thing — and
+    /// measurements are exactly that case: skin, face and body would each keep
+    /// their own history and none would be comparable with another, which is
+    /// the situation the measurand schema exists to end.
+    ///
+    /// See `MeasurementStore` for the rules that govern reading it back.
+    var measurements: MeasurementStore.Record = MeasurementStore.Record()
+
     private enum CodingKeys: String, CodingKey {
         case targets, checkIns, bodyGoals, apiKey, profile
         case skinProfiles, skinCorrections, skinPreferences
+        case measurements
     }
 
     init(
@@ -72,7 +85,8 @@ struct AccountStoreData: Codable {
         profile: AxisProfile? = nil,
         skinProfiles: [SkinProfile] = [],
         skinCorrections: [SkinCorrection] = [],
-        skinPreferences: SkinPreferences = .default
+        skinPreferences: SkinPreferences = .default,
+        measurements: MeasurementStore.Record = MeasurementStore.Record()
     ) {
         self.targets = targets
         self.checkIns = checkIns
@@ -82,6 +96,7 @@ struct AccountStoreData: Codable {
         self.skinProfiles = skinProfiles
         self.skinCorrections = skinCorrections
         self.skinPreferences = skinPreferences
+        self.measurements = measurements
         preservedProfile = nil
     }
 
@@ -97,6 +112,12 @@ struct AccountStoreData: Codable {
         skinProfiles = try values.decodeIfPresent([SkinProfile].self, forKey: .skinProfiles) ?? []
         skinCorrections = try values.decodeIfPresent([SkinCorrection].self, forKey: .skinCorrections) ?? []
         skinPreferences = try values.decodeIfPresent(SkinPreferences.self, forKey: .skinPreferences) ?? .default
+        // decodeIfPresent throughout: a vault written by an older build has
+        // no measurements key, and a missing key must decode to an empty
+        // record rather than failing the whole load.
+        measurements = try values.decodeIfPresent(
+            MeasurementStore.Record.self, forKey: .measurements)
+            ?? MeasurementStore.Record()
 
         profile = nil
         preservedProfile = nil
@@ -120,6 +141,7 @@ struct AccountStoreData: Codable {
         try values.encode(skinProfiles, forKey: .skinProfiles)
         try values.encode(skinCorrections, forKey: .skinCorrections)
         try values.encode(skinPreferences, forKey: .skinPreferences)
+        try values.encode(measurements, forKey: .measurements)
         if let profile {
             try values.encode(profile, forKey: .profile)
         } else if let preservedProfile {

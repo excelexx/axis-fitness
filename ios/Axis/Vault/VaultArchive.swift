@@ -75,6 +75,14 @@ enum VaultArchive {
         var skinCorrections: [SkinCorrection] = []
         var skinPreferences: SkinPreferences?
 
+        /// Observations, noise estimates and control history.
+        ///
+        /// Added the moment `MeasurementStore` existed, rather than after
+        /// someone noticed. The last time a vault field shipped without a
+        /// backup entry, four of them accumulated before anyone did — see the
+        /// commit that introduced this file.
+        var measurements: MeasurementStore.Record?
+
         /// SHA-256 over the canonical encoding of the payload, hex.
         ///
         /// Not a security measure — anyone editing the file can recompute it.
@@ -119,11 +127,13 @@ enum VaultArchive {
         var bodyGoals = 0
         var skinProfiles = 0
         var skinCorrections = 0
+        var observations = 0
         var preferencesReplaced = false
         var skipped = 0
 
         var total: Int {
             targets + checkIns + bodyGoals + skinProfiles + skinCorrections
+                + observations
         }
 
         var summary: String {
@@ -135,6 +145,7 @@ enum VaultArchive {
             if bodyGoals > 0 { parts.append("\(bodyGoals) body goals") }
             if skinProfiles > 0 { parts.append("\(skinProfiles) skin readings") }
             if skinCorrections > 0 { parts.append("\(skinCorrections) corrections") }
+            if observations > 0 { parts.append("\(observations) measurements") }
             var text = parts.isEmpty ? "Nothing new" : "Restored " + parts.joined(separator: ", ")
             if skipped > 0 { text += "; \(skipped) already present" }
             return text + "."
@@ -158,6 +169,7 @@ enum VaultArchive {
             "p\(archive.photos.count)",
             "g\(archive.bodyGoals.count)",
             "s\(archive.skinProfiles.count)",
+            "m\(archive.measurements?.observations.count ?? 0)",
             "k\(archive.skinCorrections.count)",
         ]
         parts.append(contentsOf: archive.targets.map(\.id).sorted())
@@ -181,6 +193,7 @@ enum VaultArchive {
         archive.skinProfiles = data.skinProfiles
         archive.skinCorrections = data.skinCorrections
         archive.skinPreferences = data.skinPreferences
+        archive.measurements = data.measurements
 
         var photos: [Photo] = []
         for checkIn in data.checkIns {
@@ -278,6 +291,14 @@ enum VaultArchive {
                 report.skipped += 1
             } else {
                 report.skinCorrections += 1
+            }
+        }
+        let observationIDs = Set(data.measurements.observations.map(\.id))
+        for observation in archive.measurements?.observations ?? [] {
+            if observationIDs.contains(observation.id) {
+                report.skipped += 1
+            } else {
+                report.observations += 1
             }
         }
         return report
@@ -379,6 +400,16 @@ enum VaultArchive {
                 report.skinCorrections += 1
             }
             data.skinCorrections.sort { $0.createdAt < $1.createdAt }
+
+            // Measurements restore additively like everything else, and by id,
+            // so a restore cannot duplicate a reading.
+            report.observations = MeasurementStore.record(
+                archive.measurements?.observations ?? [],
+                into: &data.measurements)
+            for (key, estimate) in archive.measurements?.noise ?? [:]
+            where data.measurements.noise[key] == nil {
+                data.measurements.noise[key] = estimate
+            }
 
             // Preferences are a single value, not a list, so "additive" has no
             // meaning for them and merging silently would overwrite a choice
