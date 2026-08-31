@@ -69,6 +69,9 @@ SOURCES=(
   Axis/UI/MeasurementTrustView.swift
   Axis/UI/CaptureQualityView.swift
   Axis/UI/VaultBackupView.swift
+  Axis/UI/AskView.swift
+  Axis/UI/BilateralResultView.swift
+  Axis/UI/MeasurementDetailView.swift
   Axis/Judge/VisualJudge.swift
   Axis/Vault/Json.swift
   Axis/Vault/AccountStore.swift
@@ -78,6 +81,7 @@ SOURCES=(
   "$WORK/UIShim.swift"
 )
 SOURCES+=(Axis/Stats/*.swift Axis/Quality/*.swift Axis/Repeatability/*.swift)
+SOURCES+=(Axis/Measurand/*.swift Axis/Questions/*.swift Axis/Bilateral/*.swift Axis/Control/*.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
     *"+Image.swift"|*"SkinStore.swift") continue ;;
