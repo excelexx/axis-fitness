@@ -145,8 +145,26 @@ struct AccountStoreData: Codable {
     var skinProfiles: [SkinProfile] = []
     var skinCorrections: [SkinCorrection] = []
     var skinPreferences: SkinPreferences = .default
-    var noisePairs: [PersonalNoise.Pair] = []
-    var noiseHarvest: NoiseHarvestState = .empty
+    var measurements: MeasurementStore.Record = MeasurementStore.Record()
+}
+
+/// The enum itself is not mirrored: the real one nests `ControlReading`, whose
+/// required fields the drift check would then demand here. `Record` is what the
+/// harvest touches, so `Record` is what is marked.
+enum MeasurementStore {
+    /// Mirrors Axis/Record/MeasurementStore.swift
+    ///
+    /// Only the two fields the harvest touches. The real record layer depends
+    /// on the measurand schema and the plan runner, and this gate compiles
+    /// neither -- pulling them in to reach two stored properties would make a
+    /// fast check slow for nothing. The rest are defaulted there, so omitting
+    /// them can only fail loudly here, never pass falsely.
+    struct Record: Codable {
+        var pairs: [PersonalNoise.Pair] = []
+        var harvest: NoiseHarvestState = .empty
+
+        init() {}
+    }
 }
 
 @MainActor

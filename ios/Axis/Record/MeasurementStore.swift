@@ -61,6 +61,13 @@ enum MeasurementStore {
         var pairs: [PersonalNoise.Pair] = []
         /// The control patch's history, for changepoint detection.
         var controlSeries: [ControlReading] = []
+        /// Whether an ask is outstanding, when the last one was made, and
+        /// whether the person has opted out.
+        ///
+        /// Lives with the pairs rather than beside them: `pairs` is only
+        /// interpretable given the sampling policy that produced it, and the
+        /// two restoring separately would yield an estimate nobody could read.
+        var harvest: NoiseHarvestState = .empty
 
         init() {}
     }

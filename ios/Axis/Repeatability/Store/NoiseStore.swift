@@ -3,6 +3,16 @@ import Foundation
 /// Where harvested pairs come from, and the only thing that puts one in the
 /// vault.
 ///
+/// ## Why this file is in a subdirectory
+///
+/// It is the only file in `Repeatability/` that depends on `AccountStore`.
+/// Eleven no-Xcode gates compile `Axis/Repeatability/*.swift` to check the
+/// arithmetic without the vault, and a flat glob would drag the vault into
+/// every one of them. Excluding it by name in eleven places is the kind of
+/// hand-maintained list this codebase has already watched drift. A
+/// subdirectory is not matched by `*.swift`, so the default stays right and
+/// the three gates that do want it name it.
+///
 /// ## Why this file had to exist before any of the rest meant anything
 ///
 /// `NoiseHarvest`, `PersonalNoise` and `QualityCalibration` were built as pure
@@ -43,11 +53,11 @@ enum NoiseStore {
     // MARK: - Reading
 
     static func pairs(in vault: AccountStore) async throws -> [PersonalNoise.Pair] {
-        try await vault.loadData().noisePairs
+        try await vault.loadData().measurements.pairs
     }
 
     static func state(in vault: AccountStore) async throws -> NoiseHarvestState {
-        try await vault.loadData().noiseHarvest
+        try await vault.loadData().measurements.harvest
     }
 
     /// Everything `NoiseHarvest.decide` needs, read in one turn.
@@ -62,9 +72,9 @@ enum NoiseStore {
     static func context(from data: AccountStoreData) -> NoiseHarvest.Context {
         NoiseHarvest.Context(
             priorCaptureCount: data.skinProfiles.count,
-            lastAskedAt: data.noiseHarvest.lastAskedAt,
-            usablePairCount: usablePairCount(data.noisePairs),
-            optedOut: data.noiseHarvest.optedOut)
+            lastAskedAt: data.measurements.harvest.lastAskedAt,
+            usablePairCount: usablePairCount(data.measurements.pairs),
+            optedOut: data.measurements.harvest.optedOut)
     }
 
     /// Pairs that would actually contribute to an estimate.
@@ -105,8 +115,8 @@ enum NoiseStore {
                 now: now,
                 roll: roll)
             if decision.shouldAsk {
-                data.noiseHarvest.lastAskedAt = now
-                data.noiseHarvest.awaitingSecondCaptureSince = now
+                data.measurements.harvest.lastAskedAt = now
+                data.measurements.harvest.awaitingSecondCaptureSince = now
             }
             return decision
         }
@@ -117,19 +127,19 @@ enum NoiseStore {
     /// cleared so the next ordinary scan is not mistaken for the second half.
     static func declineAsk(in vault: AccountStore) async throws {
         try await vault.updateData { data in
-            data.noiseHarvest.awaitingSecondCaptureSince = nil
+            data.measurements.harvest.awaitingSecondCaptureSince = nil
         }
     }
 
     static func optOut(in vault: AccountStore) async throws {
         try await vault.updateData { data in
-            data.noiseHarvest.optedOut = true
-            data.noiseHarvest.awaitingSecondCaptureSince = nil
+            data.measurements.harvest.optedOut = true
+            data.measurements.harvest.awaitingSecondCaptureSince = nil
         }
     }
 
     static func optIn(in vault: AccountStore) async throws {
-        try await vault.updateData { data in data.noiseHarvest.optedOut = false }
+        try await vault.updateData { data in data.measurements.harvest.optedOut = false }
     }
 
     // MARK: - Forming a pair
@@ -164,10 +174,10 @@ enum NoiseStore {
         in vault: AccountStore
     ) async throws -> PersonalNoise.Pair? {
         try await vault.updateData { data in
-            guard data.noiseHarvest.awaitingSecondCaptureSince != nil else { return nil }
+            guard data.measurements.harvest.awaitingSecondCaptureSince != nil else { return nil }
             // Cleared whatever happens below. A pending ask that survived a
             // failed pairing would silently capture the next ordinary scan.
-            defer { data.noiseHarvest.awaitingSecondCaptureSince = nil }
+            defer { data.measurements.harvest.awaitingSecondCaptureSince = nil }
 
             // The reading before this one. `record` has already appended and
             // sorted, so the previous reading is the second from the end.
@@ -187,10 +197,10 @@ enum NoiseStore {
                 second: measurands(of: second),
                 bothCapturesClean: capturesAreClean)
 
-            data.noisePairs.append(pair)
-            data.noisePairs.sort { $0.firstAt < $1.firstAt }
-            if data.noisePairs.count > historyLimit {
-                data.noisePairs.removeFirst(data.noisePairs.count - historyLimit)
+            data.measurements.pairs.append(pair)
+            data.measurements.pairs.sort { $0.firstAt < $1.firstAt }
+            if data.measurements.pairs.count > historyLimit {
+                data.measurements.pairs.removeFirst(data.measurements.pairs.count - historyLimit)
             }
             return pair
         }

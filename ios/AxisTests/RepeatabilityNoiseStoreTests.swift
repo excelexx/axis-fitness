@@ -189,20 +189,19 @@ final class RepeatabilityNoiseStoreTests: XCTestCase {
     /// an estimate whose sampling provenance was lost is not interpretable.
     func testPairsAndTheirSamplingStateBothSurviveAnArchive() async throws {
         var data = AccountStoreData()
-        data.noisePairs = [PersonalNoise.Pair(
+        data.measurements.pairs = [PersonalNoise.Pair(
             firstAt: epoch, secondAt: epoch.addingTimeInterval(10),
             first: ["oiliness": 60], second: ["oiliness": 61],
             bothCapturesClean: true)]
-        data.noiseHarvest = NoiseHarvestState(lastAskedAt: epoch, optedOut: true)
+        data.measurements.harvest = NoiseHarvestState(lastAskedAt: epoch, optedOut: true)
 
         var archive = VaultArchive.Archive(exportedAt: epoch)
-        archive.noisePairs = data.noisePairs
-        archive.noiseHarvest = data.noiseHarvest
+        archive.measurements = data.measurements
         archive.checksum = VaultArchive.checksum(of: archive)
 
         let parsed = try VaultArchive.parse(VaultArchive.encode(archive))
-        XCTAssertEqual(parsed.noisePairs.count, 1)
-        XCTAssertEqual(parsed.noiseHarvest?.optedOut, true)
-        XCTAssertEqual(parsed.noiseHarvest?.lastAskedAt, epoch)
+        XCTAssertEqual(parsed.measurements?.pairs.count, 1)
+        XCTAssertEqual(parsed.measurements?.harvest.optedOut, true)
+        XCTAssertEqual(parsed.measurements?.harvest.lastAskedAt, epoch)
     }
 }

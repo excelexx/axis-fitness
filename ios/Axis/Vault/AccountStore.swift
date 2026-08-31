@@ -48,6 +48,14 @@ struct AccountStoreData: Codable {
     private(set) var profile: AxisProfile?
     private var preservedProfile: PreservedJSONValue?
 
+    /// True when `profile` is nil only because the stored payload was written
+    /// by a newer build and is being held verbatim.
+    ///
+    /// Exists so a backup can say that out loud. Without it an export of this
+    /// record is indistinguishable from an export of a person who has no
+    /// profile, and the restore silently drops one.
+    var isPreservingNewerProfile: Bool { profile == nil && preservedProfile != nil }
+
     /// Skin readings, newest last. One per scan.
     var skinProfiles: [SkinProfile] = []
     /// Corrections the user has made to a skin reading.
