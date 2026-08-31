@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral build test
+verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral control build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -129,6 +129,18 @@ questions:
 bilateral:
 	./ios/Tools/typecheck-bilateral.sh
 	./ios/Tools/verify-bilateral.sh
+
+# The in-frame negative control, and the enrolment noise floor.
+#
+# Compositions 10.2 and 10.3 from the question-space dossier. A region that
+# should not change is both a photometric reference -- "the user's own body
+# supplies the comparison star" -- and the cheapest possible quality gate, since
+# a control that moved means the capture is bad. Control selection has to be
+# question-conditioned: the corpus's own example is that the forehead is a
+# terrible control for a sebum question.
+control:
+	./ios/Tools/typecheck-control.sh
+	./ios/Tools/verify-control.sh
 
 # The screens for the three surfaces above.
 surfaces:
