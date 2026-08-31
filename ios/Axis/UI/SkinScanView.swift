@@ -105,12 +105,14 @@ struct SkinScanView: View {
         VStack(spacing: 0) {
             ZStack {
                 Tokens.cameraBg.ignoresSafeArea(edges: .top)
-                if camera.authorizationDenied {
+                if camera.isUnavailable {
                     VStack(spacing: 10) {
-                        Text("Camera access is off")
+                        Text(camera.authorizationDenied ? "Camera access is off" : "Camera unavailable")
                             .font(AxisFont.display(18, .heavy))
                             .foregroundStyle(Tokens.onInk)
-                        Text("Turn it on in Settings, or import a photograph instead.")
+                        Text(camera.authorizationDenied
+                             ? "Turn it on in Settings, or import a photograph instead."
+                             : "This camera could not start. You can import a photograph instead.")
                             .font(AxisFont.text(13, .medium))
                             .foregroundStyle(Tokens.onInk.opacity(0.7))
                             .multilineTextAlignment(.center)
@@ -145,7 +147,7 @@ struct SkinScanView: View {
                 PrimaryButton(title: captured.count == Pose.allCases.count - 1 ? "Capture and measure" : "Capture") {
                     take()
                 }
-                .disabled(camera.authorizationDenied)
+                .disabled(camera.isUnavailable || !camera.isRunning)
 
                 PhotosPicker(selection: $photoPickerItem, matching: .images) {
                     Text("Import a photograph instead")

@@ -1,5 +1,6 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import SwiftUI
+@preconcurrency import Vision
 
 /// Drives the front camera and hands back plain, unmirrored `UIImage`s.
 ///
@@ -12,12 +13,16 @@ final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
     @Published var isRunning = false
     @Published var authorizationDenied = false
+    @Published private(set) var configurationFailed = false
 
     /// Refreshed at most twice a second from the live frame stream, for the
     /// framing-hint pill. Same statistic and same downsample `Comparability`
     /// uses for the actual gate, so the live hint and the eventual verdict
     /// can never quietly disagree with each other.
     @Published var liveSkinFraction: Double?
+    @Published var liveFacePosition: FacePositionObservation?
+
+    var isUnavailable: Bool { authorizationDenied || configurationFailed }
 
     /// Which physical camera produced the frames, recorded with every capture.
     ///
@@ -31,69 +36,144 @@ final class CameraController: NSObject, ObservableObject {
 
     private let output = AVCaptureVideoDataOutput()
     private let queue = DispatchQueue(label: "axis.camera.frames")
-    private var latestPixelBuffer: CVPixelBuffer?
-    private var lastHintSampleAt: Date = .distantPast
-    private let ciContext = CIContext()
+    // These values are touched only by `queue`. Keeping frame traffic off the
+    // MainActor prevents 30 camera callbacks per second from queuing behind UI
+    // work and later being mistaken for current framing.
+    nonisolated(unsafe) private var latestPixelBuffer: CVPixelBuffer?
+    nonisolated(unsafe) private var lastHintSampleAt: TimeInterval = -.infinity
+    nonisolated(unsafe) private var activeFrameGeneration = 0
+    nonisolated private let hintContext = CIContext()
+    private let captureContext = CIContext()
+    private var isConfigured = false
+    private var wantsToRun = false
+    private var runGeneration = 0
 
     func start() {
-        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-            Task { @MainActor in
-                guard let self else { return }
-                guard granted else {
-                    self.authorizationDenied = true
-                    return
+        if wantsToRun, isRunning { return }
+        wantsToRun = true
+        runGeneration += 1
+        let generation = runGeneration
+
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            authorizationDenied = false
+            configurationFailed = false
+            configureAndRun(generation: generation)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                Task { @MainActor in
+                    guard let self,
+                          self.wantsToRun,
+                          self.runGeneration == generation else { return }
+                    guard granted else {
+                        self.authorizationDenied = true
+                        self.wantsToRun = false
+                        return
+                    }
+                    self.authorizationDenied = false
+                    self.configurationFailed = false
+                    self.configureAndRun(generation: generation)
                 }
-                self.configureAndRun()
+            }
+        case .denied, .restricted:
+            authorizationDenied = true
+            wantsToRun = false
+        @unknown default:
+            authorizationDenied = true
+            wantsToRun = false
+        }
+    }
+
+    private func configureAndRun(generation: Int) {
+        guard wantsToRun, generation == runGeneration else { return }
+        if !isConfigured {
+            session.beginConfiguration()
+            defer { session.commitConfiguration() }
+            session.sessionPreset = .photo
+
+            guard let camera = AVCaptureDevice.default(
+                .builtInWideAngleCamera,
+                for: .video,
+                position: .front
+            ), let input = try? AVCaptureDeviceInput(device: camera),
+              session.canAddInput(input) else {
+                markConfigurationFailed()
+                return
+            }
+            session.addInput(input)
+            let name = camera.uniqueID.isEmpty ? "front-wide" : "front-wide:\(camera.localizedName)"
+            positionName = name
+
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            output.alwaysDiscardsLateVideoFrames = true
+            output.setSampleBufferDelegate(self, queue: queue)
+            guard session.canAddOutput(output) else {
+                session.removeInput(input)
+                markConfigurationFailed()
+                return
+            }
+            session.addOutput(output)
+            if let connection = output.connection(with: .video) {
+                if connection.isVideoRotationAngleSupported(90) {
+                    connection.videoRotationAngle = 90
+                }
+                // The preview mirrors for display; the delivered buffer stays
+                // un-mirrored so what gets stored matches reality, not the mirror.
+                connection.isVideoMirrored = false
+            }
+            isConfigured = true
+        }
+
+        queue.async { [session, weak self] in
+            guard let self else { return }
+            self.activeFrameGeneration = generation
+            if !session.isRunning { session.startRunning() }
+            let running = session.isRunning
+            Task { @MainActor in
+                guard self.wantsToRun,
+                      self.runGeneration == generation else { return }
+                self.isRunning = running
+                self.configurationFailed = !running
             }
         }
     }
 
-    private func configureAndRun() {
-        guard !session.isRunning else { return }
-        session.beginConfiguration()
-        session.sessionPreset = .photo
-
-        if let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-           let input = try? AVCaptureDeviceInput(device: camera),
-           session.canAddInput(input) {
-            session.addInput(input)
-            let name = camera.uniqueID.isEmpty ? "front-wide" : "front-wide:\(camera.localizedName)"
-            Task { @MainActor in self.positionName = name }
-        }
-
-        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-        output.alwaysDiscardsLateVideoFrames = true
-        output.setSampleBufferDelegate(self, queue: queue)
-        if session.canAddOutput(output) {
-            session.addOutput(output)
-        }
-        if let connection = output.connection(with: .video) {
-            connection.videoOrientation = .portrait
-            // The preview mirrors for display; the delivered buffer stays
-            // un-mirrored so what gets stored matches reality, not the mirror.
-            connection.isVideoMirrored = false
-        }
-        session.commitConfiguration()
-
-        queue.async { [session] in
-            session.startRunning()
-            Task { @MainActor [weak self] in self?.isRunning = true }
-        }
+    private func markConfigurationFailed() {
+        wantsToRun = false
+        isRunning = false
+        configurationFailed = true
     }
 
     func stop() {
-        queue.async { [session] in session.stopRunning() }
+        // A frame that has moved into review should be the only copy kept in
+        // memory. Clearing the live buffer also prevents a stopped camera from
+        // being captured again by a fast second tap.
+        wantsToRun = false
+        runGeneration += 1
         isRunning = false
+        liveSkinFraction = nil
+        liveFacePosition = nil
+        queue.async { [session, weak self] in
+            if session.isRunning { session.stopRunning() }
+            self?.latestPixelBuffer = nil
+            self?.lastHintSampleAt = -.infinity
+            self?.activeFrameGeneration = 0
+        }
     }
 
     /// Snapshots the most recent frame as JPEG-ready `UIImage`. Good enough
     /// for a comparison photo; this is not a camera app chasing print quality.
     func capture() -> UIImage? {
-        guard let buffer = latestPixelBuffer else { return nil }
-        return Self.image(from: buffer, context: ciContext)
+        guard isRunning else { return nil }
+        let buffer = queue.sync { latestPixelBuffer }
+        guard let buffer else { return nil }
+        return Self.image(from: buffer, context: captureContext)
     }
 
-    private static func image(from buffer: CVPixelBuffer, context: CIContext) -> UIImage? {
+    nonisolated private static func image(
+        from buffer: CVPixelBuffer,
+        context: CIContext
+    ) -> UIImage? {
         let ciImage = CIImage(cvPixelBuffer: buffer)
         guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else { return nil }
         return UIImage(cgImage: cgImage)
@@ -105,16 +185,69 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.latestPixelBuffer = pixelBuffer
+        latestPixelBuffer = pixelBuffer
+        let sampleGeneration = activeFrameGeneration
+        guard sampleGeneration != 0 else { return }
 
-            let now = Date()
-            guard now.timeIntervalSince(self.lastHintSampleAt) >= 0.5 else { return }
-            self.lastHintSampleAt = now
-            if let image = Self.image(from: pixelBuffer, context: self.ciContext) {
-                self.liveSkinFraction = Comparability.liveSkinFraction(of: image)
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastHintSampleAt >= 0.5 else { return }
+        lastHintSampleAt = now
+
+        if let image = Self.image(from: pixelBuffer, context: hintContext) {
+            let fraction = Comparability.liveSkinFraction(of: image)
+            let position = FacePositionDetector.observe(in: image)
+            Task { @MainActor [weak self] in
+                guard let self,
+                      self.wantsToRun,
+                      self.runGeneration == sampleGeneration else { return }
+                self.liveFacePosition = position
+                self.liveSkinFraction = fraction
             }
+        }
+    }
+}
+
+/// The Vision adapter for the pure framing decision in `FaceAutoCapture.swift`.
+/// Face rectangles are intentionally used instead of the skin-colour heuristic:
+/// a hand or a warm background must never turn the viewfinder green.
+enum FacePositionDetector {
+    static func observe(in image: UIImage) -> FacePositionObservation? {
+        guard let cgImage = image.cgImage else { return nil }
+        let request = VNDetectFaceRectanglesRequest()
+        let handler = VNImageRequestHandler(
+            cgImage: cgImage,
+            orientation: image.imageOrientation.visionOrientation,
+            options: [:]
+        )
+        do {
+            try handler.perform([request])
+        } catch {
+            return nil
+        }
+
+        let faces = request.results ?? []
+        let subject = faces.count == 1 ? faces[0] : nil
+        return FacePositionObservation(
+            faceCount: faces.count,
+            boundingBox: subject?.boundingBox,
+            yawDegrees: subject?.yaw.map { $0.doubleValue * 180 / .pi },
+            rollDegrees: subject?.roll.map { $0.doubleValue * 180 / .pi }
+        )
+    }
+}
+
+private extension UIImage.Orientation {
+    var visionOrientation: CGImagePropertyOrientation {
+        switch self {
+        case .up: return .up
+        case .upMirrored: return .upMirrored
+        case .down: return .down
+        case .downMirrored: return .downMirrored
+        case .left: return .left
+        case .leftMirrored: return .leftMirrored
+        case .right: return .right
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
         }
     }
 }

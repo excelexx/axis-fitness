@@ -22,9 +22,22 @@ final class VaultArchiveTests: XCTestCase {
 
     private func archive(profiles: Int = 3, checkIns: Int = 2) -> VaultArchive.Archive {
         var archive = VaultArchive.Archive(exportedAt: epoch)
-        archive.targets = (0..<2).map { FaceTarget(id: "target-\($0)", name: "T\($0)") }
+        archive.targets = (0..<2).map {
+            FaceTarget(
+                id: "target-\($0)",
+                label: "T\($0)",
+                goal: .unspecified,
+                createdAt: epoch
+            )
+        }
         archive.checkIns = (0..<checkIns).map {
-            FaceCheckIn(id: "checkin-\($0)", targetId: "target-0", blobId: "blob\($0)")
+            FaceCheckIn(
+                id: "checkin-\($0)",
+                targetId: "target-0",
+                seq: $0,
+                at: epoch.addingTimeInterval(Double($0)),
+                blobId: "blob\($0)"
+            )
         }
         archive.photos = (0..<checkIns).map {
             VaultArchive.Photo(
@@ -111,7 +124,12 @@ final class VaultArchiveTests: XCTestCase {
 
     func testPreviewCountsOnlyWhatIsNew() {
         var existing = AccountStoreData()
-        existing.targets = [FaceTarget(id: "target-0", name: "already here")]
+        existing.targets = [FaceTarget(
+            id: "target-0",
+            label: "already here",
+            goal: .unspecified,
+            createdAt: epoch
+        )]
         existing.skinProfiles = [profile(0)]
 
         let report = VaultArchive.preview(archive(), against: existing)

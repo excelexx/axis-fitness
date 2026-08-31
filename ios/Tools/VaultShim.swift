@@ -24,24 +24,63 @@ import Foundation
 
 struct FaceTarget: Codable, Equatable, Identifiable {
     var id: String
-    var name: String = ""
-    var goal: TargetGoal = .improve
-    var createdAt: Date = Date(timeIntervalSince1970: 0)
+    var label: String
+    var goal: TargetGoal
+    var createdAt: Date
+    var cadenceDays: Int?
+    var category: FaceTrackingCategory? = nil
 }
 
-enum TargetGoal: String, Codable, Equatable {
-    case improve, maintain
+enum TargetGoal: String, Codable {
+    case increase, decrease, unspecified
+}
+
+enum FaceTrackingCategory: String, Codable {
+    case acne
+    case inflammation
+    case redness
+    case texture
+    case underEye
+    case custom
+}
+
+enum CaptureSource: String, Codable {
+    case camera
+    case photoLibrary
+    case restored
+}
+
+struct CaptureProvenance: Codable, Equatable {
+    var deviceModel: String
+    var systemVersion: String
+    var appVersion: String
+    var source: CaptureSource
+    var cameraPosition: String?
+}
+
+struct CaptureMetrics: Codable, Equatable {
+    var framingRatio: Double
+    var brightnessDelta: Double
+    var blocked: Bool
+    var warned: Bool
 }
 
 /// `Verdict` comes from Axis/Judge/VisualJudge.swift, which is Foundation-only
 /// and is compiled for real.
 struct FaceCheckIn: Codable, Equatable, Identifiable {
     var id: String
-    var targetId: String = ""
+    var targetId: String
+    var seq: Int
+    var at: Date
     var blobId: String
-    var takenAt: Date = Date(timeIntervalSince1970: 0)
+    var metrics: CaptureMetrics?
     var verdict: Verdict?
+    var judgeId: String?
     var error: String?
+    var provenance: CaptureProvenance?
+    var referenceId: String?
+    var referenceEpoch: Int?
+    var skinFraction: Double?
 }
 
 // MARK: - Body
