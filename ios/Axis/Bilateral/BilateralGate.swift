@@ -145,13 +145,13 @@ struct AsymmetryReference: Sendable, Equatable {
 
     /// The difference below which an asymmetry is unremarkable.
     let normalThreshold: Double
-    let unit: Unit
+    let unit: MeasurandUnit
     /// Whether this came from a measured population or was inferred.
     let isPopulationDerived: Bool
     /// Where it came from, shown wherever the number is.
     let source: String
 
-    func isBeyondNormal(_ magnitude: Double, unit other: Unit) -> Bool {
+    func isBeyondNormal(_ magnitude: Double, unit other: MeasurandUnit) -> Bool {
         guard let converted = other.convert(magnitude, to: unit) else {
             // Not comparable. The honest answer is "we cannot say this is
             // beyond normal", not "it is".

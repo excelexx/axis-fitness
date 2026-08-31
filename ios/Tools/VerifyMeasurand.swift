@@ -52,26 +52,26 @@ struct VerifyMeasurand {
 
         section("Units — a value cannot exist without one, and not all are physical")
 
-        check("pixels are not a physical unit", !Unit.pixel.isPhysical)
-        check("ordinals are not a physical unit", !Unit.ordinal.isPhysical)
-        check("millimetres are", Unit.millimetre.isPhysical)
-        check("ordinals do not support arithmetic", !Unit.ordinal.supportsArithmetic)
-        check("arbitrary does not support arithmetic", !Unit.arbitrary.supportsArithmetic)
+        check("pixels are not a physical unit", !MeasurandUnit.pixel.isPhysical)
+        check("ordinals are not a physical unit", !MeasurandUnit.ordinal.isPhysical)
+        check("millimetres are", MeasurandUnit.millimetre.isPhysical)
+        check("ordinals do not support arithmetic", !MeasurandUnit.ordinal.supportsArithmetic)
+        check("arbitrary does not support arithmetic", !MeasurandUnit.arbitrary.supportsArithmetic)
         check("cm converts to mm",
-              Unit.centimetre.convert(2.5, to: .millimetre) == 25)
+              MeasurandUnit.centimetre.convert(2.5, to: .millimetre) == 25)
         check("mm does not convert to degrees",
-              Unit.millimetre.convert(1, to: .degree) == nil)
+              MeasurandUnit.millimetre.convert(1, to: .degree) == nil)
         // Same dimension, still not convertible: there is no fixed relationship
         // between a pixel and a millimetre, and pretending otherwise is how a
         // scale error enters a longitudinal series.
         check("pixels do not convert to millimetres despite sharing a dimension",
-              Unit.pixel.dimension == Unit.millimetre.dimension
-                && Unit.pixel.convert(10, to: .millimetre) == nil)
+              MeasurandUnit.pixel.dimension == MeasurandUnit.millimetre.dimension
+                && MeasurandUnit.pixel.convert(10, to: .millimetre) == nil)
         check("radians convert to degrees",
-              abs((Unit.radian.convert(Double.pi, to: .degree) ?? 0) - 180) < 1e-9)
+              abs((MeasurandUnit.radian.convert(Double.pi, to: .degree) ?? 0) - 180) < 1e-9)
         check("percent converts to ratio",
-              abs((Unit.percent.convert(50, to: .ratio) ?? 0) - 0.5) < 1e-12)
-        for unit in Unit.allCases {
+              abs((MeasurandUnit.percent.convert(50, to: .ratio) ?? 0) - 0.5) < 1e-12)
+        for unit in MeasurandUnit.allCases {
             check("\(unit.rawValue) has a dimension and a UCUM code",
                   !unit.ucum.isEmpty)
         }

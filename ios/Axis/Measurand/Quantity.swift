@@ -79,10 +79,10 @@ struct Quantity: Codable, Sendable, Equatable {
     }
 
     let value: Double
-    let unit: Unit
+    let unit: MeasurandUnit
     let uncertainty: Uncertainty
 
-    init(_ value: Double, _ unit: Unit, uncertainty: Uncertainty) {
+    init(_ value: Double, _ unit: MeasurandUnit, uncertainty: Uncertainty) {
         self.value = value
         self.unit = unit
         self.uncertainty = uncertainty
@@ -93,7 +93,7 @@ struct Quantity: Codable, Sendable, Equatable {
     /// Named rather than defaulted so that it is visible at the call site.
     /// `Quantity(4.2, .millimetre)` would read as a measurement; this reads as
     /// what it is.
-    static func unmeasuredUncertainty(_ value: Double, _ unit: Unit) -> Quantity {
+    static func unmeasuredUncertainty(_ value: Double, _ unit: MeasurandUnit) -> Quantity {
         Quantity(value, unit, uncertainty: .unknown)
     }
 
@@ -139,7 +139,7 @@ struct Quantity: Codable, Sendable, Equatable {
 
     // MARK: - Conversion
 
-    func converted(to other: Unit) -> Quantity? {
+    func converted(to other: MeasurandUnit) -> Quantity? {
         guard let converted = unit.convert(value, to: other) else { return nil }
         let scale = other.toCanonical.flatMap { into in
             unit.toCanonical.map { from in from / into }

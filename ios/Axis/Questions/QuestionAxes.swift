@@ -43,7 +43,7 @@ enum QuestionAxes {
         ///
         /// 20 of 172. These are the questions where a number to one decimal
         /// place would be a fabrication and a 5-point clinical grade is the
-        /// truthful answer — which is why `Unit.ordinal` refuses arithmetic.
+        /// truthful answer — which is why `MeasurandUnit.ordinal` refuses arithmetic.
         case ordinalOnly = "O"
         /// A metric must be constructed. 72 of 172, the largest class.
         case constructed = "C"

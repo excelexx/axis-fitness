@@ -35,15 +35,15 @@ final class MeasurandSchemaTests: XCTestCase {
     /// them. There is no fixed relationship, and pretending otherwise is how a
     /// scale error enters a longitudinal series.
     func testPixelsAreNotConvertibleToMillimetresDespiteSharingADimension() {
-        XCTAssertEqual(Unit.pixel.dimension, Unit.millimetre.dimension)
-        XCTAssertNil(Unit.pixel.convert(10, to: .millimetre))
-        XCTAssertFalse(Unit.pixel.isPhysical)
+        XCTAssertEqual(MeasurandUnit.pixel.dimension, MeasurandUnit.millimetre.dimension)
+        XCTAssertNil(MeasurandUnit.pixel.convert(10, to: .millimetre))
+        XCTAssertFalse(MeasurandUnit.pixel.isPhysical)
     }
 
     /// The interval between grade 2 and grade 3 on a photonumeric scale is not
     /// the interval between 3 and 4, so their mean is not a grade.
     func testOrdinalsRefuseArithmetic() {
-        XCTAssertFalse(Unit.ordinal.supportsArithmetic)
+        XCTAssertFalse(MeasurandUnit.ordinal.supportsArithmetic)
         let a = Quantity(2, .ordinal, uncertainty: .unknown)
         let b = Quantity(3, .ordinal, uncertainty: .unknown)
         XCTAssertNil(a + b)
@@ -52,14 +52,14 @@ final class MeasurandSchemaTests: XCTestCase {
     }
 
     func testConversionsAreExact() {
-        XCTAssertEqual(Unit.centimetre.convert(2.5, to: .millimetre), 25)
-        XCTAssertEqual(Unit.radian.convert(Double.pi, to: .degree) ?? 0, 180, accuracy: 1e-12)
-        XCTAssertEqual(Unit.percent.convert(50, to: .ratio) ?? 0, 0.5, accuracy: 1e-12)
-        XCTAssertNil(Unit.millimetre.convert(1, to: .degree))
+        XCTAssertEqual(MeasurandUnit.centimetre.convert(2.5, to: .millimetre), 25)
+        XCTAssertEqual(MeasurandUnit.radian.convert(Double.pi, to: .degree) ?? 0, 180, accuracy: 1e-12)
+        XCTAssertEqual(MeasurandUnit.percent.convert(50, to: .ratio) ?? 0, 0.5, accuracy: 1e-12)
+        XCTAssertNil(MeasurandUnit.millimetre.convert(1, to: .degree))
     }
 
     func testEveryUnitCarriesAUCUMCode() {
-        for unit in Unit.allCases {
+        for unit in MeasurandUnit.allCases {
             XCTAssertFalse(unit.ucum.isEmpty, unit.rawValue)
         }
     }
