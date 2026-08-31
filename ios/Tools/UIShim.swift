@@ -44,6 +44,37 @@ extension View {
     }
 }
 
+// MARK: - Liquid Glass (iOS 26)
+
+/// `Glass`, `glassEffect` and the two glass button styles are iOS 26 and have
+/// no macOS equivalent, so the design system stopped compiling here the moment
+/// it adopted them.
+///
+/// Shimmed rather than routed around, because the point of this check is to
+/// compile the *real* `Components.swift`: a change to `Card` or `Segmented`
+/// that breaks the Skin screens should be caught, and it will not be if the
+/// components are faked. The cost is that this needs a line adding whenever the
+/// design system reaches for another API this SDK does not have — the failure
+/// says `cannot find type` and names it, which is the whole fix.
+struct Glass {
+    static let regular = Glass()
+    func tint(_ color: Color?) -> Glass { self }
+    func interactive(_ isInteractive: Bool = true) -> Glass { self }
+}
+
+extension View {
+    func glassEffect<S: Shape>(_ glass: Glass, in shape: S) -> some View { self }
+}
+
+struct GlassButtonStyleShim: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Button(configuration) }
+}
+
+extension PrimitiveButtonStyle where Self == GlassButtonStyleShim {
+    static var glass: GlassButtonStyleShim { GlassButtonStyleShim() }
+    static var glassProminent: GlassButtonStyleShim { GlassButtonStyleShim() }
+}
+
 // MARK: - Images and capture
 
 /// Only the two entry points the scan screen uses.
