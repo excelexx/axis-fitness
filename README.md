@@ -209,6 +209,35 @@ ios/Tools/      standalone verification harnesses and model training
 docs/           product, validation, privacy and design documentation
 ```
 
+### Module layering
+
+The measurement modules depend on each other in one direction only, and the
+compiler enforces it — `MeasurementStore` began life in `Measurand/` and did not
+build there, which was the right answer arriving as an error rather than as a
+review comment.
+
+```text
+Record/          may depend on everything; nothing may depend on it
+  ↑
+Presentation/    how a result is shown
+Questions/       the corpus, the compiler, the plan runner
+Bilateral/       left versus right, in one frame
+Control/         the negative control and changepoint detection
+  ↑
+Repeatability/   per-user noise, change reporting, gate calibration
+Quality/         capture defects, and what each invalidates
+  ↑
+Measurand/       the schema: what is measured, of what, in what unit
+Stats/           distributions, ICC, agreement, repeatability
+```
+
+Two rules make the arrow hold. `Measurand/` and `Stats/` import Foundation and
+nothing else, so a schema cannot depend on the things written against it. And
+where a join is needed between two layers, it lives on the side that owns the
+domain vocabulary — `SkinQualityBridge` is in `Skin/` rather than `Quality/`,
+because `Quality/` knows about rasters and defects and would work unchanged for
+a body or hair surface.
+
 The archived React implementation is available at the `web-final` tag. It is not
 part of the shipping app or its security model.
 
