@@ -26,6 +26,9 @@ for file in Axis/Skin/*.swift; do
   SOURCES+=("$file")
 done
 
+# SkinAnalysis attaches a QualityReport to every reading.
+SOURCES+=(Axis/Quality/*.swift)
+
 # The design system, the screens, and the store they read through. Only the
 # UIKit import is dropped — the shim supplies the two symbols it provided, so
 # `SkinStore.analyse` is compiled rather than skipped.

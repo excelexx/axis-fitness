@@ -38,6 +38,9 @@ for file in Axis/Skin/*.swift; do
   SOURCES+=("$file")
 done
 
+# SkinAnalysis attaches a QualityReport to every reading.
+SOURCES+=(Axis/Quality/*.swift)
+
 EXISTING=()
 for file in "${SOURCES[@]}"; do
   [ -f "$file" ] && EXISTING+=("$file")

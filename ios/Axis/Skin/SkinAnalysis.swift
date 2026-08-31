@@ -139,6 +139,39 @@ struct SkinAnalysisResult: Sendable {
     /// 0..1 — how much of this reading the frames actually supported.
     let confidence: Double
 
+    /// One capture-quality report per frame that a face was found in.
+    ///
+    /// Defaulted so every existing construction site still compiles, and
+    /// carried on the result rather than discarded because a stored report is
+    /// the raw material `QualityCalibration` needs later. A reading whose
+    /// quality statistics were thrown away cannot be used to check whether the
+    /// quality gate was worth having.
+    var quality: [QualityReport] = []
+
+    /// Signs no frame in this capture set could support.
+    ///
+    /// Empty when no frame was assessed — an unassessed capture asserts
+    /// nothing, which is not the same as everything being blocked.
+    var qualityBlockedSigns: Set<SkinSign> {
+        SkinQualityBridge.blockedSigns(given: quality)
+    }
+
+    /// The defect to explain a suppression with, if there is one.
+    var qualityPrimaryCause: QualityMeasure.Defect? {
+        SkinQualityBridge.primaryCause(in: quality)
+    }
+
+    /// The signs actually worth showing: measured, and supported by the frames.
+    ///
+    /// This is what a screen should read. Reading `signs` directly bypasses the
+    /// gate, and STATE.md records what happens when a rule is available but not
+    /// the obvious thing to call.
+    var reportableSigns: [SkinSignScore] {
+        let blocked = qualityBlockedSigns
+        guard !blocked.isEmpty else { return signs }
+        return signs.filter { !blocked.contains($0.sign) }
+    }
+
     var profile: SkinProfile? {
         guard measured, let skinType else { return nil }
         var severities: [String: Int] = [:]
@@ -221,6 +254,7 @@ enum SkinAnalysis {
 
         var located: [Located] = []
         var outcomes: [SkinFrameOutcome] = []
+        var qualityReports: [QualityReport] = []
 
         for frame in frames {
             let quality = SkinFrameQuality.measure(frame.raster)
@@ -238,6 +272,25 @@ enum SkinAnalysis {
                 ))
                 continue
             }
+            // The capture-quality gate runs on the working raster the
+            // measurements are actually taken from, not on the original — every
+            // threshold in QualityThresholds is calibrated at that resolution
+            // and is meaningless at another.
+            qualityReports.append(QualityAssessor.assess(
+                raster: geometry.raster,
+                faceMask: QualityAssessor.mask(from: geometry.skinMask),
+                framing: QualityFraming.Input(
+                    box: geometry.box,
+                    frameWidth: geometry.width,
+                    frameHeight: geometry.height,
+                    interocular: geometry.interocular,
+                    rollDegrees: geometry.roll * 180 / Double.pi,
+                    noseTip: geometry.noseTip,
+                    leftPupil: geometry.leftPupil,
+                    rightPupil: geometry.rightPupil
+                )
+            ))
+
             let regions = SkinRegions.build(from: geometry)
             let extraction = SkinFeatureExtractor.extract(geometry: geometry, regions: regions)
             located.append(Located(
@@ -278,7 +331,8 @@ enum SkinAnalysis {
                 routine: nil, referrals: [], regions: merged.regions, regionsUsed: merged.regionsUsed,
                 headline: "Scan not usable",
                 summary: blocker?.message ?? "This frame cannot be measured.",
-                confidence: 0
+                confidence: 0,
+                quality: qualityReports
             )
         }
 
@@ -303,7 +357,8 @@ enum SkinAnalysis {
             regions: merged.regions, regionsUsed: merged.regionsUsed,
             headline: headline(type: skinType, priorities: priorities),
             summary: summary(type: skinType, priorities: priorities, signs: signs, routine: routine),
-            confidence: round3(confidence)
+            confidence: round3(confidence),
+            quality: qualityReports
         )
     }
 

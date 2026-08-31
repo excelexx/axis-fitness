@@ -20,5 +20,8 @@ for file in Axis/Skin/*.swift; do
   esac
   SOURCES+=("$file")
 done
+
+# SkinAnalysis attaches a QualityReport to every reading.
+SOURCES+=(Axis/Quality/*.swift)
 swiftc -O -o "$BIN" "${SOURCES[@]}"
 "$BIN"

@@ -37,10 +37,15 @@ PURE=(
   Axis/Skin/SkinRoutine.swift
   Axis/Skin/SkinSafety.swift
   Axis/Skin/SkinAnalysis.swift
+  Axis/Skin/SkinQualityBridge.swift
 )
 
 # Deduplicated: swiftc rejects the same filename twice, and the list is edited
 # by hand as files land.
+# Axis/Skin/SkinAnalysis.swift now attaches a QualityReport to every reading,
+# so the capture-quality gate is part of this module's compile unit.
+PURE+=(Axis/Quality/*.swift)
+
 EXISTING=()
 for file in $(printf '%s\n' "${PURE[@]}" | awk '!seen[$0]++'); do
   [ -f "$file" ] && EXISTING+=("$file")

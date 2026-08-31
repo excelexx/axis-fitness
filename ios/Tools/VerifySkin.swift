@@ -249,6 +249,89 @@ struct VerifySkin {
         check.greater(SkinSigns.severity(evenlyRed, .redness), 50, "evenly red reads as red")
         check.less(SkinSigns.severity(evenlyRed, .sensitivity), 30, "but not as reactive")
 
+        // --- capture-quality bridge -----------------------------------------
+        //
+        // SkinAnalysis now attaches a QualityReport per frame and suppresses
+        // signs no frame could support. The rule is `all`, not `any`: a sign is
+        // withheld only when EVERY measurand it reads from was blocked, because
+        // most signs draw on three or four and suppressing on `any` would blank
+        // most of the screen for one hard shadow.
+
+        func report(blocking defect: QualityMeasure.Defect) -> QualityReport {
+            QualityReport(
+                findings: [QualityMeasure.Finding(
+                    defect: defect, severity: .disqualifying,
+                    value: 1, threshold: 0, metric: "synthetic")],
+                statistics: [:],
+                workingEdge: SkinRaster.workingEdge,
+                assessedAt: Date(timeIntervalSince1970: 0))
+        }
+
+        let cleanReport = QualityReport(
+            findings: [], statistics: [:],
+            workingEdge: SkinRaster.workingEdge,
+            assessedAt: Date(timeIntervalSince1970: 0))
+
+        check.expect(
+            SkinQualityBridge.blockedSigns(given: [cleanReport]).isEmpty,
+            "a clean frame blocks no signs")
+
+        // An unassessed report asserts nothing. Treating it as a block would
+        // blank the screen for every reading taken before the gate existed.
+        check.expect(
+            SkinQualityBridge.blockedSigns(
+                given: [QualityReport.unassessed(at: Date(timeIntervalSince1970: 0))]).isEmpty,
+            "an unassessed frame blocks no signs")
+        check.expect(
+            SkinQualityBridge.blockedSigns(given: []).isEmpty,
+            "no frames blocks no signs")
+
+        // Blown highlights kill sebum, so oiliness goes -- it reads from sebum
+        // alone. Forehead lines read from `lines`, which highlight clipping
+        // also blocks, so they go too. Pores survive: nothing in that defect's
+        // impact set touches them.
+        let blownBlocked = SkinQualityBridge.blockedSigns(given: [report(blocking: .highlightClipped)])
+        check.expect(blownBlocked.contains(.oiliness), "blown highlights block oiliness")
+        check.expect(!blownBlocked.contains(.pores), "blown highlights leave pores readable")
+
+        // Uneven illumination blocks pigmentation and erythema but not relief,
+        // so line signs must survive it.
+        let unevenBlocked = SkinQualityBridge.blockedSigns(
+            given: [report(blocking: .unevenIllumination)])
+        check.expect(unevenBlocked.contains(.redness), "side lighting blocks redness")
+        check.expect(
+            !unevenBlocked.contains(.foreheadLines),
+            "side lighting leaves forehead lines readable")
+
+        // The union rule: a measurand blocked in one frame but readable in
+        // another was still measured, because the pipeline merges across frames.
+        let mixed = SkinQualityBridge.blockedSigns(
+            given: [report(blocking: .highlightClipped), cleanReport])
+        check.expect(mixed.isEmpty, "a clean second frame rescues the whole set")
+
+        // Nothing measurable at all blocks everything.
+        let dead = SkinQualityBridge.blockedSigns(given: [report(blocking: .noFace)])
+        check.expect(
+            dead.count == SkinSign.allCases.count,
+            "a frame with no face blocks every sign")
+
+        check.expect(
+            SkinQualityBridge.primaryCause(in: [report(blocking: .noisy),
+                                                report(blocking: .screenCapture)])
+                == .screenCapture,
+            "the most specific defect is chosen to explain a suppression")
+        check.expect(
+            SkinQualityBridge.primaryCause(in: [cleanReport]) == nil,
+            "a clean set has no defect to explain")
+
+        // Every sign must map to at least one measurand, or it can never be
+        // suppressed and the bridge silently does nothing for it.
+        for sign in SkinSign.allCases {
+            check.expect(
+                !SkinQualityBridge.measurands(for: sign).isEmpty,
+                "\(sign.rawValue) maps to at least one measurand")
+        }
+
         // --- report ---------------------------------------------------------
         print("\(check.passed) checks passed, \(check.failed.count) failed.")
         for failure in check.failed { print("  FAIL  \(failure)") }

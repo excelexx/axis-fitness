@@ -35,6 +35,8 @@ for file in AxisTests/Skin*.swift; do
   sed -e 's/^@testable import Axis$//' -e 's/^import XCTest$//' "$file" > "$out"
   SOURCES+=("$out")
 done
+# SkinAnalysis attaches a QualityReport to every reading.
+SOURCES+=(Axis/Quality/*.swift)
 SOURCES+=(Tools/XCTestShim.swift)
 
 echo "Compiling ${#SOURCES[@]} files (Skin sources + tests)…"

@@ -17,6 +17,9 @@ for file in Axis/Skin/*.swift; do
   SOURCES+=("$file")
 done
 
+# SkinAnalysis attaches a QualityReport to every reading.
+SOURCES+=(Axis/Quality/*.swift)
+
 # `@testable import Axis` goes, for the same reason check-skin-tests.sh strips
 # it: there is no Axis module here, the sources are compiled alongside the
 # fixtures as one module instead.
