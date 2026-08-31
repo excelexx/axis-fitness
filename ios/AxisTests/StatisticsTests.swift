@@ -110,12 +110,14 @@ final class StatisticsTests: XCTestCase {
     }
 
     /// Koo & Li are explicit that the bands apply to the lower bound, not the
-    /// point estimate. Reporting 0.91 from twelve subjects as "excellent" when
-    /// the interval starts at 0.62 is the error the bands exist to prevent.
+    /// point estimate. In the canonical data the point estimate is moderate,
+    /// while its lower confidence bound is poor; reporting only the former is
+    /// the error the bands exist to prevent.
     func testBandUsesTheLowerBoundNotThePointEstimate() throws {
         let sample = try StatsSample.RepeatedMeasures(shroutFleiss)
         let result = StatsReliability.icc(sample, form: .twoWayConsistencySingle)
-        XCTAssertEqual(result.pointBand, .good)
+        XCTAssertEqual(result.pointBand, .moderate)
+        XCTAssertEqual(result.band, .poor)
         XCTAssertNotEqual(result.band, result.pointBand)
     }
 
