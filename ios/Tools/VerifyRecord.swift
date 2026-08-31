@@ -190,6 +190,116 @@ struct VerifyRecord {
                 == NoiseHarvest.Policy.standard.targetPairCount)
 
 
+
+        // MARK: - Separation
+
+        section("Separation — a control is not a measurement of the person")
+
+        // Control readings are stored apart from observations because a
+        // control measures the *instrument*. Mixing the two is how a control
+        // patch ends up plotted on someone's trend chart.
+        check("control readings do not appear among observations",
+              !store.observations.contains { $0.measurand.target.anatomy == .sclera })
+        check("the control series is kept in time order",
+              zip(store.controlSeries, store.controlSeries.dropFirst())
+                .allSatisfy { $0.at <= $1.at })
+        check("the control series is not empty after recording",
+              !store.controlSeries.isEmpty)
+
+        // MARK: - Round trip
+
+        section("Round trip")
+
+        do {
+            let encoded = try JSONEncoder().encode(store)
+            let decoded = try JSONDecoder().decode(MeasurementStore.Record.self, from: encoded)
+            check("observations survive encoding",
+                  decoded.observations.count == store.observations.count)
+            check("the control series survives",
+                  decoded.controlSeries.count == store.controlSeries.count)
+            check("noise estimates survive",
+                  decoded.noise.count == store.noise.count)
+            // The break must be re-derivable from the decoded record, or a
+            // restored vault silently loses its segmentation and starts
+            // comparing across an instrument change again.
+            check("the instrument change is still found after a round trip",
+                  MeasurementStore.mostRecentBreak(in: decoded)
+                    == MeasurementStore.mostRecentBreak(in: store))
+        } catch {
+            check("the record round-trips", false, "\(error)")
+        }
+
+        // MARK: - Empty and degenerate
+
+        section("Empty and degenerate cases")
+
+        let empty = MeasurementStore.Record()
+        check("an empty store has no series", MeasurementStore.series(for: jawline, in: empty) == nil)
+        check("an empty store has no break", MeasurementStore.mostRecentBreak(in: empty) == nil)
+        check("an empty store has no latest", MeasurementStore.latest(in: empty).isEmpty)
+        check("an empty store has no noise",
+              MeasurementStore.noise(for: jawline, in: empty) == nil)
+        check("an empty store reports zero pairs",
+              MeasurementStore.harvestProgress(in: empty).pairs == 0)
+        check("recording nothing keeps nothing",
+              MeasurementStore.record([], into: &store) == 0)
+        check("seeding nothing seeds nothing",
+              MeasurementStore.seed(enrolment: [], into: &store) == 0)
+
+        // A control series with no step must not manufacture one — a false
+        // break splits a person's history and orphans their baseline.
+        var steadyStore = MeasurementStore.Record()
+        var steadyNoise = Noise(seed: 21)
+        for index in 0..<24 {
+            MeasurementStore.record(
+                control: MeasurementStore.ControlReading(
+                    at: epoch.addingTimeInterval(Double(index) * 86_400),
+                    region: .sclera, value: 0.50 + steadyNoise.gaussian() * 0.004,
+                    unit: .ratio,
+                    provenance: MeasurementProvenance(
+                        deviceModel: "iPhone17,2", osVersion: "26.1.2",
+                        appVersion: "1.4.0", weightsHash: "abc",
+                        capturedAt: epoch, localHour: 10)),
+                into: &steadyStore)
+        }
+        check("a steady control produces no break",
+              MeasurementStore.mostRecentBreak(in: steadyStore) == nil)
+
+        // With no break, the series is the whole history — the segmentation
+        // must not quietly drop anything when there is nothing to cut at.
+        _ = MeasurementStore.record([stored("s1", 1.50, day: 0)], into: &steadyStore)
+        _ = MeasurementStore.record([stored("s2", 1.51, day: 10)], into: &steadyStore)
+        _ = MeasurementStore.record([stored("s3", 1.52, day: 20)], into: &steadyStore)
+        check("with no break the series is the whole history",
+              MeasurementStore.series(for: jawline, in: steadyStore)?
+                .observations.count == 3,
+              "\(MeasurementStore.series(for: jawline, in: steadyStore)?.observations.count ?? -1)")
+
+        // MARK: - Cross-measurand isolation
+
+        section("Isolation — one measurand's history never absorbs another's")
+
+        var mixed = MeasurementStore.Record()
+        let cheek = Measurand(
+            property: .colour, target: TargetIdentity(anatomy: .cheek, laterality: .left),
+            unit: .ratio, stationarity: .globalShape)
+        _ = MeasurementStore.record([stored("j1", 1.50, day: 0)], into: &mixed)
+        if let cheekReading = Observation(
+            id: "c1", measurand: cheek,
+            quantity: Quantity(0.4, .ratio, uncertainty: .standard(0.01)),
+            provenance: MeasurementProvenance(
+                deviceModel: "iPhone17,2", osVersion: "26.1.2", appVersion: "1.4.0",
+                weightsHash: "abc", capturedAt: epoch, localHour: 10)) {
+            _ = MeasurementStore.record([cheekReading], into: &mixed)
+        }
+        check("both measurands are stored", mixed.observations.count == 2)
+        check("a jawline series excludes the cheek reading",
+              MeasurementStore.unsegmentedHistory(for: jawline, in: mixed).count == 1)
+        check("and a cheek series excludes the jawline reading",
+              MeasurementStore.unsegmentedHistory(for: cheek, in: mixed).count == 1)
+        check("latest returns one per measurand, not one overall",
+              MeasurementStore.latest(in: mixed).count == 2)
+
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {
             print("\(failures) FAILED")

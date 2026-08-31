@@ -39,12 +39,12 @@ app:
 | `make bilateral` | The contralateral comparison, end to end from a real fixture — 62 checks |
 | `make control` | The in-frame negative control and enrolment noise floor — 47 checks |
 | `make presentation` | Difference magnification and percentile refusals — 42 checks |
-| `make record` | Storing observations, and the segmentation rule — 16 checks |
+| `make record` | Storing observations, and the segmentation rule — 36 checks |
 | `make surfaces` | Every screen, against the real design system and APIs |
 | `make tests` | The XCTest suites compile against the real APIs |
 | `make report` | Prints what this build can and cannot answer |
 
-Together they run **785 executed behaviour checks** across nine harnesses, plus
+Together they run **805 executed behaviour checks** across nine harnesses, plus
 four compile gates. The most useful of them are the ones that drive a refusal:
 that the quality gate reports `notPredictive` when it is buying nothing, that a
 question below the noise floor is never answered, that a control that moved
