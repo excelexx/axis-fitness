@@ -46,6 +46,7 @@ for file in AxisTests/QualityGateTests.swift \
             AxisTests/BilateralTests.swift \
             AxisTests/PresentationTests.swift \
             AxisTests/NegativeControlTests.swift \
+            AxisTests/ChangepointTests.swift \
             AxisTests/QualityFixtures.swift; do
   [ -f "$file" ] || continue
   out="$WORK/$(basename "$file")"
