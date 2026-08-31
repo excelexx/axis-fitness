@@ -183,7 +183,12 @@ struct BodyRootView: View {
         }
         .task {
             await library.load()
-            await loadGoals()
+        }
+        .onAppear {
+            // A Body goal can also be created from Today's Start Here sheet.
+            // Refresh on tab entry so a previously mounted Body tab never
+            // shows a stale goal list after that external save.
+            Task { await loadGoals() }
         }
         .overlayPreferenceValue(BodyTutorialTargetPreferenceKey.self) { targets in
             GeometryReader { geometry in
