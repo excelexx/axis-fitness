@@ -3,11 +3,15 @@ import Foundation
 enum TodayDestination: Hashable {
     case bodyDashboard
     case faceDashboard
+    case bodyGoalSetup
+    case faceGoalSetup
 }
 
-enum TodayModuleID: String, Hashable {
+enum TodayModuleID: String, CaseIterable, Hashable, Identifiable {
     case body
     case face
+
+    var id: String { rawValue }
 }
 
 enum TodayModuleLoadState: Equatable {
@@ -90,6 +94,9 @@ struct TodayRecordHealth: Equatable {
 
 struct TodaySnapshot: Equatable {
     let generatedAt: Date
+    /// True only after both module records have loaded successfully and no
+    /// Body goal, Body scan, or Face goal exists yet.
+    let isFirstRun: Bool
     let summary: TodaySummary
     let attention: [TodayAttentionItem]
     let body: TodayModuleSnapshot
@@ -101,6 +108,8 @@ struct TodaySnapshot: Equatable {
 
 struct TodaySnapshotInput {
     var bodySessions: [BodyScanSession] = []
+    var bodyGoalCount = 0
+    var skinProfileCount = 0
     var bodyCadenceDays = 14
     var bodyCadenceResolved = true
     var bodyLoading = false
@@ -177,6 +186,13 @@ enum TodaySnapshotBuilder {
 
         return TodaySnapshot(
             generatedAt: now,
+            isFirstRun: bodyResult.snapshot.loadState == .empty
+                && faceResult.snapshot.loadState == .empty
+                && input.bodyGoalCount == 0
+                && input.faceCheckIns.isEmpty
+                && input.skinProfileCount == 0
+                && input.bodyRecoveryWarning == nil
+                && input.bodyRecoveredSessionLossCount == 0,
             summary: summary,
             attention: attention,
             body: bodyResult.snapshot,

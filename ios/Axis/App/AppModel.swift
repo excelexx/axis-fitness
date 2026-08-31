@@ -21,10 +21,6 @@ final class AppModel: ObservableObject {
     private let authentication: AuthenticationService
     private var hasBooted = false
     private var sessionMonitor: SessionMonitor?
-    /// Created when an account opens, because the setting is per account.
-    @Published private(set) var appLock: AppLock?
-    /// When the app last went to the background, for the lock's grace window.
-    private var backgroundedAt: Date?
 
     init(authentication: AuthenticationService? = nil) {
         // Default arguments are evaluated outside the caller's actor context.
@@ -131,21 +127,6 @@ final class AppModel: ObservableObject {
     private func stopMonitoring() {
         sessionMonitor?.stop()
         sessionMonitor = nil
-        appLock = nil
-        backgroundedAt = nil
-    }
-
-    /// Scene-phase changes, forwarded from the app entry point.
-    func scenePhaseChanged(to active: Bool, now: Date = Date()) {
-        if active {
-            appLock?.applicationWillEnterForeground(backgroundedAt: backgroundedAt, now: now)
-            backgroundedAt = nil
-        } else if backgroundedAt == nil {
-            // Only the first transition away from active counts. `.inactive`
-            // then `.background` is two notifications for one departure, and
-            // taking the second would shorten every grace window.
-            backgroundedAt = now
-        }
     }
 
     /// Attaches a second provider to the account already open.
@@ -253,7 +234,6 @@ final class AppModel: ObservableObject {
             await JudgeRejudgeStore.forget(signedInUser.id)
             JudgeDisagreementLog.removeAll(accountID: signedInUser.id)
             await JudgeDisagreementLog.forget(signedInUser.id)
-            AppLock.removeAll(accountID: signedInUser.id)
             JudgeRunLog.removeAll(accountID: signedInUser.id)
             await JudgeRunLog.forget(signedInUser.id)
             await JudgeDiagnostics.forget(signedInUser.id)
@@ -282,12 +262,11 @@ final class AppModel: ObservableObject {
         // Opening an account never touches the old global vault. A sign-out
         // simply detaches this store; it does not delete the account directory.
         let opened = try AccountStore(accountID: user.id)
+        removeRetiredPreferences(accountID: user.id)
         store = opened
         accountSessionID = UUID()
         lastError = nil
         phase = .signedIn(user)
-
-        appLock = AppLock(accountID: user.id)
 
         // A session revoked from another device otherwise keeps working here
         // until the next cold start.
@@ -306,6 +285,14 @@ final class AppModel: ObservableObject {
                 in: opened
             )
         }
+    }
+
+    /// Earlier builds persisted the optional app-lock switch and grace period
+    /// under keys containing the Firebase UID. The feature is gone, but those
+    /// retired values should not outlive the next valid account activation.
+    private func removeRetiredPreferences(accountID: String) {
+        UserDefaults.standard.removeObject(forKey: "axis.applock.enabled.\(accountID)")
+        UserDefaults.standard.removeObject(forKey: "axis.applock.grace.\(accountID)")
     }
 
     private func isUserCancellation(_ error: Error) -> Bool {

@@ -3,7 +3,6 @@ import SwiftUI
 @main
 struct AxisApp: App {
     @StateObject private var model = AppModel()
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -12,9 +11,6 @@ struct AxisApp: App {
                 .environmentObject(model)
                 .task { await model.boot() }
                 .onOpenURL { model.handleOpenURL($0) }
-                .onChange(of: scenePhase) { _, phase in
-                    model.scenePhaseChanged(to: phase == .active)
-                }
         }
     }
 }
@@ -35,35 +31,15 @@ struct RootView: View {
             case .signedOut:
                 WelcomeView()
             case .signedIn(let user):
-                signedIn(user)
-            }
-        }
-        .axisAnimation(.default, value: model.phase)
-    }
-
-    /// The lock sits between the signed-in phase and the tabs, so a locked app
-    /// never renders a photograph behind the lock screen.
-    @ViewBuilder
-    private func signedIn(_ user: AuthenticatedUser) -> some View {
-        if let lock = model.appLock {
-            ZStack {
                 MainTabView(user: user)
                     // A failed or cancelled deletion replaces AccountStore so
                     // the old, synchronously invalidated gate stays dead. Body
                     // owns a StateObject backed by that gate, so give the whole
                     // signed-in tree a new identity whenever the store changes.
                     .id(model.accountSessionID)
-                if lock.state != .open {
-                    AppLockView(lock: lock)
-                        .transition(.opacity)
-                }
             }
-            .privacyScreen(lock)
-            .axisAnimation(.default, value: lock.state)
-        } else {
-            MainTabView(user: user)
-                .id(model.accountSessionID)
         }
+        .axisAnimation(.default, value: model.phase)
     }
 }
 
@@ -111,15 +87,12 @@ struct MainTabView: View {
     @State private var todayRefreshRequest = 0
     @State private var bodyDashboardRequest = 0
     @State private var faceDashboardRequest = 0
-    @AppStorage private var completedFirstFocusCoach: Bool
+    @State private var bodyGoalCreationRequested = false
+    @State private var faceGoalCreationRequested = false
 
     init(user: AuthenticatedUser) {
         self.user = user
         _bodyLibrary = StateObject(wrappedValue: BodyLibrary(accountID: user.id))
-        _completedFirstFocusCoach = AppStorage(
-            wrappedValue: false,
-            "axis.today.first-focus-coach.\(AccountStore.accountKey(for: user.id))"
-        )
     }
 
     private var tabBarSurface: TabBarSurface {
@@ -142,6 +115,7 @@ struct MainTabView: View {
                     accountID: user.id,
                     library: bodyLibrary,
                     dashboardRequest: bodyDashboardRequest,
+                    goalCreationRequested: $bodyGoalCreationRequested,
                     usesDarkSurface: $bodyUsesDarkSurface,
                     firstScanCoachVisible: $bodyFirstScanCoachVisible
                 )
@@ -149,7 +123,10 @@ struct MainTabView: View {
             }
 
             Tab(AxisTab.face.label, systemImage: AxisTab.face.glyph, value: AxisTab.face) {
-                TrackerListView(scope: .all)
+                TrackerListView(
+                    scope: .all,
+                    goalCreationRequested: $faceGoalCreationRequested
+                )
                     .id(faceDashboardRequest)
                     .tabBarSurface(.light)
             }
@@ -180,13 +157,9 @@ struct MainTabView: View {
             for: .tabBar
         )
         .toolbarColorScheme(tabBarColorScheme, for: .tabBar)
-        .onChange(of: tab) { oldTab, newTab in
+        .onChange(of: tab) { _, newTab in
             if newTab == .today {
                 todayRefreshRequest &+= 1
-            }
-
-            if oldTab == .today, newTab == .body || newTab == .face {
-                completedFirstFocusCoach = true
             }
         }
     }
@@ -198,6 +171,14 @@ struct MainTabView: View {
             tab = .body
         case .faceDashboard:
             faceDashboardRequest &+= 1
+            tab = .face
+        case .bodyGoalSetup:
+            bodyDashboardRequest &+= 1
+            bodyGoalCreationRequested = true
+            tab = .body
+        case .faceGoalSetup:
+            faceDashboardRequest &+= 1
+            faceGoalCreationRequested = true
             tab = .face
         }
     }
