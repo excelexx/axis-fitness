@@ -101,8 +101,9 @@ closes the active partition while retaining it for the same valid account.
 
 Account deletion requires fresh authentication, deletes the remote identity, then
 deletes only the current account's local data, keys, budgets, and diagnostics;
-blocked local cleanup is visible and retried. An optional device-owner app lock
-protects an already-unlocked phone but does not encrypt data.
+blocked local cleanup is visible and retried. Axis has no separate app
+passphrase, biometric prompt, or passcode gate; device access controls and
+complete Data Protection are the local security boundary.
 
 Face comparison is an explicit, chosen-provider request: only its reference and
 current image go to Gemini, OpenAI, or Anthropic over TLS using the user's key.
@@ -125,7 +126,7 @@ exports are plaintext outside Axis's protection boundary.
 ## 7. Non-negotiable release checks
 
 - Run `make verify` and focused tests for changed privacy/auth/capture paths.
-- Exercise sign-in, session restoration, app lock, sign-out, account deletion,
+- Exercise sign-in, session restoration, sign-out, account deletion,
   capture, export, and provider comparison on a physical device.
 - Test shared UI on light and dark destinations, Dynamic Type, and VoiceOver.
 - Confirm all user-visible data/measurement claims match the validation status.

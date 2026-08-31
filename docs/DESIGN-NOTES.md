@@ -34,9 +34,9 @@ or unvalidated result is shown as such, with a clear recapture or wait action.
 Charts do not turn missing records into zeroes, and one comparison is not called
 a trend.
 
-**App lock is optional and recoverable.** Face ID, Touch ID, or device passcode
-can protect Axis after backgrounding. It intentionally has a passcode fallback,
-so an owner is never locked out of a history that cannot be recreated.
+**Axis has no separate app lock.** Apple or Google authentication establishes the
+account session; device access controls and iOS file protection secure local
+data. Axis does not ask for another passphrase, biometric check, or passcode.
 
 ## Current boundaries
 

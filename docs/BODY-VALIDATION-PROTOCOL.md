@@ -88,7 +88,7 @@ population and capture route. The product review must confirm that:
 2. wording matches the validated metric and does not make clinical claims;
 3. test fixtures prove the gate is enforced for missing calibration, low quality,
    incompatible versions, and failed comparison states; and
-4. privacy, local-storage, export, app-lock, and deletion behaviour remain
+4. privacy, local-storage, export, session, and deletion behaviour remain
    correct for the newly collected evidence.
 
 Longitudinal direction or magnitude is a separate release decision. It requires
