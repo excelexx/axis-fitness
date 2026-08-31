@@ -275,6 +275,151 @@ struct VerifyControl {
         check("a failed enrolment says so plainly",
               EnrolmentNoiseFloor.completion([]).contains("could not be compared"))
 
+
+        // MARK: - Changepoint detection
+
+        section("Changepoint detection — segment the trend at the step")
+
+        // STATE.md, uncontested item 4: "The in-frame patch is physically
+        // constant, so any unexplained step in its measured value is an OS
+        // update, a lens hand-off, or a new learned prior... No published work
+        // does this, and it is the only defence found against silent
+        // photometric drift."
+
+        struct Noise {
+            private var state: UInt32
+            init(seed: UInt32) { state = seed }
+            mutating func gaussian() -> Double {
+                state &+= 0x6D2B79F5
+                var z = state
+                z = (z ^ (z >> 15)) &* (z | 1)
+                z ^= z &+ (z ^ (z >> 7)) &* (z | 61)
+                let u1 = max(Double((z ^ (z >> 14)) & 0xFFFFFF) / Double(0x1000000), 1e-9)
+                state &+= 0x6D2B79F5
+                var w = state
+                w = (w ^ (w >> 15)) &* (w | 1)
+                w ^= w &+ (w ^ (w >> 7)) &* (w | 61)
+                let u2 = Double((w ^ (w >> 14)) & 0xFFFFFF) / Double(0x1000000)
+                return (-2 * log(u1)).squareRoot() * cos(2 * Double.pi * u2)
+            }
+        }
+
+        func provenanceAt(os: String = "26.1.2", lens: String = "Back Dual Wide")
+            -> MeasurementProvenance {
+            MeasurementProvenance(
+                deviceModel: "iPhone17,2", osVersion: os, appVersion: "1.4.0",
+                weightsHash: "abc", lensIdentifier: lens, focalLength35mm: 26,
+                capturedAt: epoch, localHour: 10)
+        }
+
+        func point(_ index: Int, _ value: Double,
+                   provenance: MeasurementProvenance? = nil)
+            -> ChangepointDetector.Point {
+            ChangepointDetector.Point(
+                at: epoch.addingTimeInterval(Double(index) * 86_400),
+                value: value, provenance: provenance)
+        }
+
+        // A control that held. Nothing to find, and finding something here
+        // would split a person's history for no reason.
+        var random = Noise(seed: 99)
+        let steady = (0..<24).map { point($0, 0.50 + random.gaussian() * 0.004) }
+        check("a steady control has no changepoints",
+              ChangepointDetector.detect(steady).isEmpty,
+              "\(ChangepointDetector.detect(steady).count) found")
+        check("a steady control is one segment",
+              ChangepointDetector.segments(steady).count == 1)
+
+        // A permanent step, which is what an OS update looks like. ControlDrift
+        // would reject every capture after it forever; the right answer is to
+        // cut the series and carry on.
+        var stepped: [ChangepointDetector.Point] = []
+        for index in 0..<12 {
+            stepped.append(point(index, 0.50 + random.gaussian() * 0.004,
+                                 provenance: provenanceAt()))
+        }
+        for index in 12..<24 {
+            stepped.append(point(index, 0.62 + random.gaussian() * 0.004,
+                                 provenance: provenanceAt(os: "26.2.0")))
+        }
+        let found = ChangepointDetector.detect(stepped)
+        check("a permanent step is detected", !found.isEmpty, "\(found.count)")
+        if let first = found.first {
+            check("the step is located at the right point",
+                  abs(first.index - 12) <= 1, "\(first.index)")
+            check("the shift is reported with the right sign and size",
+                  abs(abs(first.shift) - 0.12) < 0.01, "\(first.shift)")
+            // The whole value of the composition: a step that coincides with an
+            // OS change is explained, and an unexplained one is the more
+            // worrying case.
+            check("the step is explained by the provenance",
+                  first.isExplained
+                    && first.explanation.contains(.osVersionChanged),
+                  "\(first.explanation)")
+            check("an explained step says what changed",
+                  ChangepointDetector.message(for: first).contains("camera"))
+        }
+        check("a stepped series is split into two segments",
+              ChangepointDetector.segments(stepped).count == 2,
+              "\(ChangepointDetector.segments(stepped).count)")
+        check("only the most recent segment is comparable to a new reading",
+              ChangepointDetector.currentSegment(stepped)?.lowerBound ?? 0 > 10)
+
+        // An unexplained step is the more worrying finding, and says less
+        // because less is known.
+        var unexplained: [ChangepointDetector.Point] = []
+        for index in 0..<12 {
+            unexplained.append(point(index, 0.50 + random.gaussian() * 0.004,
+                                     provenance: provenanceAt()))
+        }
+        for index in 12..<24 {
+            unexplained.append(point(index, 0.62 + random.gaussian() * 0.004,
+                                     provenance: provenanceAt()))
+        }
+        if let first = ChangepointDetector.detect(unexplained).first {
+            check("a step with no provenance change is flagged as unexplained",
+                  !first.isExplained)
+            check("and says Axis cannot tell what changed",
+                  ChangepointDetector.message(for: first).contains("cannot tell"))
+        } else {
+            check("an unexplained step is still detected", false)
+        }
+
+        // A false changepoint splits a person's history and orphans their
+        // baseline, which is far worse than reporting through a small step.
+        var drifty: [ChangepointDetector.Point] = []
+        for index in 0..<24 {
+            drifty.append(point(index, 0.50 + Double(index) * 0.001
+                                + random.gaussian() * 0.004))
+        }
+        // A step and a ramp are genuinely different findings. A step is
+        // instrumental; a ramp is the shape a real slow change makes, and
+        // cutting the series there discards real history to defend against an
+        // artefact that is not present.
+        check("a slow drift is not mistaken for a step",
+              ChangepointDetector.detect(drifty).isEmpty,
+              "\(ChangepointDetector.detect(drifty).count) found")
+        check("a straight line fits a ramp better than two means do",
+              ChangepointDetector.linearResidualVariance(drifty.map(\.value))
+                < ChangepointDetector.twoMeansResidualVariance(
+                    drifty.map(\.value), splitAt: 12))
+        check("and fits a step far worse",
+              ChangepointDetector.linearResidualVariance(stepped.map(\.value))
+                > ChangepointDetector.twoMeansResidualVariance(
+                    stepped.map(\.value), splitAt: 12)
+                    * ChangepointDetector.minimumAdvantageOverRamp)
+
+        check("a short series yields nothing rather than guessing",
+              ChangepointDetector.detect(Array(steady.prefix(6))).isEmpty)
+        check("an empty series has no segments",
+              ChangepointDetector.segments([]).isEmpty)
+        check("a constant series cannot be split",
+              ChangepointDetector.bestSplit(
+                (0..<20).map { point($0, 0.5) }) == nil)
+        check("segments tile the series with no gaps",
+              ChangepointDetector.segments(stepped)
+                .reduce(0) { $0 + $1.count } == stepped.count)
+
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {
             print("\(failures) FAILED")

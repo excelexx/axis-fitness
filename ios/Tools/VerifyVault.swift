@@ -226,6 +226,21 @@ struct VerifyVault {
         defer { try? FileManager.default.removeItem(at: root) }
 
         func payload(_ marker: Int) -> Data { Data("{\"marker\":\(marker)}".utf8) }
+
+        // Indexing a snapshot listing directly crashed this harness
+        // intermittently with a SIGTRAP: if a write loses a race the listing is
+        // shorter than expected and `kept[0]` traps. A harness that crashes
+        // instead of reporting is worse than a failing one -- the output says
+        // nothing about what went wrong.
+        func at(_ urls: [URL], _ index: Int) -> URL? {
+            index >= 0 && index < urls.count ? urls[index] : nil
+        }
+        func markerAt(_ urls: [URL], _ index: Int) -> Int? {
+            guard let url = at(urls, index), let bytes = try? Data(contentsOf: url) else {
+                return nil
+            }
+            return markerOf(bytes)
+        }
         func markerOf(_ bytes: Data) -> Int? {
             guard let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
                   let marker = object["marker"] as? Int else { return nil }
@@ -244,10 +259,12 @@ struct VerifyVault {
         check("the ring keeps exactly `keep` snapshots",
               kept.count == VaultSnapshot.keep, "\(kept.count)")
         check("the newest snapshot is kept, not the oldest",
-              markerOf((try? Data(contentsOf: kept[0])) ?? Data()) == 5,
-              "\(markerOf((try? Data(contentsOf: kept[0])) ?? Data()) ?? -1)")
+              markerAt(kept, 0) == 5, "\(markerAt(kept, 0) ?? -1)")
         check("snapshots are ordered newest first",
-              VaultSnapshot.timestamp(of: kept[0]) > VaultSnapshot.timestamp(of: kept[1]))
+              {
+                  guard let newest = at(kept, 0), let next = at(kept, 1) else { return false }
+                  return VaultSnapshot.timestamp(of: newest) > VaultSnapshot.timestamp(of: next)
+              }())
 
         let (recovered, outcome) = VaultSnapshot.recover(
             in: root, now: epoch.addingTimeInterval(6 * spacing), decode: markerOf)
@@ -263,8 +280,9 @@ struct VerifyVault {
 
         // The path that actually matters: the newest copies are unreadable and
         // it has to keep walking back rather than giving up on the first one.
-        let broken = kept[0]
-        try? Data("truncated{".utf8).write(to: broken)
+        if let broken = at(kept, 0) {
+            try? Data("truncated{".utf8).write(to: broken)
+        }
         let (fallback, fallbackOutcome) = VaultSnapshot.recover(
             in: root, now: epoch, decode: markerOf)
         check("recovery skips an unreadable snapshot and keeps going",
@@ -311,8 +329,7 @@ struct VerifyVault {
         check("a burst of saves does not flush the ring",
               burstKept.count == 1, "\(burstKept.count) snapshots from 8 rapid saves")
         check("the surviving copy is the first of the burst, not the last",
-              markerOf((try? Data(contentsOf: burstKept[0])) ?? Data()) == 0,
-              "\(markerOf((try? Data(contentsOf: burstKept[0])) ?? Data()) ?? -1)")
+              markerAt(burstKept, 0) == 0, "\(markerAt(burstKept, 0) ?? -1)")
         check("a snapshot is due once the interval has passed",
               VaultSnapshot.isDue(
                 in: burst, at: epoch.addingTimeInterval(VaultSnapshot.minimumInterval + 1)))
