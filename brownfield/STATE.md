@@ -1,7 +1,7 @@
 # State
 
-**Last updated:** 2026-08-30, after the judge-surface pass.
-**Previously:** 2026-08-28, after the consumer reframe.
+**Last updated:** 2026-08-31, after the skin build-input verification pass.
+**Previously:** 2026-08-30, after the judge-surface pass.
 **Phase:** research and ecosystem mapping — **complete**. Prioritisation — **reset for B2C**.
 **Product status: NOT BLOCKED. Build the MVP.**
 
@@ -290,3 +290,51 @@ Each is written to be able to return "this was not worth doing". None has been
 run on real photographs. **Building a sixth is how a surface accumulates
 unfalsifiable machinery** — take a reading first. Four of the five need only a
 fortnight of ordinary use.
+
+
+---
+
+## 2026-08-31 — the corpus got its first large first-hand contribution
+
+**What changed.** 91 rows were added to `reports/SOURCE_CATALOG.json` (71 repositories,
+20 papers), every one fetched from a primary API rather than recalled, and
+`capabilities/skin/SKIN_ECOSYSTEM_2026.md` was written over them. This is the first pass
+that materially moves the weakness this file opens its own critique with — *"Almost nothing
+here is first-hand. One probe, 24 artefacts."* It is now two probes, 115 artefacts.
+
+**The finding worth carrying forward.** Reading a repository's licence badge — the SPDX
+field the GitHub API returns, the one a dependency scanner reports — gives the **wrong
+answer 26 times out of 71**. Asking `DOSSIER_TEMPLATE.md`'s separate weights question drops
+56 GREEN to 32. The template already names this trap ("the SMPL family is the canonical
+trap"); the correction is that it is not a trap, it is the **majority case** for model
+repositories, and two rows flip all the way to RED:
+
+- **InsightFace** states in one README section that its code is MIT with *"no limitation for
+  both academic and commercial usage"*, and two lines later that every published model is
+  non-commercial research only. It now ships ed25519-signed `MODEL.LICENSE` files asserting
+  `"grant": "non-commercial"`. Every automated check reports MIT.
+- **fitzpatrick17k**, the reflex choice for skin-tone-diverse data, is CC BY-NC-SA 3.0 with
+  no LICENSE file — terms in README prose only — and its images are re-hosted from two
+  dermatology atlases whose own terms are not restated.
+
+**The structural finding.** Only **7 of 71** repositories could link into the iOS binary.
+Thirty-three are read-and-port references. The open-source CV ecosystem is Python and this
+product is Swift, so the catalogue's value is as a source of *algorithms to check against*,
+not dependencies to adopt. A `role` field was added to those rows to stop them reading as
+build candidates.
+
+**The probe is negative-controlled.** `probes/verify-sources-2026-08-31.sh` was run against
+the real catalogue (71/71 matched) *and* against a copy with three planted faults — a
+falsified licence, a falsified archived flag, a falsified DOI. All three were caught. Given
+how much of this file is about instruments that ship without readings, a probe that had only
+ever returned OK would have been worth nothing.
+
+**Next action for this surface, and it is small.** `SkinColor.swift` computes CIE Lab and
+ITA° by hand and has never been diffed against `colour-science`, which is catalogued
+`ADOPT-reference-REJECT-runtime` for exactly this. Half a day; it either confirms the colour
+maths or finds a real bug. Everything else in `SKIN_ECOSYSTEM_2026.md` §7 is larger.
+
+**What this pass did NOT do.** No repository was cloned, no model downloaded, nothing
+executed or benchmarked. There is not one accuracy or latency number in the new dossier.
+Twenty-nine rows carry `UNVERIFIED` weights terms — marked rather than guessed — and any row
+that becomes load-bearing needs its weights licence read before it ships.

@@ -1,7 +1,7 @@
 # Brownfield master index
 
 **Programme run:** 2026-08-28. **Repo at start:** `main` @ `c1942fe`.
-**Corpus:** 59 documents, ~48,000 lines, 325 catalogued candidates.
+**Corpus:** 60 documents, ~48,000 lines, **415 catalogued candidates** (325 at programme close; +91 first-hand-verified rows on 2026-08-31, one superseding an earlier unverified row).
 **Method:** three workflow waves, 55 agents, two independent decompositions, six expert
 personas, an adversarial verification pass, and a red team. See
 [`reports/RESEARCH_PROVENANCE.md`](reports/RESEARCH_PROVENANCE.md) for how far to trust it.
@@ -51,7 +51,7 @@ up at any price and must be measured. That measurement is step one, not step fiv
 | 4 | [`reports/LONGITUDINAL_MEASUREMENT.md`](reports/LONGITUDINAL_MEASUREMENT.md) | The deep treatment of the thing the product stands on. |
 | 5 | [`reports/RECOMMENDED_STACK.md`](reports/RECOMMENDED_STACK.md) | **A shortlist, not a decision** — see below. |
 | 6 | [`reports/BROWNFIELD_LEVERAGE_MAP.md`](reports/BROWNFIELD_LEVERAGE_MAP.md) | The 56% figure, decomposed and weighted. |
-| 7 | [`reports/CAPABILITY_MATRIX.md`](reports/CAPABILITY_MATRIX.md) + [`reports/SOURCE_CATALOG.json`](reports/SOURCE_CATALOG.json) | The scan-and-query layer. 325 candidates. |
+| 7 | [`reports/CAPABILITY_MATRIX.md`](reports/CAPABILITY_MATRIX.md) + [`reports/SOURCE_CATALOG.json`](reports/SOURCE_CATALOG.json) | The scan-and-query layer. 415 candidates. Rows with `claims[].accessed == "2026-08-31"` are the first-hand-verified subset and carry a `role` field. |
 | 8 | [`reports/EXECUTIVE_SYNTHESIS.md`](reports/EXECUTIVE_SYNTHESIS.md) | The mandate's closing questions A–T, answered decisively. |
 
 Everything else is evidence, indexed below.
@@ -123,6 +123,7 @@ These survived the red team intact.
 | Area | Path | Note |
 | --- | --- | --- |
 | Capability dossiers | `capabilities/{capture,body,face,skin,hair,hands,feet,posture,segmentation,depth,registration,statistics,compiler}/` | Wave 1. Taxonomy-organised. |
+| Skin build inputs | `capabilities/skin/SKIN_ECOSYSTEM_2026.md` | Added 2026-08-31. 71 repositories and 20 papers, every row fetched from a primary API. **The finding: reading each repository's licence badge gives the wrong answer 26 times out of 71** — asking the separate weights question drops 56 GREEN to 32. Only 7 of 71 could link into the iOS binary at all. |
 | Judge leverage map | `reports/JUDGE_LEVERAGE.md` | Added 2026-08-30. What to work on next in this surface, ranked with reasoning. Finding: the surface is over-built relative to what is known about it — every harness the top of the list needs is built, tested and unused. |
 | Prompt as instrument | `capabilities/judge/PROMPT_AS_INSTRUMENT.md` | Added 2026-08-30. **Read before editing `JudgePrompt.swift`.** Three tiers of edit, and why several small version bumps are worse than one large one. |
 | Judge bake-off protocol | `benchmarks/JUDGE_BAKEOFF_PROTOCOL.md` | Added 2026-08-30. Runnable protocol answering judge gaps 1 and 4. **NOT RUN** — no result exists. |
@@ -140,7 +141,8 @@ These survived the red team intact.
 | Licences | `licenses/` | Audit plus first-hand verification. |
 | Decisions | `reports/` | The canonical documents. |
 | Kill list | `rejected/REJECTED.md` | So a future agent does not re-walk a dead branch. |
-| Probes | `probes/verify-licenses.sh` | Re-runnable. The only executable artefact. |
+| Probes | `probes/verify-licenses.sh` | Re-runnable. 24 artefacts. |
+| Probes | `probes/verify-sources-2026-08-31.sh` | Re-runnable, and **negative-controlled** against planted faults. Re-checks the 71 repository rows added 2026-08-31; `--papers` also re-resolves all 20 identifiers. |
 
 ---
 
