@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats train-skin
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats build test
+verify: skin quality stats repeatability build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -74,6 +74,17 @@ quality:
 stats:
 	./ios/Tools/typecheck-stats.sh
 	./ios/Tools/verify-stats.sh
+
+# The repeatability surface: harvesting per-user noise, and the calibration
+# that asks whether the quality gate predicts it.
+#
+# The negative controls are the reason this is its own target. QualityCalibration
+# exists to be able to report that a gate buys nothing, and it is driven here
+# with data where quality genuinely drives measurement error and with data where
+# it does not. It has to tell them apart in both directions, and flag a
+# backwards relationship rather than counting it as validation.
+repeatability:
+	./ios/Tools/verify-repeatability.sh
 
 # Regenerates the skin model's weights from its corpus. Deterministic; only
 # needed when the corpus, the feature set or the training options change.
