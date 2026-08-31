@@ -239,7 +239,6 @@ enum YouDestination: Hashable {
     case storedData
     case backup
     case measurementTrust
-    case questions
     case refusals
     case settings
     case security
@@ -503,16 +502,6 @@ struct ProfileView: View {
                     action: { path.append(.measurementTrust) }
                 )
                 YouDivider()
-                // Above the refusal row deliberately. Read in the other order
-                // the pair says "here is what we cannot do, and also some
-                // things we can", which is the app apologising for itself.
-                YouRowButton(
-                    symbol: "list.bullet.rectangle",
-                    title: "What Axis can try to answer",
-                    subtitle: "Eighty-four questions, and how far each one gets",
-                    action: { path.append(.questions) }
-                )
-                YouDivider()
                 YouRowButton(
                     symbol: "hand.raised",
                     title: "What Axis won't tell you",
@@ -544,8 +533,6 @@ struct ProfileView: View {
             StoredDataView()
         case .measurementTrust:
             MeasurementTrustContainer()
-        case .questions:
-            QuestionsView()
         case .refusals:
             RefusalsView()
         case .backup:

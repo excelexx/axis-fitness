@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability bilateral vault surfaces reachable refusals questions shims tests train-skin landmarks photos
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces reachable refusals shims tests train-skin
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -34,7 +34,7 @@ build: gen
 test: gen
 	$(XCB) test
 
-verify: skin quality stats repeatability bilateral vault surfaces reachable refusals questions shims tests build test
+verify: skin quality stats repeatability vault surfaces reachable refusals shims tests build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -86,23 +86,6 @@ stats:
 repeatability:
 	./ios/Tools/verify-repeatability.sh
 
-# The contralateral pair: comparing left against right within one photograph.
-#
-# This target is mostly negative controls, and that is the right shape for it.
-# The appeal of a bilateral comparison is that both sides share one frame, so
-# none of the between-session drift applies -- and the trap is concluding that
-# no gating applies either. It does: a ten-degree head turn manufactures about
-# six percent of apparent asymmetry through perspective alone, which is larger
-# than the smallest asymmetry a person can see.
-#
-# So the headline check is that a face drawn perfectly symmetric produces no
-# findings, and that the same face lit unevenly or photographed turned produces
-# a refusal rather than a discovery. Both failed on the way in and both are
-# fixed; see BilateralControl and BilateralMeasure.hasGroundedNoiseModel for
-# what the symmetric fixture caught.
-bilateral:
-	./ios/Tools/verify-bilateral.sh
-
 # The vault: its archive format and its local snapshot ring.
 #
 # Worth its own gate because the vault is the one place in this app where a
@@ -136,30 +119,6 @@ reachable:
 # exists to prevent. Checked in both directions.
 refusals:
 	./ios/Tools/check-refusals.sh
-
-# The shipped question catalogue against the same corpus, and against what the
-# app can actually measure.
-#
-# `refusals` above is the same join in the other direction, and the directions
-# are not symmetric. A refusal that drifts costs someone an answer they could
-# have had; an offer that drifts costs them a wrong one. So this target checks
-# two things that one does not:
-#
-#   - The catalogue is regenerated from the corpus and diffed byte-for-byte.
-#     Eighty-four rows of eleven classification fields is past the size where
-#     hand transcription is checkable by reading it.
-#   - Every capability a primitive claims names a type that exists. Without
-#     that, renaming ChangeReport would leave eleven questions still reporting
-#     that Axis can answer them, and nothing else in this repository would
-#     notice -- the VaultBackupView failure, on the side where the app makes a
-#     claim rather than the side where it fails to.
-#
-# verify-questions.sh then runs the derivation, which is the part that decides
-# what the app promises: answerability reducing over the primitives, and the
-# roadmap ordering.
-questions:
-	./ios/Tools/check-questions.sh
-	./ios/Tools/verify-questions.sh
 
 # The stand-in types the gates above compile against, checked against the real
 # declarations.
@@ -206,39 +165,6 @@ experiments: gen
 	  $(XCB) test \
 	    -only-testing:AxisTests/LiveJudgeExperiments \
 	    -only-testing:AxisTests/LiveJudgeTrials
-
-# Landmark diagnostics against real photographs.
-#
-# Deliberately not part of `verify`: there are no photographs in this repository
-# and there should not be. Point it at a directory of your own.
-#
-#   make landmarks PHOTOS=~/Pictures/faces
-#
-# This is the harness that found the two pose defects, and it found them because
-# it runs against faces rather than against SkinFixture. The fixture draws the
-# nose exactly on the midline and both pupils at the same height, so a broken
-# midline reference and a doubled roll conversion were both invisible to it. A
-# fixture cannot falsify an assumption it was built from.
-#
-# Vision runs here; it does not run in the iOS Simulator. See CLAUDE.md's traps.
-landmarks:
-	@test -n "$(PHOTOS)" || (echo "usage: make landmarks PHOTOS=<directory>"; exit 2)
-	@swiftc -O -parse-as-library -o /tmp/axis-inspect ios/Tools/InspectLandmarks.swift
-	@/tmp/axis-inspect "$(PHOTOS)"
-
-# The whole face pipeline against real photographs.
-#
-#   make photos PHOTOS=~/Pictures/faces
-#
-# Invariants that must hold for any face, plus the distribution of every
-# published statistic against its threshold -- which is the report the
-# capture-quality thresholds have been waiting for, since STATE.md records them
-# as calibrated on a synthetic fixture.
-#
-# Not part of `verify`: no photographs live here and none should.
-photos:
-	@test -n "$(PHOTOS)" || (echo "usage: make photos PHOTOS=<directory>"; exit 2)
-	@./ios/Tools/verify-photos.sh "$(PHOTOS)"
 
 # Prints the built .app path, for the simulator tooling.
 app:
