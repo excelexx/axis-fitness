@@ -673,3 +673,58 @@ Items 3 and 4 are the honest remainder. Item 4 is the larger one and the corpus
 is machine-readable, so the same trick used for the refusals — generate from
 `question_corpus.py`, gate the result against it — is available and is the
 obvious next move.
+
+
+---
+
+## 2026-08-31 — merging `origin/main` and the guided-capture branch
+
+Five commits had landed on `main` while the work above was in flight, and three
+of them touched the same files. Recorded because two of the overlaps say
+something about the gates.
+
+**The same bug was found twice.** `1bfc5e8d` corrected the ICC band expectation
+independently, within hours. Two people finding one bug that fast is what a
+suite looks like when it starts running again after a while of not compiling.
+
+**`b1507488` fixed the slow quality suite from the algorithm side**, which is
+strictly better than either option available from the measurement side. See the
+section above; the numbers there are post-merge.
+
+**`e2314d98` fixed the drifted vault shim more thoroughly than this pass did.**
+It mirrors all of `FaceCheckIn` and adds `CaptureMetrics`, `CaptureProvenance`,
+`CaptureSource` and `FaceTrackingCategory`; the version here carried only the
+required fields. Its shim was taken wholesale and the `/// Mirrors` markers were
+added to the new types, so `make shims` now covers ten declarations instead of
+five. The two halves compose: their fidelity, and a gate that keeps it.
+
+### `codex/face-ui-capture-review`
+
+Merged, with one deliberate loss.
+
+`FaceAutoCapture` — the pure, Vision-independent framing decision — plus its 345
+lines of gate tests, and the `CameraView` and `FaceCheckView` changes that use
+it, all came in cleanly. The feature is reachable: `FaceCheckView` holds the
+gate and `TodayView` still presents `FaceCheckView` with an unchanged
+signature.
+
+**Its `TodayView` changes were dropped.** The branch rewrote that file (+712)
+and `d036ea98` had independently rewritten the same file (-907); 793 of 1041
+lines conflicted. Two people rewrote one screen, and `main`'s version won
+because it was already merged and green. `FaceAutoCapture` never referenced
+`TodayView`, so nothing about guided capture depends on the discarded half.
+**Whoever wrote the branch's Face-dashboard alignment needs to re-apply it on
+top of `main`'s Today** — it is not in this history anywhere but on the branch.
+
+### The shim gate earned itself immediately
+
+The branch adds `isUnavailable` and `configurationFailed` to `CameraController`
+and publishes a `FacePositionObservation`. `UIShim`'s stand-in did not have
+them, and `check-skin-ui.sh` failed on the exact member, by name, on the first
+run after the merge — before anything was built anywhere else.
+
+That is the failure mode from the top of this entry, caught in a few seconds
+instead of hiding behind a green gate. The shim now mirrors the controller's new
+surface, and `FacePositionObservation` is mirrored rather than the real file
+compiled, because `FaceAutoCapture` reaches `Comparability`, which imports
+UIKit.

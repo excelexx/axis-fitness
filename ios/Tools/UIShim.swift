@@ -82,15 +82,34 @@ extension SkinRaster {
 /// From `FaceModels.swift`, which is not otherwise part of this check.
 func newId(_ prefix: String) -> String { "\(prefix)_stub" }
 
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+///
+/// `CameraController` publishes this, so the shim cannot describe the
+/// controller without it. Compiling the real file here is not an option: it
+/// reaches `Comparability`, which imports UIKit.
+struct FacePositionObservation: Equatable, Sendable {
+    let faceCount: Int
+    let boundingBox: CGRect?
+    let yawDegrees: Double?
+    let rollDegrees: Double?
+}
+
 /// Mirrors `CameraController`'s public surface exactly. If the real one gains a
-/// member the screen starts using, this stops compiling — which is the point.
+/// member the screen starts using, this stops compiling — which is the point,
+/// and it worked: `isUnavailable` and `configurationFailed` arrived with the
+/// guided-capture change and this check named the missing member before the
+/// Skin screens were built anywhere else.
 @MainActor
 final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
     @Published var isRunning = false
     @Published var authorizationDenied = false
+    @Published private(set) var configurationFailed = false
     @Published var liveSkinFraction: Double?
+    @Published var liveFacePosition: FacePositionObservation?
     @Published private(set) var positionName: String = "front-wide"
+
+    var isUnavailable: Bool { authorizationDenied || configurationFailed }
 
     func start() {}
     func stop() {}
