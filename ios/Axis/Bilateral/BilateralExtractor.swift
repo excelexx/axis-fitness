@@ -236,3 +236,44 @@ enum BilateralExtractor {
         return total / Double(count)
     }
 }
+
+
+// MARK: - Convenience on an analysis
+
+/// Running a bilateral comparison straight from a completed skin analysis.
+///
+/// Lives here rather than on `SkinAnalysisResult` deliberately, and the reason
+/// is the same one that put `SkinQualityBridge` in `Skin/`: the dependency
+/// should point from the module that owns the vocabulary to the one that does
+/// not. `Bilateral/` already knows about `SkinRegionMap` and `SkinRaster`;
+/// putting this method on the result would make `Skin/` depend on `Measurand`,
+/// `Stats` and `Quality` in turn, and every skin gate would have to compile the
+/// whole measurement stack to typecheck a colour function.
+///
+/// `SkinAnalysisResult` carries `bilateralSource` — plain data, no new
+/// dependency — and this extension does the rest.
+extension SkinAnalysisResult {
+
+    /// Compare one property left against right, from the frame this analysis
+    /// came from.
+    ///
+    /// Returns an empty array when the frame was not kept or when nothing
+    /// paired could be measured — never a fabricated symmetry.
+    func bilateral(
+        _ comparable: BilateralExtractor.Comparable,
+        orientation: BilateralExtractor.Orientation,
+        uncertainty: Quantity.Uncertainty = .unknown,
+        affectedBoth: Bool = false
+    ) -> [BilateralComparison.Result] {
+        guard let source = bilateralSource, let report = quality.first else { return [] }
+        return BilateralExtractor.compareAll(
+            comparable,
+            readings: regions,
+            regionMap: source.regionMap,
+            raster: source.raster,
+            quality: report,
+            orientation: orientation,
+            uncertainty: uncertainty,
+            affectedBoth: affectedBoth)
+    }
+}

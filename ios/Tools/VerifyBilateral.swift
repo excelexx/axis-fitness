@@ -246,6 +246,34 @@ struct VerifyBilateral {
 
         section("Orientation — image left is the person's right in a selfie")
 
+        // The regression the end-to-end check found: `compare` read `.left` and
+        // `.right` literally instead of the laterality each Side reports, so on
+        // a selfie every verdict named the wrong side — consistently, which
+        // reads as a finding rather than as an error.
+        let mirroredLarger = BilateralComparison.compare(
+            measurand: cheek,
+            left: side(.right, 0.70),   // image-left region, person's right
+            right: side(.left, 0.50),   // image-right region, person's left
+            quality: report(), reference: AsymmetryReference.ratioInferred)
+        if case .asymmetric(_, let larger, _) = mirroredLarger.verdict {
+            check("the verdict names the person's side, not the image's",
+                  larger == .right, "\(larger)")
+        } else {
+            check("the verdict names the person's side", false,
+                  "\(mirroredLarger.verdict)")
+        }
+        let mirroredThin = BilateralComparison.compare(
+            measurand: cheek,
+            left: side(.right, 0.70, samples: 100),
+            right: side(.left, 0.50),
+            quality: report())
+        if case .insufficientCoverage(let which) = mirroredThin.verdict {
+            check("insufficient coverage also names the person's side", which == .right,
+                  "\(which)")
+        } else {
+            check("insufficient coverage names the person's side", false)
+        }
+
         check("a selfie swaps the sides",
               BilateralExtractor.Orientation.mirrored.personSide(imageSide: .left) == .right)
         check("a rear-camera photo does not",
@@ -312,6 +340,99 @@ struct VerifyBilateral {
                 unit: .ordinal, stationarity: .globalShape)) == nil)
         check("an incommensurable magnitude is never called beyond normal",
               !AsymmetryReference.facialPerceptual.isBeyondNormal(999, unit: .ordinal))
+
+
+        // MARK: - End to end from an analysis
+
+        section("End to end — a comparison straight from a skin analysis")
+
+        let reading = SkinRegionReading(
+            shine: 0.30, roughness: 0.40, flaking: 0.10, erythema: 0.20,
+            melanin: 0.50, poreDensity: 0.25, relativeLightness: 0.0)
+        let brighter = SkinRegionReading(
+            shine: 0.30, roughness: 0.40, flaking: 0.10, erythema: 0.20,
+            melanin: 0.70, poreDensity: 0.25, relativeLightness: 0.0)
+
+        func analysis(
+            regions: [SkinRegion: SkinRegionReading],
+            source: BilateralSource?
+        ) -> SkinAnalysisResult {
+            SkinAnalysisResult(
+                measured: true, blocked: false, reliability: [], frames: [],
+                vector: SkinFeatureVector(), prediction: [:], skinType: nil,
+                signs: [], priorities: [], routine: nil, referrals: [],
+                regions: regions, regionsUsed: Array(regions.keys),
+                headline: "", summary: "", confidence: 0.8,
+                bilateralSource: source,
+                quality: [report()])
+        }
+
+        // Without the frame there is nothing to compare, and the honest answer
+        // is nothing -- never a fabricated symmetry.
+        check("an analysis with no kept frame compares nothing",
+              analysis(regions: [.cheekLeft: reading, .cheekRight: reading], source: nil)
+                .bilateral(.melanin, orientation: .mirrored).isEmpty)
+
+        // A real frame, real landmarks, a real region map — built exactly the
+        // way the pipeline builds one. SkinLandmarks.geometry takes the points
+        // rather than finding them, which is the same door SkinFixtures uses
+        // because Vision will not fire on a drawn face.
+        guard let geometry = try? SkinFixture.geometry() else {
+            check("a real geometry can be built for the end-to-end check", false)
+            print("\n\(checks - failures)/\(checks) checks passed")
+            exit(1)
+        }
+        let map = SkinRegions.build(from: geometry)
+        let source = BilateralSource(regionMap: map, raster: geometry.raster)
+
+        check("the real region map has both cheeks",
+              map.mask(.cheekLeft).contains(where: { $0 > 0 })
+                && map.mask(.cheekRight).contains(where: { $0 > 0 }))
+        check("the two cheek masks cover comparable areas on a frontal face",
+              BilateralExtractor.coverageIsComparable(
+                leftCount: map.mask(.cheekLeft).reduce(0) { $0 + ($1 > 0 ? 1 : 0) },
+                rightCount: map.mask(.cheekRight).reduce(0) { $0 + ($1 > 0 ? 1 : 0) }))
+
+        let symmetricResults = analysis(
+            regions: [.cheekLeft: reading, .cheekRight: reading], source: source)
+            .bilateral(.melanin, orientation: .mirrored,
+                       uncertainty: .standard(0.01))
+        check("a kept frame produces a comparison", symmetricResults.count == 1,
+              "\(symmetricResults.count)")
+        if let first = symmetricResults.first {
+            if case .symmetric = first.verdict {
+                check("two identical sides read as symmetric", true)
+            } else {
+                check("two identical sides read as symmetric", false, "\(first.verdict)")
+            }
+        }
+
+        let asymmetricResults = analysis(
+            regions: [.cheekLeft: brighter, .cheekRight: reading], source: source)
+            .bilateral(.melanin, orientation: .mirrored,
+                       uncertainty: .standard(0.01))
+        if let first = asymmetricResults.first,
+           case .asymmetric(_, let larger, _) = first.verdict {
+            // The image's left cheek is the person's RIGHT in a selfie, and
+            // getting this wrong is consistently wrong -- which looks like a
+            // finding rather than a bug.
+            check("a mirrored capture reports the person's right side as larger",
+                  larger == .right, "\(larger)")
+        } else {
+            check("a real difference is detected end to end", false,
+                  "\(String(describing: asymmetricResults.first?.verdict))")
+        }
+
+        let directResults = analysis(
+            regions: [.cheekLeft: brighter, .cheekRight: reading], source: source)
+            .bilateral(.melanin, orientation: .direct, uncertainty: .standard(0.01))
+        if let first = directResults.first,
+           case .asymmetric(_, let larger, _) = first.verdict {
+            check("a rear-camera capture reports the left side instead",
+                  larger == .left, "\(larger)")
+        } else {
+            check("orientation flips the reported side", false)
+        }
 
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {

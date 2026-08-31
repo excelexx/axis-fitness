@@ -15,5 +15,12 @@ for file in Axis/Skin/*.swift; do
   esac
   SOURCES+=("$file")
 done
+# SkinFixture builds a real geometry from hand-supplied landmarks, which is the
+# only way to exercise the region map without Vision.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+sed -e 's/^@testable import Axis$//' AxisTests/SkinFixtures.swift > "$WORK/SkinFixtures.swift"
+SOURCES+=("$WORK/SkinFixtures.swift")
+
 swiftc -O -o "$BIN" "${SOURCES[@]}"
 "$BIN"

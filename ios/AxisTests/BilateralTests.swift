@@ -189,6 +189,33 @@ final class BilateralTests: XCTestCase {
 
     /// Image left is the person's right in a selfie. Getting this wrong is
     /// consistently wrong, which looks like a finding rather than a bug.
+    /// The regression the end-to-end check found: `compare` read `.left` and
+    /// `.right` literally instead of the laterality each `Side` reports, so on
+    /// a selfie every verdict named the wrong side — consistently, which reads
+    /// as a finding rather than as an error.
+    func testTheVerdictNamesThePersonsSideNotTheImages() {
+        let result = BilateralComparison.compare(
+            measurand: cheek,
+            left: side(.right, 0.70),   // image-left region, person's right
+            right: side(.left, 0.50),   // image-right region, person's left
+            quality: report(), reference: .ratioInferred)
+        guard case .asymmetric(_, let larger, _) = result.verdict else {
+            return XCTFail("got \(result.verdict)")
+        }
+        XCTAssertEqual(larger, .right)
+    }
+
+    func testInsufficientCoverageAlsoNamesThePersonsSide() {
+        let result = BilateralComparison.compare(
+            measurand: cheek,
+            left: side(.right, 0.70, samples: 100), right: side(.left, 0.50),
+            quality: report())
+        guard case .insufficientCoverage(let which) = result.verdict else {
+            return XCTFail("got \(result.verdict)")
+        }
+        XCTAssertEqual(which, .right)
+    }
+
     func testSelfiesSwapTheSides() {
         XCTAssertEqual(
             BilateralExtractor.Orientation.mirrored.personSide(imageSide: .left), .right)

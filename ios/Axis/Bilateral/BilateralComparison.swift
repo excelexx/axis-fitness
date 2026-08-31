@@ -113,16 +113,21 @@ enum BilateralComparison {
                 difference: nil, reference: reference)
         }
 
+        // Each side reports which side of the *person* it is, which is not
+        // which side of the image it came from — see BilateralExtractor.
+        // Orientation. Reading `.left` and `.right` literally here was a real
+        // bug: on a selfie every verdict named the wrong side, consistently,
+        // which reads as a finding rather than as an error.
         if left.sampleCount < BilateralGate.minimumSamplesPerSide {
             return Result(
                 measurand: measurand, left: left, right: right,
-                verdict: .insufficientCoverage(side: .left),
+                verdict: .insufficientCoverage(side: left.laterality),
                 difference: nil, reference: reference)
         }
         if right.sampleCount < BilateralGate.minimumSamplesPerSide {
             return Result(
                 measurand: measurand, left: left, right: right,
-                verdict: .insufficientCoverage(side: .right),
+                verdict: .insufficientCoverage(side: right.laterality),
                 difference: nil, reference: reference)
         }
 
@@ -147,7 +152,8 @@ enum BilateralComparison {
                 difference: difference, reference: reference)
         }
 
-        let larger: TargetIdentity.Laterality = difference.value >= 0 ? .left : .right
+        let larger: TargetIdentity.Laterality =
+            difference.value >= 0 ? left.laterality : right.laterality
         let magnitude = abs(difference.value)
 
         // Two thresholds, and both matter.
