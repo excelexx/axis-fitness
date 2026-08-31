@@ -30,6 +30,7 @@ struct VerifyMeasurand {
 
         let epoch = Date(timeIntervalSince1970: 1_760_000_000)
 
+
         func provenance(
             device: String = "iPhone17,2",
             os: String = "26.1.2",
@@ -466,6 +467,7 @@ struct VerifyMeasurand {
         for primitive in MeasurementPrimitive.allCases {
             check("\(primitive.rawValue) has a plain-language label", !primitive.label.isEmpty)
         }
+
 
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {
