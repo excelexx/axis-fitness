@@ -1,6 +1,7 @@
 # State
 
-**Last updated:** 2026-08-31, after the skin build-input verification pass.
+**Last updated:** 2026-08-31, after the measurement-surface build.
+**Previously:** 2026-08-31, after the skin build-input verification pass.
 **Previously:** 2026-08-30, after the judge-surface pass.
 **Phase:** research and ecosystem mapping — **complete**. Prioritisation — **reset for B2C**.
 **Product status: NOT BLOCKED. Build the MVP.**
@@ -338,3 +339,76 @@ maths or finds a real bug. Everything else in `SKIN_ECOSYSTEM_2026.md` §7 is la
 executed or benchmarked. There is not one accuracy or latency number in the new dossier.
 Twenty-nine rows carry `UNVERIFIED` weights terms — marked rather than guessed — and any row
 that becomes load-bearing needs its weights licence read before it ships.
+
+
+---
+
+## 2026-08-31 (later) — three of the six next actions shipped
+
+**What changed.** The "Current next actions" list at the top of this file has
+been the standing plan through three revisions. Items 1, 2 and 6 are now built,
+and item 3's precondition is in place.
+
+| Item | Status |
+| --- | --- |
+| 1. Durability — export, recovery | **Built.** `ios/Axis/Vault/VaultArchive.swift`, `VaultSnapshot.swift` |
+| 2. Capture quality gate | **Built.** `ios/Axis/Quality/`, 13 files, wired into `SkinAnalysis` |
+| 3. Contralateral-pair question | Unblocked — `QualityImpact` can now say when symmetry is unreadable |
+| 4. Widen to the 84 MVP-filter questions | Not started |
+| 5. Refusal list for the undetectable set | Partly — `QualityMeasure.Defect.remedy` is the redirect vocabulary |
+| 6. Duplicate-capture noise harvesting | **Built.** `ios/Axis/Repeatability/` |
+
+The web-era mechanisms those items named are gone with the web app;
+`navigator.storage.persist()` and OpenCV.js have iOS equivalents and the
+reasoning ported intact. Details are in the commit messages, which are the real
+record.
+
+**The two findings worth carrying forward.**
+
+**First — the durability gap was worse than this file described it.** The
+existing `BackupManager` exported targets, check-ins and photographs. It was
+written when those were the whole product. `skinProfiles`, `skinCorrections`,
+`skinPreferences` and `bodyGoals` had all landed since and **none of them was in
+any backup**. Someone who exported, deleted the app and restored got their face
+history back and silently lost every skin reading they had ever taken. Nothing
+reported an error at any point.
+
+That is the shape to go looking for elsewhere: not a missing feature, but a
+feature that was complete when written and quietly stopped covering the thing it
+is named after. `JudgeRecordExport` and `BodyExportPackage` are worth the same
+question.
+
+**Second — a quality gate cannot honestly produce a score.** The acceptance
+criterion in item 3 above is OFIQ's: quality must predict measurement
+repeatability, not image prettiness. A scalar cannot meet it, because it cannot
+say *which reading* to distrust. A frame with a hard shadow down one cheek is
+fine for pigmentation on the other cheek and useless for symmetry, and the only
+way to express that is to produce defects that name the measurands they
+invalidate. `Quality/QualityImpact.swift` is that table, and it is the file to
+correct when a reading is suppressed that should not be.
+
+**What is still NOT MEASURED, and this is the important part.** Every threshold
+in `QualityThresholds.swift` was calibrated against a synthetic fixture, not
+against photographs. That is circular in the way `RED_TEAM_REVIEW` flagged
+elsewhere in this corpus, and the file says so at the top rather than burying it.
+What transfers from the fixture is ordering and specificity — that each metric
+separates its own defect and fires on none of the other fifteen — and not the
+absolute values.
+
+`Repeatability/QualityCalibration.swift` is the instrument that would break the
+circularity, using pairs the app harvests in ordinary use. Its reading is
+`NOT MEASURED`, and it is written to be able to report that a gate buys nothing
+and should be deleted rather than tuned.
+
+**So the instrument count went up, not down.** This file has said twice that
+building another instrument on top of unmeasured ones is how a surface
+accumulates unfalsifiable machinery. The defence taken here is that every new
+instrument is negative-controlled — driven with data that should make it report
+failure, and checked that it does — and that `verify-sources`, `verify-quality`,
+`verify-stats`, `verify-repeatability` and `verify-vault` all run on a machine
+with no Xcode, so the checks are cheap enough to actually be run. 348 executed
+behaviour checks across seven `make` targets.
+
+That is not the same as a reading on real photographs. **Next agent: the highest
+value work on this surface is still to take one.** Two of the three instruments
+need only ordinary use over a fortnight.

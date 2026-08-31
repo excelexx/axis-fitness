@@ -17,14 +17,29 @@ brew install xcodegen
 make verify
 ```
 
-`make verify` regenerates the project, runs the standalone Skin gates, builds
-for the simulator, and runs the XCTest suite. There is no CI, so run it before
+`make verify` regenerates the project, runs every standalone gate, builds for
+the simulator, and runs the XCTest suite. There is no CI, so run it before
 pushing.
 
-`make skin` is a faster, narrower gate for the on-device Skin subsystem. It
-typechecks the analysis and UI, checks the test suite against the public API,
-and executes its standalone behavior harness without requiring Xcode.
-`make train-skin` deterministically regenerates the checked-in model weights.
+Seven of those gates need no Xcode at all. Everything below the image decoder
+and the Vision call is arithmetic on a byte buffer, so it compiles and runs
+against the macOS SDK that ships with the Command Line Tools — which means the
+bulk of the measurement code can be checked on a machine that cannot build the
+app:
+
+| Target | What it checks |
+| --- | --- |
+| `make skin` | The analysis, its screens, its tests, and 78 executed behaviour checks |
+| `make quality` | The capture-quality gate — 55 checks, one perturbation per defect |
+| `make stats` | ICC, Bland-Altman and repeatability against SciPy — 141 comparisons |
+| `make repeatability` | Noise harvesting and the quality calibration — 34 checks, negative-controlled |
+| `make vault` | The archive format and snapshot ring against a real directory — 40 checks |
+| `make surfaces` | The quality, trust and backup screens |
+| `make tests` | The XCTest suites compile against the real APIs |
+
+None of them proves an assertion passes on device; `make verify` remains the
+gate. `make train-skin` deterministically regenerates the checked-in model
+weights.
 
 Open the generated project with:
 
@@ -155,11 +170,14 @@ ios/Axis/
   Body/      capture, local storage, analysis and export
   Face/      face targets and check-ins
   Judge/     provider requests, budget, cache, diagnostics and results
+  Quality/   capture-quality gate: defects, and what each one invalidates
+  Repeatability/  per-user noise harvesting, change reporting, gate calibration
   Skin/      on-device skin measurement, model, routines and safeguards
+  Stats/     ICC, Bland-Altman, test-retest repeatability, distributions
   UI/        SwiftUI destinations, dashboard and shared components
-  Vault/     account-scoped protected local storage
+  Vault/     account-scoped protected local storage, archive and snapshots
 ios/AxisTests/  unit and integration tests
-ios/Tools/      standalone Skin verification and model training
+ios/Tools/      standalone verification harnesses and model training
 docs/           product, validation, privacy and design documentation
 ```
 
