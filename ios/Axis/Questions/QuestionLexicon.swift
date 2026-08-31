@@ -354,7 +354,7 @@ enum QuestionLexicon {
     /// A scale-free question is never in millimetres, whatever its property.
     /// That is the whole meaning of `SF`, and it is why this takes the question
     /// rather than only the property.
-    static func unit(for property: Measurand.Property, question: Question) -> Unit {
+    static func unit(for property: Measurand.Property, question: Question) -> MeasurandUnit {
         if question.metric == .ordinalOnly { return .ordinal }
         switch property {
         case .grade:

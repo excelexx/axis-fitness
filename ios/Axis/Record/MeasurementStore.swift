@@ -74,7 +74,7 @@ enum MeasurementStore {
         let at: Date
         let region: NegativeControl.Region
         let value: Double
-        let unit: Unit
+        let unit: MeasurandUnit
         let provenance: MeasurementProvenance
     }
 

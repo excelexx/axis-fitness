@@ -31,7 +31,7 @@ import Foundation
 /// Where this product measures something with no defensible unit, the answer is
 /// `.arbitrary` or `.ordinal` — and both are deliberately awkward to compare,
 /// because they should be.
-enum Unit: String, Codable, Sendable, CaseIterable, Equatable {
+enum MeasurandUnit: String, Codable, Sendable, CaseIterable, Equatable {
 
     // MARK: - Length
 
@@ -44,7 +44,7 @@ enum Unit: String, Codable, Sendable, CaseIterable, Equatable {
     /// Pixels are not a physical unit: the same pixel count is a different
     /// length at a different distance, on a different lens, at a different
     /// resolution. A quantity in pixels is meaningful only within one capture,
-    /// and `Unit.isPhysical` returns false for it so a longitudinal comparison
+    /// and `MeasurandUnit.isPhysical` returns false for it so a longitudinal comparison
     /// cannot silently be built on one.
     case pixel = "[pixel]"
 
@@ -94,7 +94,7 @@ enum Unit: String, Codable, Sendable, CaseIterable, Equatable {
     /// The `metric: O` class in `QUESTION_SPACE_STRESS_TEST.md`: about twenty
     /// of the 172 corpus questions have no defensible continuous metric and
     /// only a validated photonumeric scale. An ordinal is not a number you may
-    /// average, subtract or take a percentage of, and `Unit.supportsArithmetic`
+    /// average, subtract or take a percentage of, and `MeasurandUnit.supportsArithmetic`
     /// returns false so the type system says so.
     case ordinal = "{ordinal}"
 
@@ -217,12 +217,12 @@ enum Unit: String, Codable, Sendable, CaseIterable, Equatable {
     /// Two quantities both in pixels have the same dimension and still cannot be
     /// converted, because there is no fixed relationship — which is the correct
     /// answer and the reason this is not just a dimension check.
-    func isConvertible(to other: Unit) -> Bool {
+    func isConvertible(to other: MeasurandUnit) -> Bool {
         dimension == other.dimension && toCanonical != nil && other.toCanonical != nil
     }
 
     /// Convert a magnitude from this unit to another, or nil.
-    func convert(_ value: Double, to other: Unit) -> Double? {
+    func convert(_ value: Double, to other: MeasurandUnit) -> Double? {
         guard isConvertible(to: other),
               let from = toCanonical, let into = other.toCanonical, into != 0 else {
             return nil
@@ -231,7 +231,7 @@ enum Unit: String, Codable, Sendable, CaseIterable, Equatable {
     }
 
     /// The canonical unit for a dimension, where one exists.
-    static func canonical(for dimension: Dimension) -> Unit? {
+    static func canonical(for dimension: Dimension) -> MeasurandUnit? {
         switch dimension {
         case .length:           return .millimetre
         case .area:             return .squareMillimetre

@@ -37,7 +37,7 @@ struct VerifyControl {
             _ property: Measurand.Property,
             _ anatomy: TargetIdentity.Anatomy,
             _ laterality: TargetIdentity.Laterality = .midline,
-            unit: Unit = .ratio
+            unit: MeasurandUnit = .ratio
         ) -> Measurand {
             Measurand(property: property,
                       target: TargetIdentity(anatomy: anatomy, laterality: laterality),
