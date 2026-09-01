@@ -433,7 +433,7 @@ struct GlassSegmented<T: Hashable & Identifiable>: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(selection == option ? Color.white : Tokens.textMuted2)
+                            .foregroundStyle(selection == option ? Tokens.onInk : Tokens.textMuted2)
                             .background {
                                 if selection == option {
                                     GlassSelectionIndicator()
@@ -460,15 +460,15 @@ private struct GlassSelectionIndicator: View {
         if #available(iOS 26.0, *) {
             Color.clear
                 .axisGlass(
-                    .regular.tint(Tokens.ink).interactive(true),
+                    .regular.tint(Tokens.contrastSurface).interactive(true),
                     in: Capsule(),
                     // The indicator is what marks the selected segment. Without
                     // an opaque fallback it disappears under Reduce
                     // Transparency and the control stops showing its own state.
-                    fallback: Tokens.ink
+                    fallback: Tokens.contrastSurface
                 )
         } else {
-            Capsule().fill(Tokens.ink)
+            Capsule().fill(Tokens.contrastSurface)
         }
     }
 }

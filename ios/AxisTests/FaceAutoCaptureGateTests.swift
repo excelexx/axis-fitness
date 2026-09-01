@@ -185,6 +185,128 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -18, roll: 10), for: .right, firstSideYaw: 18))
     }
 
+    func testSkinSideGuideShowsRingsBeforeItsCaptureTargetLocks() throws {
+        let live = try XCTUnwrap(landmarkOverlay())
+        let provisional = try XCTUnwrap(
+            SkinScanView.displayDotTarget(saved: nil, live: live)
+        )
+        XCTAssertEqual(provisional, FaceDotTarget(live))
+
+        let savedOverlay = try XCTUnwrap(
+            landmarkOverlay(offset: CGPoint(x: 0.015, y: -0.01))
+        )
+        let saved = FaceDotTarget(savedOverlay)
+        XCTAssertEqual(
+            SkinScanView.displayDotTarget(saved: saved, live: live),
+            saved,
+            "Once a side target locks, live landmarks must not move its rings"
+        )
+        XCTAssertNil(SkinScanView.displayDotTarget(saved: nil, live: nil))
+    }
+
+    func testSkinSideAutoCaptureRequiresPoseDotsDistanceFocusAndStillness() throws {
+        let landmarks = try XCTUnwrap(landmarkOverlay())
+        let target = FaceDotTarget(landmarks)
+        let sidePosition = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.27, y: 0.22, width: 0.46, height: 0.58),
+            yawDegrees: 18,
+            rollDegrees: 0
+        )
+        let ready = FaceCaptureFrameSample(
+            id: 41,
+            position: sidePosition,
+            skinFraction: 0.7,
+            quality: FaceCaptureFrameQuality(
+                laplacianVariance: 120,
+                movementScore: 0.2
+            ),
+            landmarkOverlay: landmarks
+        )
+
+        XCTAssertEqual(
+            SkinScanView.captureHint(
+                for: ready,
+                target: target,
+                pose: .left,
+                firstSideYaw: nil
+            ),
+            .good
+        )
+
+        var gate = FaceAutoCaptureGate(
+            requiredGoodSamples: 2,
+            requiredStableDuration: 0.2,
+            maximumSampleGap: 0.4
+        )
+        XCTAssertEqual(
+            gate.sample(.good, at: 100),
+            .stabilizing(goodSamples: 1, requiredSamples: 2)
+        )
+        XCTAssertEqual(gate.sample(.good, at: 100.25), .capture)
+        XCTAssertEqual(gate.sample(.good, at: 100.3), .latched)
+
+        XCTAssertEqual(
+            SkinScanView.captureHint(
+                for: ready,
+                target: target,
+                pose: .right,
+                firstSideYaw: 18
+            ),
+            .faceForward,
+            "The second side must turn opposite the first"
+        )
+
+        let moving = FaceCaptureFrameSample(
+            id: 42,
+            position: sidePosition,
+            skinFraction: 0.7,
+            quality: FaceCaptureFrameQuality(
+                laplacianVariance: 120,
+                movementScore: 1.1
+            ),
+            landmarkOverlay: landmarks
+        )
+        XCTAssertEqual(
+            SkinScanView.captureHint(
+                for: moving,
+                target: target,
+                pose: .left,
+                firstSideYaw: nil
+            ),
+            .holdStill
+        )
+
+        let soft = FaceCaptureFrameSample(
+            id: 43,
+            position: sidePosition,
+            skinFraction: 0.7,
+            quality: FaceCaptureFrameQuality(
+                laplacianVariance: 40,
+                movementScore: 0.2
+            ),
+            landmarkOverlay: landmarks
+        )
+        XCTAssertEqual(
+            SkinScanView.captureHint(
+                for: soft,
+                target: target,
+                pose: .left,
+                firstSideYaw: nil
+            ),
+            .focus
+        )
+        XCTAssertEqual(
+            SkinScanView.captureHint(
+                for: ready,
+                target: nil,
+                pose: .left,
+                firstSideYaw: nil
+            ),
+            .improveLighting
+        )
+    }
+
     func testImportedSkinPhotosRequireOneReadableFaceAtTheRequestedAngle() {
         func position(
             faceCount: Int = 1,

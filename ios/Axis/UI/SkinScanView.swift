@@ -1,6 +1,9 @@
 import AVFoundation
 import PhotosUI
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Capturing a skin scan.
 ///
@@ -49,17 +52,22 @@ struct SkinScanView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var camera = CameraController()
     @State private var captured: [Pose: UIImage] = [:]
     @State private var pose: Pose = .front
     @State private var failure: String?
     @State private var photoPickerItem: PhotosPickerItem?
+    @State private var showingPhotoPicker = false
     @State private var importTask: Task<Void, Never>?
     @State private var importToken: UUID?
     @State private var importingPose: Pose?
     @State private var dotTargets: [Pose: FaceDotTarget] = [:]
     @State private var capturedYaw: [Pose: Double] = [:]
+    @State private var autoCaptureGate = FaceAutoCaptureGate()
+    @State private var captureBeingStaged = false
+    @State private var isViewActive = false
 
     struct CaptureLayoutMetrics: Equatable {
         let minimumPreviewHeight: CGFloat
@@ -71,6 +79,14 @@ struct SkinScanView: View {
     }
 
     private var liveDotTarget: FaceDotTarget? { dotTargets[pose] }
+
+    /// Keep hollow targets visible while the person turns. The provisional
+    /// target follows their facial proportions until the requested angle is
+    /// stable, then `dotTargets` freezes it and the automatic shutter can use
+    /// it as a real alignment reference.
+    private var displayedDotTarget: FaceDotTarget? {
+        Self.displayDotTarget(saved: liveDotTarget, live: liveLandmarks)
+    }
 
     private var isImporting: Bool { importToken != nil }
 
@@ -86,33 +102,52 @@ struct SkinScanView: View {
 
     private var liveAlignmentHint: FaceCaptureFramingHint {
         guard let sample = camera.liveFaceCaptureSample else { return .noFace }
-        let distance = FaceCaptureFraming.distanceHint(position: sample.position)
-        guard distance == .good else { return distance }
-        guard poseIsReady(sample.position) else { return .faceForward }
-        let dots = FaceDotAlignmentAssessment.assess(
-            live: sample.landmarkOverlay,
-            target: liveDotTarget
+        return Self.alignmentHint(
+            for: sample,
+            target: liveDotTarget,
+            pose: pose,
+            firstSideYaw: capturedYaw[.left]
         )
-        return FaceOverlayReadiness.alignmentHint(framing: .good, dots: dots)
     }
 
     private var liveTrackingHint: FaceCaptureFramingHint {
-        return FaceCaptureFraming.readinessHint(
-            framing: liveAlignmentHint,
-            quality: camera.liveFaceCaptureSample?.quality
+        guard let sample = camera.liveFaceCaptureSample else { return .noFace }
+        return Self.captureHint(
+            for: sample,
+            target: liveDotTarget,
+            pose: pose,
+            firstSideYaw: capturedYaw[.left]
         )
     }
 
     private var liveTrackingInstruction: String {
+        if captureBeingStaged {
+            return "Taking photo…"
+        }
         if let importingPose {
             return "Checking the \(importingPose.label) photo…"
         }
         guard camera.isRunning else { return "Starting camera…" }
-        guard liveLandmarks != nil else { return "Finding facial landmarks…" }
-        guard poseIsReady(camera.liveFaceCaptureSample?.position) else { return pose.hint }
-        guard liveDotTarget != nil else { return "Setting the four target dots…" }
+        guard let sample = camera.liveFaceCaptureSample else {
+            return "Finding your face…"
+        }
+        let distance = FaceCaptureFraming.distanceHint(position: sample.position)
+        guard distance == .good else { return distance.instruction }
+        guard poseIsReady(sample.position) else { return pose.hint }
+        guard sample.landmarkOverlay != nil else {
+            return FaceCaptureFramingHint.improveLighting.instruction
+        }
+        if liveDotTarget == nil {
+            guard sample.quality.isStable else {
+                return FaceCaptureFramingHint.holdStill.instruction
+            }
+            guard sample.quality.isSharp else {
+                return FaceCaptureFramingHint.focus.instruction
+            }
+            return "Locking the four target rings…"
+        }
         return liveTrackingHint == .good
-            ? "Dots aligned and distance confirmed"
+            ? "Aligned — hold still for automatic photo"
             : liveTrackingHint.instruction
     }
 
@@ -131,20 +166,34 @@ struct SkinScanView: View {
             }
         }
         .module(.face)
-        .onAppear { camera.start() }
+        .onAppear {
+            isViewActive = true
+            autoCaptureGate.reset()
+            if scenePhase == .active {
+                camera.start()
+            }
+        }
         .onDisappear {
+            isViewActive = false
             cancelImport()
+            autoCaptureGate.reset()
             camera.stop()
         }
         .onReceive(camera.$liveFaceCaptureSample) { sample in
-            guard dotTargets[pose] == nil,
-                  let sample,
-                  poseIsReady(sample.position),
-                  FaceCaptureFraming.distanceHint(position: sample.position) == .good,
-                  sample.quality.isStable,
-                  sample.quality.isSharp,
-                  let landmarks = sample.landmarkOverlay else { return }
-            dotTargets[pose] = FaceDotTarget.baseline(from: landmarks)
+            handleLiveCaptureSample(sample)
+        }
+        .onChange(of: showingPhotoPicker) { _, _ in
+            // Opening or dismissing the picker invalidates any readiness streak
+            // accumulated before that modal transition.
+            autoCaptureGate.reset()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            autoCaptureGate.reset()
+            if phase == .active, isViewActive {
+                camera.start()
+            } else {
+                camera.stop()
+            }
         }
     }
 
@@ -198,7 +247,7 @@ struct SkinScanView: View {
                     if liveLandmarks != nil || liveDotTarget != nil {
                         FaceLandmarkScanOverlay(
                             landmarks: liveLandmarks,
-                            target: liveDotTarget,
+                            target: displayedDotTarget,
                             isReady: liveOverlayIsAligned,
                             readyColor: Color(hex: 0x34C759)
                         )
@@ -241,7 +290,7 @@ struct SkinScanView: View {
                     .font(AxisFont.text(13, .medium))
                     .foregroundStyle(Tokens.textMuted2)
 
-                Text("Match each solid dot to its ring. Green confirms the dots and distance; keep still until Capture activates.")
+                Text("Match each solid dot to its ring. Green confirms the dots and distance; Axis takes the photo automatically when you hold still.")
                     .font(AxisFont.text(11.5, .medium))
                     .foregroundStyle(Tokens.textFaint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -250,7 +299,12 @@ struct SkinScanView: View {
                     .font(AxisFont.text(12, .medium))
                     .foregroundStyle(Tokens.textFaint)
 
-                PrimaryButton(title: captured.count == Pose.allCases.count - 1 ? "Capture and measure" : "Capture") {
+                PrimaryButton(
+                    title: captured.count == Pose.allCases.count - 1
+                        ? "Take and measure now"
+                        : "Take now",
+                    busy: captureBeingStaged
+                ) {
                     take()
                 }
                 .disabled(
@@ -258,11 +312,15 @@ struct SkinScanView: View {
                         || !camera.isRunning
                         || !liveTrackingIsStable
                         || isImporting
+                        || captureBeingStaged
                 )
                 .frame(maxWidth: Tokens.actionMaxWidth)
                 .frame(maxWidth: .infinity, alignment: .center)
 
-                PhotosPicker(selection: $photoPickerItem, matching: .images) {
+                Button {
+                    autoCaptureGate.reset()
+                    showingPhotoPicker = true
+                } label: {
                     Group {
                         if let importingPose {
                             ProgressView("Checking \(importingPose.label) photo…")
@@ -275,7 +333,12 @@ struct SkinScanView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Module.face.accent.accent)
-                .disabled(isImporting)
+                .disabled(isImporting || captureBeingStaged)
+                .photosPicker(
+                    isPresented: $showingPhotoPicker,
+                    selection: $photoPickerItem,
+                    matching: .images
+                )
 
                 if let previousPose = previousCapturedPose {
                     Button {
@@ -307,14 +370,149 @@ struct SkinScanView: View {
 
     private func take() {
         let capturedPose = pose
-        guard !isImporting,
-              liveTrackingIsStable,
-              let sample = camera.liveFaceCaptureSample,
-              let image = camera.capture(analysedSampleID: sample.id) else {
+        guard let sample = camera.liveFaceCaptureSample else {
             failure = "That frame could not be read. Try again."
             return
         }
-        record(image, for: capturedPose, yawDegrees: sample.position?.yawDegrees)
+        guard stageCameraCapture(sample, for: capturedPose, automatic: false) else {
+            if failure == nil {
+                failure = "That frame could not be read. Try again."
+            }
+            return
+        }
+    }
+
+    private func handleLiveCaptureSample(_ sample: FaceCaptureFrameSample?) {
+        guard isViewActive,
+              scenePhase == .active,
+              camera.isRunning,
+              !isImporting,
+              !showingPhotoPicker,
+              !captureBeingStaged,
+              let sample else {
+            autoCaptureGate.reset()
+            return
+        }
+
+        let requestedPose = pose
+        guard captured[requestedPose] == nil else {
+            autoCaptureGate.reset()
+            return
+        }
+        let target = dotTargets[requestedPose]
+        if target == nil,
+           Self.poseIsReady(
+            sample.position,
+            for: requestedPose,
+            firstSideYaw: capturedYaw[.left]
+           ),
+           FaceCaptureFraming.distanceHint(position: sample.position) == .good,
+           sample.quality.isStable,
+           sample.quality.isSharp,
+           let landmarks = sample.landmarkOverlay,
+           let candidate = FaceDotTarget.baseline(from: landmarks) {
+            dotTargets[requestedPose] = candidate
+            autoCaptureGate.reset()
+            return
+        }
+
+        let hint = Self.captureHint(
+            for: sample,
+            target: target,
+            pose: requestedPose,
+            firstSideYaw: capturedYaw[.left]
+        )
+        guard autoCaptureGate.sample(
+            hint,
+            at: ProcessInfo.processInfo.systemUptime
+        ) == .capture else { return }
+
+        if !stageCameraCapture(sample, for: requestedPose, automatic: true) {
+            autoCaptureGate.reset()
+        }
+    }
+
+    @discardableResult
+    private func stageCameraCapture(
+        _ sample: FaceCaptureFrameSample,
+        for requestedPose: Pose,
+        automatic: Bool
+    ) -> Bool {
+        guard isViewActive,
+              scenePhase == .active,
+              requestedPose == pose,
+              !isImporting,
+              !captureBeingStaged,
+              camera.isRunning,
+              Self.captureHint(
+                for: sample,
+                target: dotTargets[requestedPose],
+                pose: requestedPose,
+                firstSideYaw: capturedYaw[.left]
+              ) == .good else { return false }
+
+        captureBeingStaged = true
+        guard let image = camera.capture(analysedSampleID: sample.id) else {
+            captureBeingStaged = false
+            failure = "The camera moved before the photo was taken. Hold still and try again."
+            return false
+        }
+
+        captureBeingStaged = false
+        record(image, for: requestedPose, yawDegrees: sample.position?.yawDegrees)
+#if canImport(UIKit)
+        if automatic {
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: "\(requestedPose.label.capitalized) photo captured automatically."
+            )
+        }
+#endif
+        return true
+    }
+
+    static func alignmentHint(
+        for sample: FaceCaptureFrameSample,
+        target: FaceDotTarget?,
+        pose: Pose,
+        firstSideYaw: Double?
+    ) -> FaceCaptureFramingHint {
+        let distance = FaceCaptureFraming.distanceHint(position: sample.position)
+        guard distance == .good else { return distance }
+        guard poseIsReady(
+            sample.position,
+            for: pose,
+            firstSideYaw: firstSideYaw
+        ) else { return .faceForward }
+        let dots = FaceDotAlignmentAssessment.assess(
+            live: sample.landmarkOverlay,
+            target: target
+        )
+        return FaceOverlayReadiness.alignmentHint(framing: .good, dots: dots)
+    }
+
+    static func captureHint(
+        for sample: FaceCaptureFrameSample,
+        target: FaceDotTarget?,
+        pose: Pose,
+        firstSideYaw: Double?
+    ) -> FaceCaptureFramingHint {
+        FaceCaptureFraming.readinessHint(
+            framing: alignmentHint(
+                for: sample,
+                target: target,
+                pose: pose,
+                firstSideYaw: firstSideYaw
+            ),
+            quality: sample.quality
+        )
+    }
+
+    static func displayDotTarget(
+        saved: FaceDotTarget?,
+        live: FaceLandmarkOverlay?
+    ) -> FaceDotTarget? {
+        saved ?? live.flatMap { FaceDotTarget.baseline(from: $0) }
     }
 
     private func poseIsReady(_ position: FacePositionObservation?) -> Bool {
@@ -431,6 +629,7 @@ struct SkinScanView: View {
             return
         }
 
+        autoCaptureGate.reset()
         let requestedPose = pose
         let token = UUID()
         failure = nil
@@ -494,6 +693,7 @@ struct SkinScanView: View {
         importingPose = nil
         importTask = nil
         photoPickerItem = nil
+        autoCaptureGate.reset()
     }
 
     private func cancelImport() {
@@ -502,6 +702,8 @@ struct SkinScanView: View {
         importToken = nil
         importingPose = nil
         photoPickerItem = nil
+        showingPhotoPicker = false
+        autoCaptureGate.reset()
     }
 
     private func retake(_ retakePose: Pose) {
@@ -513,6 +715,7 @@ struct SkinScanView: View {
             dotTargets.removeValue(forKey: affectedPose)
         }
         failure = nil
+        autoCaptureGate.reset()
         pose = retakePose
     }
 
@@ -526,6 +729,7 @@ struct SkinScanView: View {
             return
         }
         failure = nil
+        autoCaptureGate.reset()
         captured[recordedPose] = image
         if let yawDegrees, yawDegrees.isFinite {
             capturedYaw[recordedPose] = yawDegrees

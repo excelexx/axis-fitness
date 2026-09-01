@@ -278,6 +278,33 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
     let landmarkOverlay: FaceLandmarkOverlay?
 }
 
+/// Stands in for the pure debounce gate used by SkinScanView. The real timing
+/// policy is covered by AxisTests; this shim only keeps the capture surface's
+/// calls honest during the lightweight macOS type-check.
+struct FaceAutoCaptureGate: Equatable, Sendable {
+    enum Update: Equatable, Sendable {
+        case notReady
+        case stabilizing(goodSamples: Int, requiredSamples: Int)
+        case capture
+        case latched
+    }
+
+    init(
+        requiredGoodSamples: Int = 6,
+        requiredStableDuration: TimeInterval = 1.25,
+        maximumSampleGap: TimeInterval = 0.65
+    ) {}
+
+    mutating func sample(
+        _ hint: FaceCaptureFramingHint?,
+        at timestamp: TimeInterval
+    ) -> Update {
+        hint == .good && timestamp.isFinite ? .capture : .notReady
+    }
+
+    mutating func reset() {}
+}
+
 /// Stands in for the overlay view in FaceCheckView.swift, which this gate does
 /// not compile. No `Mirrors` marker: it is a view, and only its call shape
 /// matters here.

@@ -1139,15 +1139,15 @@ struct FaceLandmarkScanOverlay: View {
                     guard let point = target.anchors[anchor] else { continue }
                     let centre = target.previewPoint(for: point, in: size)
                     let ring = CGRect(
-                        x: centre.x - 7,
-                        y: centre.y - 7,
-                        width: 14,
-                        height: 14
+                        x: centre.x - 8,
+                        y: centre.y - 8,
+                        width: 16,
+                        height: 16
                     )
                     context.stroke(
                         Path(ellipseIn: ring),
                         with: .color(ringTint),
-                        lineWidth: isReady ? 3 : 2
+                        lineWidth: isReady ? 3.5 : 2.5
                     )
                 }
             }

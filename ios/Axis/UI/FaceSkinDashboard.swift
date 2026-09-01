@@ -485,16 +485,16 @@ private struct SkinStatRingCard: View {
             HStack(spacing: 10) {
                 ZStack {
                     Circle()
-                        .stroke(Tokens.surfaceRaised, lineWidth: 7)
+                        .stroke(Tokens.surfaceRaised, lineWidth: 8)
                     Circle()
                         .trim(from: 0, to: SkinDashboardHistory.ringFraction(score.severity))
                         .stroke(
                             Module.face.accent.accent,
-                            style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                            style: StrokeStyle(lineWidth: 8, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
                 }
-                .frame(width: 50, height: 50)
+                .frame(width: 58, height: 58)
                 .accessibilityHidden(true)
 
                 Text("\(score.severity)")
@@ -747,13 +747,13 @@ private struct SkinDetailRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Tokens.surfaceRaised, lineWidth: 9)
+            Circle().stroke(Tokens.surfaceRaised, lineWidth: 10)
             Circle()
                 .trim(from: 0, to: SkinDashboardHistory.ringFraction(value))
-                .stroke(Module.face.accent.accent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                .stroke(Module.face.accent.accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
-        .frame(width: 72, height: 72)
+        .frame(width: 80, height: 80)
         .accessibilityHidden(true)
     }
 }
