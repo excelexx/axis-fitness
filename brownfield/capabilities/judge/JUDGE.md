@@ -1,5 +1,10 @@
 # Capability dossier — visual judge (multimodal LLM as change adjudicator)
 
+
+> **Added 2026-08-31, and not folded into the text below.** **11 repositories** and **8 papers** were catalogued against this capability and are *not* discussed anywhere in this dossier. They are in [`../../reports/SOURCE_CATALOG.json`](../../reports/SOURCE_CATALOG.json) (filter on `capability`), tabulated in `reports/CAPABILITY_MATRIX.md` §19, and synthesised in [`../../reports/BROWNFIELD_EXPANSION_2026-08-31.md`](../../reports/BROWNFIELD_EXPANSION_2026-08-31.md).
+>
+> Every one carries `NOT MEASURED` for repeatability, and the paper rows record that the full text was not read. Treat them as a verified reading list, not as evidence.
+
 > **Verification status of this dossier.** Sections 3.x "as implemented" are
 > derived from `ios/Axis/Judge/**` in this repository and are verifiable by
 > reading that code and running `make verify`; they are tagged

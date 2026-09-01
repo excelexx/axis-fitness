@@ -1,5 +1,12 @@
 # BODY — human body geometry, mesh recovery and anthropometry
 
+
+> **Added 2026-08-31, and not folded into the text below.** **20 repositories** and **6 papers** were catalogued against this capability and are *not* discussed anywhere in this dossier. They are in [`../../reports/SOURCE_CATALOG.json`](../../reports/SOURCE_CATALOG.json) (filter on `capability`), tabulated in `reports/CAPABILITY_MATRIX.md` §19, and synthesised in [`../../reports/BROWNFIELD_EXPANSION_2026-08-31.md`](../../reports/BROWNFIELD_EXPANSION_2026-08-31.md).
+>
+> Every one carries `NOT MEASURED` for repeatability, and the paper rows record that the full text was not read. Treat them as a verified reading list, not as evidence.
+>
+> Worth looking at first: `DavidBoja/SMPL-Anthropometry`, `ervwalter/trendweight`.
+
 Brownfield dossier. Surface: **body**.
 Author: research agent. Accessed / verified: **2026-08-28** (all "accessed" stamps in
 this document are 2026-08-28 unless otherwise noted).

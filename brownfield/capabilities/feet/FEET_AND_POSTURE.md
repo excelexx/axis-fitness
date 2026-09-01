@@ -1,5 +1,10 @@
 # Feet + Posture/Movement — Capability Dossier
 
+
+> **Added 2026-08-31, and not folded into the text below.** **2 papers** were catalogued against this capability and are *not* discussed anywhere in this dossier. They are in [`../../reports/SOURCE_CATALOG.json`](../../reports/SOURCE_CATALOG.json) (filter on `capability`), tabulated in `reports/CAPABILITY_MATRIX.md` §19, and synthesised in [`../../reports/BROWNFIELD_EXPANSION_2026-08-31.md`](../../reports/BROWNFIELD_EXPANSION_2026-08-31.md).
+>
+> Every one carries `NOT MEASURED` for repeatability, and the paper rows record that the full text was not read. Treat them as a verified reading list, not as evidence.
+
 Accessed/compiled: 2026-08-28. All dates in this document are ISO (YYYY-MM-DD).
 
 ## 1. Scope

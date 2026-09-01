@@ -835,3 +835,100 @@ instead of hiding behind a green gate. The shim now mirrors the controller's new
 surface, and `FacePositionObservation` is mirrored rather than the real file
 compiled, because `FaceAutoCapture` reaches `Comparability`, which imports
 UIKit.
+
+## 2026-08-31 (last) — 113 repositories and 93 papers, all resolved by API
+
+**What changed.** 206 rows were added to `reports/SOURCE_CATALOG.json`, taking
+it from 415 to 621. The synthesis is
+[`reports/BROWNFIELD_EXPANSION_2026-08-31.md`](reports/BROWNFIELD_EXPANSION_2026-08-31.md);
+this entry records only what a later agent needs to know before trusting it.
+
+**How it was verified.** Every repository was fetched from the GitHub REST API,
+so the SPDX licence, last-push date and archived flag on each row are what the
+API returned rather than what a README claimed. Six slugs turned out to have
+been renamed and the rows record where they now resolve. Every citation was
+resolved through PubMed E-utilities, Crossref or the arXiv API; four first-pass
+lookups came back as the wrong paper — BlazeFace, ZoeDepth, BRISQUE and SSIM
+each matched a same-titled or citing work — and were re-queried until the
+identifier matched the intended paper. `probes/verify-sources-2026-08-31.sh
+--papers` now passes on all 297 rows carrying this date.
+
+**What is NOT in these rows, and must not be inferred from them.**
+
+- **No full text was read.** Every literature row says so in `repeatability`.
+  There is not one extracted accuracy, ICC or agreement figure from this pass.
+  The rows are a reading list with provenance. Treating them as evidence is
+  exactly the error this workspace exists to prevent.
+- **Licences were machine-read.** 27 rows are YELLOW because GitHub could not
+  classify the LICENSE file — that is "unclassified", not "unlicensed".
+- **Weights terms were not re-read.** 12 rows are RED for research-only model
+  licences on `[inference]`, from general knowledge of those projects, not from
+  reading their terms on this pass.
+
+**The one finding that should change what gets built.** `SkinFeatureExtractor`'s
+erythema index is invariant to a global exposure change and **not** to a
+channel-wise one, and channel-wise rescaling is what automatic white balance
+does between two captures on the same phone in the same room. Nothing in the
+app estimates or records the illuminant. `mahmoudnafifi/WB_color_augmenter` is
+the cheapest way to find out how bad this is: it generates realistic
+white-balance errors, so it turns the question into a perturbation test of the
+kind `VerifyAgainstPhotographs` already runs for exposure, and it produces a
+number rather than an opinion. `WB_sRGB` and `CIE_XYZ_NET` are the corrections
+if the number is bad.
+
+**Still NOT MEASURED, and now written down.** Our erythema index is an optical
+measurement through skin. Four pulse-oximetry rows (PMIDs 36370242, 41045137,
+42025790, 42664382) are catalogued because they are the cleanest demonstration
+that such measurements carry a pigmentation-dependent bias. We have never
+checked whether ours does, and we have no corpus that would let us.
+
+**A defect fixed in the corpus tooling.** The source verifier reported a
+transient Crossref HTTP 429 as `did not resolve`, indistinguishable in its
+output from a dead DOI; a full literature run reliably trips Crossref's burst
+limit, so six rows failed and a re-run silently cleared them. It now retries
+only on 429, with backoff, and resolves `pmid:` identifiers, which two rows
+need because older journal articles often carry no DOI.
+
+### The same day, doubled — and the matrix defect it surfaced
+
+The repository sweep was doubled on request: **250 repositories and 112 papers**
+in total, taking `SOURCE_CATALOG.json` from 415 rows to 777. The second sweep
+searched the *app* rather than the measurement pipeline — identity and keychain,
+the vault and its export formats, judge transport and model clients, the SwiftUI
+surface, accessibility, testing, health data, the build toolchain, and
+presentation-attack detection. Same discipline: every row resolved by API, no
+performance numbers, twenty candidates dropped for carrying no migratable
+algorithm, and BlazeFace left out entirely because two lookups returned a citing
+work rather than the paper.
+
+Three findings a pipeline-shaped search would have missed:
+
+- `ultralytics/yolov5` is **AGPL-3.0 and ships a Core ML export**. Easy to adopt
+  by accident, and the licence comes with it.
+- `getsentry/sentry-cocoa` and `PostHog/posthog-ios` are permissively licensed
+  and can capture a screenshot or view hierarchy. On this app that is not a
+  configuration detail, it is the whole of `SECURITY.md`. Both are
+  `HOLD-legal-review`.
+- Google's Swift generative-AI SDK is now
+  `google-gemini/deprecated-generative-ai-swift`, **archived** — evidence for
+  `docs/JUDGE.md`'s hand-written adapters.
+
+**The documentation defect.** `CAPABILITY_MATRIX.md` opened by calling
+`SOURCE_CATALOG.json` a companion holding the "same rows". It was not true and
+had not been since the matrix was written: 399 curated rows fixed at 2026-08-28
+against a catalogue that grew 453 rows past it. The curated sections have
+judgement in them and are not regenerable, so they were not regenerated. The
+part that *can* be mechanical now is: **§19 is generated** by
+`probes/generate_matrix_appendix.py`, and `probes/check-matrix-appendix.sh`
+regenerates and diffs it, negative-controlled in both directions — a hand-edit
+inside the block fails, and a row added to the catalogue without reaching the
+matrix fails. Same fix the refusal list got the same day, for the same reason.
+
+Reading the matrix also surfaced that sections 12, and parts of 1 and 10,
+evaluate browser/WASM/npm options for the web app archived at `web-final`. Per
+`CLAUDE.md`'s fix-or-flag rule the rows are kept — the colour science and EXIF
+provenance reasoning is still good — and the header now says plainly that no
+browser or npm row describes a shipping dependency.
+
+`make corpus` runs both probes. It is deliberately **not** in `make verify`:
+both talk to the network, and an API being down is not a reason to block a build.
