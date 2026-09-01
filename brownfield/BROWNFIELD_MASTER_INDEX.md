@@ -1,7 +1,7 @@
 # Brownfield master index
 
 **Programme run:** 2026-08-28. **Repo at start:** `main` @ `c1942fe`.
-**Corpus:** 61 documents, ~48,000 lines, **621 catalogued candidates** (325 at programme close; +91 first-hand-verified rows on 2026-08-31, one superseding an earlier unverified row; +206 more later the same day — 113 repositories and 93 papers, see [`reports/BROWNFIELD_EXPANSION_2026-08-31.md`](reports/BROWNFIELD_EXPANSION_2026-08-31.md)).
+**Corpus:** 77 documents, **777 catalogued candidates** (325 at programme close; +453 first-hand API-verified rows on 2026-08-31 — 321 repository rows and 132 literature rows — see [`reports/BROWNFIELD_EXPANSION_2026-08-31.md`](reports/BROWNFIELD_EXPANSION_2026-08-31.md)).
 **Method:** three workflow waves, 55 agents, two independent decompositions, six expert
 personas, an adversarial verification pass, and a red team. See
 [`reports/RESEARCH_PROVENANCE.md`](reports/RESEARCH_PROVENANCE.md) for how far to trust it.
@@ -51,7 +51,7 @@ up at any price and must be measured. That measurement is step one, not step fiv
 | 4 | [`reports/LONGITUDINAL_MEASUREMENT.md`](reports/LONGITUDINAL_MEASUREMENT.md) | The deep treatment of the thing the product stands on. |
 | 5 | [`reports/RECOMMENDED_STACK.md`](reports/RECOMMENDED_STACK.md) | **A shortlist, not a decision** — see below. |
 | 6 | [`reports/BROWNFIELD_LEVERAGE_MAP.md`](reports/BROWNFIELD_LEVERAGE_MAP.md) | The 56% figure, decomposed and weighted. |
-| 7 | [`reports/CAPABILITY_MATRIX.md`](reports/CAPABILITY_MATRIX.md) + [`reports/SOURCE_CATALOG.json`](reports/SOURCE_CATALOG.json) | The scan-and-query layer. 621 candidates. Rows with `claims[].accessed == "2026-08-31"` are the first-hand-verified subset (297 of them) and carry a `role` field; `probes/verify-sources-2026-08-31.sh --papers` re-checks all of them against the live APIs. |
+| 7 | [`reports/CAPABILITY_MATRIX.md`](reports/CAPABILITY_MATRIX.md) + [`reports/SOURCE_CATALOG.json`](reports/SOURCE_CATALOG.json) | The scan-and-query layer. 777 candidates. Rows with `claims[].accessed == "2026-08-31"` are the first-hand-verified subset (453 of them) and carry a `role` field; `probes/verify-sources-2026-08-31.sh --papers` re-checks all of them against the live APIs. |
 | 8 | [`reports/EXECUTIVE_SYNTHESIS.md`](reports/EXECUTIVE_SYNTHESIS.md) | The mandate's closing questions A–T, answered decisively. |
 
 Everything else is evidence, indexed below.

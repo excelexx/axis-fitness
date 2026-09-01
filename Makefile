@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record report train-skin landmarks photos
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record report train-skin landmarks photos corpus
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -265,6 +265,20 @@ landmarks:
 photos:
 	@test -n "$(PHOTOS)" || (echo "usage: make photos PHOTOS=<directory>"; exit 2)
 	@./ios/Tools/verify-photos.sh "$(PHOTOS)"
+
+# The research corpus: are its rows still true, and does the matrix match it?
+#
+# NOT part of `verify`, and never should be: both of these talk to the network
+# (GitHub, Crossref, PubMed, arXiv), so they are slow and they fail when an API
+# is down, which is not a reason to block a build. Run them before betting on a
+# catalogued row.
+#
+# `check-matrix-appendix.sh` is the one that catches drift without a network
+# round-trip -- CAPABILITY_MATRIX.md claimed to hold the same rows as
+# SOURCE_CATALOG.json and had been 453 rows behind since the day it was written.
+corpus:
+	./brownfield/probes/check-matrix-appendix.sh
+	./brownfield/probes/verify-sources-2026-08-31.sh --papers
 
 # Prints the built .app path, for the simulator tooling.
 app:
