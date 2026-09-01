@@ -1,6 +1,22 @@
 import Foundation
 import UIKit
 
+/// A coarse, truthful checkpoint from the skin pipeline.
+///
+/// The most expensive step is a single analysis pass, so this is deliberately
+/// not presented as an estimated time remaining. It gives the UI enough state
+/// for a persistent progress bar without inventing frame-by-frame precision
+/// the pipeline cannot actually know.
+struct SkinAnalysisProgress: Equatable, Sendable {
+    let fraction: Double
+    let label: String
+
+    static let preparing = SkinAnalysisProgress(
+        fraction: 0.05,
+        label: "Preparing skin scan"
+    )
+}
+
 /// Reading and writing skin analyses, against the signed-in account's protected
 /// local store — the same read-modify-write shape `FaceStore` uses.
 ///
@@ -110,21 +126,55 @@ enum SkinStore {
     /// something is trying to draw.
     static func analyse(
         images: [(pose: String, image: UIImage)],
-        in vault: AccountStore
+        in vault: AccountStore,
+        progress: @Sendable (SkinAnalysisProgress) async -> Void = { _ in }
     ) async throws -> SkinAnalysisResult {
+        await progress(.preparing)
+        try Task.checkCancellation()
+
         let preferences = try await self.preferences(in: vault)
+        await progress(SkinAnalysisProgress(
+            fraction: 0.12,
+            label: "Loading your skin profile"
+        ))
+        try Task.checkCancellation()
+
         let model = try await self.model(in: vault)
 
-        let result = await Task.detached(priority: .userInitiated) { () -> SkinAnalysisResult in
-            let frames = images.compactMap { entry -> SkinAnalysis.Frame? in
+        await progress(SkinAnalysisProgress(
+            fraction: 0.22,
+            label: "Preparing three angles"
+        ))
+        let frames = await Task.detached(priority: .userInitiated) { () -> [SkinAnalysis.Frame] in
+            images.compactMap { entry -> SkinAnalysis.Frame? in
                 guard let raster = SkinRaster(image: entry.image) else { return nil }
                 return SkinAnalysis.Frame(pose: entry.pose, raster: raster)
             }
+        }.value
+        try Task.checkCancellation()
+
+        await progress(SkinAnalysisProgress(
+            fraction: 0.42,
+            label: "Measuring your skin"
+        ))
+
+        let result = await Task.detached(priority: .userInitiated) { () -> SkinAnalysisResult in
             return SkinAnalysis.analyse(frames: frames, preferences: preferences, model: model)
         }.value
+        try Task.checkCancellation()
 
-        guard let profile = result.profile else { return result }
+        await progress(SkinAnalysisProgress(
+            fraction: 0.86,
+            label: result.profile == nil ? "Finishing skin scan" : "Saving your reading"
+        ))
+
+        guard let profile = result.profile else {
+            await progress(SkinAnalysisProgress(fraction: 1, label: "Skin scan finished"))
+            return result
+        }
+        try Task.checkCancellation()
         try await record(profile, in: vault)
+        try Task.checkCancellation()
 
         // Harvesting, in the one place that sees a completed reading and the
         // vault at the same time. See NoiseStore for why a pair only counts
@@ -147,6 +197,7 @@ enum SkinStore {
                 firstCaptureIsUsable: usable, in: vault)
             enriched.harvestAsk = decision.shouldAsk
         }
+        await progress(SkinAnalysisProgress(fraction: 1, label: "Skin scan finished"))
         return enriched
     }
 }

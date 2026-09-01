@@ -99,11 +99,13 @@ struct BodyRootView: View {
             case let .preparation(kind):
                 BodyPreparationView(
                     kind: kind,
+                    heightCentimeters: $captureHeightCentimeters,
                     onBack: {
                         route = .dashboard
                     },
-                    onStart: {
-                        await beginCapture(kind)
+                    loadSavedHeight: loadCaptureHeight,
+                    onStart: { heightCentimeters in
+                        await beginCapture(kind, heightCentimeters: heightCentimeters)
                     }
                 )
             case .processing:
@@ -148,7 +150,7 @@ struct BodyRootView: View {
             case let .measurement(metric):
                 BodyMeasurementDetailScreen(
                     metric: metric,
-                    latestSession: library.sessions.first,
+                    latestSession: metric.sourceSession(in: library.sessions),
                     onBack: { route = .dashboard },
                     onAdd: showScanChooser
                 )
@@ -318,12 +320,19 @@ struct BodyRootView: View {
     }
 
     @MainActor
-    private func beginCapture(_ kind: BodyCaptureKind) async {
+    private func loadCaptureHeight() async -> Double? {
         if let store = model.store {
-            captureHeightCentimeters = (try? await AxisProfileStore.load(from: store))?.heightCentimeters
-        } else {
-            captureHeightCentimeters = nil
+            return (try? await AxisProfileStore.load(from: store))?.heightCentimeters
         }
+        return nil
+    }
+
+    @MainActor
+    private func beginCapture(
+        _ kind: BodyCaptureKind,
+        heightCentimeters: Double?
+    ) async {
+        captureHeightCentimeters = heightCentimeters
         activeCaptureKind = kind
     }
 }
@@ -345,6 +354,7 @@ struct BodyPhotoSelection: Hashable {
 
 enum BodyDashboardMetric: String, CaseIterable, Hashable, Identifiable {
     case chest, waist, hips, leftCalf, rightCalf, leftUpperArm
+    case shoulderTilt, hipTilt, frontalTrunkLean, headOffset, sideTrunkLean
 
     var id: String { rawValue }
 
@@ -356,6 +366,11 @@ enum BodyDashboardMetric: String, CaseIterable, Hashable, Identifiable {
         case .leftCalf: "Left calf"
         case .rightCalf: "Right calf"
         case .leftUpperArm: "Left upper arm"
+        case .shoulderTilt: "Shoulder tilt magnitude"
+        case .hipTilt: "Hip tilt magnitude"
+        case .frontalTrunkLean: "Front trunk lean magnitude"
+        case .headOffset: "Head offset magnitude"
+        case .sideTrunkLean: "Side trunk lean magnitude"
         }
     }
 
@@ -367,6 +382,11 @@ enum BodyDashboardMetric: String, CaseIterable, Hashable, Identifiable {
         case .leftCalf: .leftCalfCircumference
         case .rightCalf: .rightCalfCircumference
         case .leftUpperArm: .leftUpperArmCircumference
+        case .shoulderTilt: .shoulderTiltMagnitudeDegrees
+        case .hipTilt: .hipTiltMagnitudeDegrees
+        case .frontalTrunkLean: .frontalTrunkLeanMagnitudeDegrees
+        case .headOffset: .headOffsetMagnitudePercent
+        case .sideTrunkLean: .sideTrunkLeanMagnitudeDegrees
         }
     }
 
@@ -377,7 +397,34 @@ enum BodyDashboardMetric: String, CaseIterable, Hashable, Identifiable {
         case .waist: 0.47
         case .hips: 0.54
         case .leftCalf, .rightCalf: 0.82
+        case .shoulderTilt: 0.29
+        case .hipTilt: 0.53
+        case .frontalTrunkLean, .sideTrunkLean: 0.43
+        case .headOffset: 0.16
         }
+    }
+
+    var isPosture: Bool {
+        switch self {
+        case .shoulderTilt, .hipTilt, .frontalTrunkLean,
+             .headOffset, .sideTrunkLean:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static let measurementCases = allCases.filter { !$0.isPosture }
+    static let postureCases = allCases.filter(\.isPosture)
+
+    func sourceSession(in sessions: [BodyScanSession]) -> BodyScanSession? {
+        sessions.first { session in
+            guard let analyzed = session.analysis?.metrics.first(where: {
+                $0.metricID == analysisID
+            }) else { return false }
+            return analyzed.isEligibleForPresentation
+                || analyzed.isWellnessEstimatePresentable
+        } ?? sessions.first
     }
 }
 
@@ -385,9 +432,20 @@ enum BodyDashboardMetric: String, CaseIterable, Hashable, Identifiable {
 
 private struct BodyPreparationView: View {
     let kind: BodyCaptureKind
+    @Binding var heightCentimeters: Double?
     let onBack: () -> Void
-    let onStart: () async -> Void
+    let loadSavedHeight: () async -> Double?
+    let onStart: (Double?) async -> Void
     @State private var isStarting = false
+    @State private var heightText = ""
+    @FocusState private var heightFieldFocused: Bool
+
+    private var parsedHeight: Double? {
+        guard let value = Double(heightText.replacingOccurrences(of: ",", with: ".")),
+              value.isFinite,
+              (80...250).contains(value) else { return nil }
+        return value
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -412,7 +470,57 @@ private struct BodyPreparationView: View {
                         BodySectionLabel("Before you start")
                         BodyChecklistRow(icon: "tshirt", title: "Fitted clothing", detail: "Tie back long hair. Keep arms clear of your torso.")
                         BodyChecklistRow(icon: "lightbulb", title: "Even light", detail: "Use a plain background without hard shadows.")
+                        BodyChecklistRow(icon: "iphone", title: "Phone upright and straight", detail: "Keep it around waist height and aim straight ahead—not up or down.")
                         BodyChecklistRow(icon: "figure.stand", title: "Same routine", detail: "Bare feet, normal exhale, ideally before eating.")
+
+                        if kind == .fullScan {
+                            BodySectionLabel("Scale your estimates")
+                            VStack(alignment: .leading, spacing: 9) {
+                                Text("Your height")
+                                    .font(BodyFont.text(14, .bold))
+                                    .foregroundStyle(Tokens.ink)
+                                HStack(spacing: 8) {
+                                    TextField("Example: 175", text: $heightText)
+                                        .font(BodyFont.display(19, .heavy))
+                                        .foregroundStyle(Tokens.ink)
+                                        .keyboardType(.decimalPad)
+                                        .focused($heightFieldFocused)
+                                        .padding(.horizontal, 14)
+                                        .frame(maxWidth: .infinity, minHeight: 52)
+                                        .background(
+                                            Tokens.bg,
+                                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        )
+                                    Text("cm")
+                                        .font(BodyFont.text(13, .bold))
+                                        .foregroundStyle(Tokens.textMuted2)
+                                        .frame(width: 42, height: 52)
+                                        .background(
+                                            Tokens.bg,
+                                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        )
+                                }
+                                Text(
+                                    parsedHeight == nil && !heightText.isEmpty
+                                        ? "Enter a height from 80 to 250 cm."
+                                        : "Axis uses height with front and side silhouettes to create approximate wellness measurements."
+                                )
+                                .font(BodyFont.text(12.5, .medium))
+                                .foregroundStyle(
+                                    parsedHeight == nil && !heightText.isEmpty
+                                        ? Color.red
+                                        : Tokens.textMuted2
+                                )
+                                .lineSpacing(3)
+                            }
+                            .padding(15)
+                            .background(
+                                Tokens.surface,
+                                in: RoundedRectangle(cornerRadius: Tokens.rRow, style: .continuous)
+                            )
+                            .contentShape(Rectangle())
+                            .onTapGesture { heightFieldFocused = true }
+                        }
 
                         BodyNotice(text: privacyAndCapabilityCopy)
                     }
@@ -428,18 +536,40 @@ private struct BodyPreparationView: View {
                 .scrollBounceBehavior(.basedOnSize)
 
                 BodyCircularStartButton(isBusy: isStarting) {
-                    guard !isStarting else { return }
+                    guard !isStarting,
+                          kind != .fullScan || parsedHeight != nil else {
+                        heightFieldFocused = true
+                        return
+                    }
+                    heightFieldFocused = false
+                    heightCentimeters = kind == .fullScan ? parsedHeight : heightCentimeters
                     isStarting = true
                     Task { @MainActor in
-                        await onStart()
+                        await onStart(heightCentimeters)
                         isStarting = false
                     }
                 }
                 .disabled(isStarting)
+                .opacity(kind == .fullScan && parsedHeight == nil ? 0.58 : 1)
                 .padding(.bottom, 12)
             }
         }
         .background(Tokens.bg)
+        .task {
+            if let saved = heightCentimeters {
+                heightCentimeters = saved
+                heightText = saved.formatted(.number.precision(.fractionLength(0...1)))
+            } else if let saved = await loadSavedHeight() {
+                heightCentimeters = saved
+                heightText = saved.formatted(.number.precision(.fractionLength(0...1)))
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { heightFieldFocused = false }
+            }
+        }
     }
 
     private var preparationCopy: String {
@@ -568,6 +698,7 @@ private struct BodyCaptureView: View {
     @State private var captureError: String?
     @State private var showingDiscardConfirmation = false
     @State private var captureTask: Task<Void, Never>?
+    @State private var autoCaptureTask: Task<Void, Never>?
     @State private var captureOperationInFlight = false
     @State private var depthWaitTimedOut = false
 
@@ -591,24 +722,37 @@ private struct BodyCaptureView: View {
         kind == .photos ? photoCamera.liveAssessment : scanCamera.liveAssessment
     }
 
+    private var framingAndSensorReady: Bool {
+        let depthRequired = kind == .fullScan && scanCamera.usesDepth
+        return BodyAutomaticShutterEligibility.isEligible(
+            assessment: liveAssessment,
+            cameraReady: cameraState.isReady,
+            trackingIsNormal: kind != .fullScan || scanCamera.trackingIsNormal,
+            deviceIsLevel: motionMonitor.isLevel,
+            deviceIsStill: motionMonitor.isStill,
+            depthIsRequired: depthRequired,
+            depthIsReady: !depthRequired || scanCamera.depthIsCaptureReady
+        )
+    }
+
     private var isCaptureReady: Bool {
-        guard cameraState.isReady,
-              !captureOperationInFlight,
-              !photoCamera.isCapturing,
-              !scanCamera.isCapturing else { return false }
-        if kind == .fullScan && scanCamera.usesDepth {
-            return scanCamera.hasDepthFrame
-        }
-        return true
+        framingAndSensorReady
+            && !captureOperationInFlight
+            && !photoCamera.isCapturing
+            && !scanCamera.isCapturing
     }
 
     private var isReviewing: Bool { reviewFrame != nil }
+
+    private var depthFallbackTaskID: String {
+        "\(viewIndex)-\(scanCamera.usesDepth)-\(scanCamera.depthIsCaptureReady)"
+    }
 
     var body: some View {
         GeometryReader { screen in
             VStack(spacing: 0) {
                 GeometryReader { viewport in
-                    cameraSurface(viewportHeight: viewport.size.height)
+                    cameraSurface(viewportSize: viewport.size)
                         .frame(width: viewport.size.width, height: viewport.size.height)
                 }
                 .layoutPriority(1)
@@ -626,6 +770,7 @@ private struct BodyCaptureView: View {
         // VoiceOver still exposes the complete labels and instructions.
         .dynamicTypeSize(.xSmall ... .accessibility1)
         .onAppear {
+            updateExpectedOrientation()
             startCamera()
             motionMonitor.start()
         }
@@ -639,20 +784,38 @@ private struct BodyCaptureView: View {
                 if !isReviewing { motionMonitor.start() }
             } else {
                 motionMonitor.stop()
+                stopCamera()
+                countdown = nil
             }
         }
         .onChange(of: isReviewing) { _, reviewing in
             if reviewing {
+                autoCaptureTask?.cancel()
+                autoCaptureTask = nil
                 motionMonitor.stop()
             } else if scenePhase == .active {
                 motionMonitor.start()
             }
         }
-        .task(id: scanCamera.usesDepth) {
-            guard kind == .fullScan, scanCamera.usesDepth else { return }
+        .onChange(of: liveAssessment) { _, _ in
+            updateAutoCapture()
+        }
+        .onChange(of: framingAndSensorReady) { _, _ in
+            updateAutoCapture()
+        }
+        .onChange(of: viewIndex) { _, _ in
+            autoCaptureTask?.cancel()
+            autoCaptureTask = nil
+            updateExpectedOrientation()
+        }
+        .task(id: depthFallbackTaskID) {
+            depthWaitTimedOut = false
+            guard kind == .fullScan,
+                  scanCamera.usesDepth,
+                  !scanCamera.depthIsCaptureReady else { return }
             do {
                 try await Task.sleep(for: .seconds(6))
-                if !scanCamera.hasDepthFrame { depthWaitTimedOut = true }
+                if !scanCamera.depthIsCaptureReady { depthWaitTimedOut = true }
             } catch {}
         }
         .alert("Capture failed", isPresented: Binding(
@@ -676,8 +839,23 @@ private struct BodyCaptureView: View {
         }
     }
 
-    private func cameraSurface(viewportHeight: CGFloat) -> some View {
-        let guideHeight = min(max(viewportHeight * 0.38, 120), 320)
+    private func cameraSurface(viewportSize: CGSize) -> some View {
+        let projectionMode: BodyLivePoseProjectionMode = kind == .photos
+            ? .aspectFit
+            : .aspectFill
+        // Size the target from the rendered camera image—not the surrounding
+        // viewport. Progress Photos use aspect-fit and can be letterboxed on a
+        // tall phone; using viewport height made a correctly framed person
+        // look much shorter than the target they had already satisfied.
+        let imageAspectRatio = liveAssessment.pose?.orientedImageAspectRatio ?? 0.75
+        let renderedImage = BodyLivePoseProjection.renderedRect(
+            imageAspectRatio: imageAspectRatio,
+            viewportSize: viewportSize,
+            mode: projectionMode
+        ) ?? CGRect(origin: .zero, size: viewportSize)
+        // The person outline occupies 96% of this guide, matching the gate's
+        // 78% nose-to-ankle target within the visible sensor image.
+        let guideHeight = renderedImage.height * 0.82
         let unavailable = cameraIsUnavailable && !isReviewing
 
         return ZStack {
@@ -693,6 +871,20 @@ private struct BodyCaptureView: View {
             if !isReviewing {
                 cameraGrid
                     .accessibilityHidden(true)
+
+                captureGuide(height: guideHeight)
+                    .id(orientation)
+                    .transition(.axis(
+                        .opacity.combined(with: .scale(scale: 0.96)),
+                        reduceMotion: reduceMotion
+                    ))
+
+                BodyLiveSkeletonOverlay(
+                    pose: liveAssessment.pose,
+                    projectionMode: projectionMode,
+                    confirmed: framingAndSensorReady
+                )
+                .axisAnimation(.linear(duration: 0.16), value: liveAssessment.pose)
             }
 
             VStack(spacing: 0) {
@@ -700,13 +892,7 @@ private struct BodyCaptureView: View {
 
                 Spacer(minLength: 4)
 
-                if !isReviewing {
-                    captureGuide(height: guideHeight, figureSize: guideHeight * 0.5)
-                        .id(orientation)
-                        .transition(.axis(.opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
-                }
-
-                Text(isReviewing ? "Review your \(orientation.label) view" : cue)
+                Text(primaryCaptureInstruction)
                     .font(BodyFont.display(20, .heavy))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
@@ -716,7 +902,9 @@ private struct BodyCaptureView: View {
                 reviewQuality
                 cameraOnlyFallback
 
-                Spacer(minLength: 4)
+                if isReviewing {
+                    Spacer(minLength: 4)
+                }
 
                 if !isReviewing {
                     liveGuidance
@@ -815,7 +1003,7 @@ private struct BodyCaptureView: View {
            scanCamera.supportsDepth,
            scanCamera.usesDepth,
            depthWaitTimedOut,
-           !scanCamera.hasDepthFrame {
+           !scanCamera.depthIsCaptureReady {
             Button("Continue with camera only") {
                 depthWaitTimedOut = false
                 scanCamera.switchToCameraOnly()
@@ -834,13 +1022,16 @@ private struct BodyCaptureView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 7) {
                 CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
-                CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
+                CaptureChip(text: motionMonitor.isLevel ? "horizon level ✓" : "level the horizon")
+                if !motionMonitor.isStill {
+                    CaptureChip(text: "hold still")
+                }
                 CaptureChip(text: captureModeLabel, accent: true)
             }
             VStack(spacing: 6) {
                 HStack(spacing: 7) {
                     CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
-                    CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
+                    CaptureChip(text: motionMonitor.isLevel ? "horizon level ✓" : "level the horizon")
                 }
                 CaptureChip(text: captureModeLabel, accent: true)
             }
@@ -869,13 +1060,17 @@ private struct BodyCaptureView: View {
 
                 Button(action: startCountdown) {
                     Circle()
-                        .fill(isCaptureReady ? Module.body.accent.accent : Tokens.textMuted)
+                        .fill(isCaptureReady ? Color(hex: 0x32D074) : Tokens.textMuted)
                         .frame(width: 68, height: 68)
                         .overlay(Circle().stroke(.white, lineWidth: 5))
                 }
                 .buttonStyle(.plain)
                 .disabled(!isCaptureReady || countdown != nil)
-                .accessibilityLabel("Capture \(orientation.label) view after three seconds")
+                .accessibilityLabel(
+                    isCaptureReady
+                        ? "\(orientation.label) view aligned; Axis will capture automatically"
+                        : "Capture unavailable until the body matches the outline"
+                )
 
                 Spacer()
 
@@ -1032,14 +1227,33 @@ private struct BodyCaptureView: View {
 
     private var cue: String {
         switch orientation {
-        case .front: return "Face forward · arms relaxed"
-        case .side: return "Turn left · look ahead"
-        case .back: return "Face away · hold still"
+        case .front:
+            return "Face forward · arms relaxed\nPhone upright · aim straight ahead"
+        case .side:
+            return "Turn sideways · look ahead\nPhone upright · aim straight ahead"
+        case .back:
+            return "Face away · hold still\nPhone upright · aim straight ahead"
         }
     }
 
+    private var primaryCaptureInstruction: String {
+        if isReviewing {
+            return "Review your \(orientation.label) view"
+        }
+        if !motionMonitor.isLevel {
+            return "Hold phone upright · level the horizon"
+        }
+        if framingAndSensorReady {
+            return "Aligned · hold still"
+        }
+        return cue
+    }
+
     private var statusLabel: String {
-        if kind == .fullScan && scanCamera.usesDepth && cameraState.isReady && !scanCamera.hasDepthFrame {
+        if kind == .fullScan && cameraState.isReady && !scanCamera.trackingIsNormal {
+            return "TRACKING…"
+        }
+        if kind == .fullScan && scanCamera.usesDepth && cameraState.isReady && !scanCamera.depthIsCaptureReady {
             return "DEPTH…"
         }
         return cameraState.statusLabel
@@ -1056,22 +1270,59 @@ private struct BodyCaptureView: View {
         reviewFrame?.quality?.blocksAcceptance == true
     }
 
-    private func captureGuide(height: CGFloat, figureSize: CGFloat) -> some View {
-        ZStack {
+    private func captureGuide(height: CGFloat) -> some View {
+        let confirmed = framingAndSensorReady
+        let guideColor = confirmed ? Color(hex: 0x32D074) : Color.white.opacity(0.84)
+        return ZStack {
             RoundedRectangle(cornerRadius: height * 0.24, style: .continuous)
                 .stroke(
-                    Module.body.accent.accent.opacity(0.8),
-                    style: StrokeStyle(lineWidth: 3, dash: [9, 8])
+                    guideColor,
+                    style: StrokeStyle(lineWidth: confirmed ? 4 : 2.5, dash: [9, 8])
                 )
-                .frame(width: orientation == .side ? height * 0.31 : height * 0.42, height: height)
+                .frame(width: orientation == .side ? height * 0.32 : height * 0.46, height: height)
 
-            Image(systemName: orientation == .side ? "figure.stand" : "figure.arms.open")
-                .font(.system(size: figureSize, weight: .ultraLight))
-                .foregroundStyle(Module.body.accent.light.opacity(0.72))
+            BodyPersonOutlineShape(isSide: orientation == .side)
+                .stroke(
+                    guideColor,
+                    style: StrokeStyle(
+                        lineWidth: confirmed ? 6 : 4,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+                .frame(
+                    width: orientation == .side ? height * 0.22 : height * 0.38,
+                    height: height * 0.96
+                )
+                // Once Vision has found the person, the live skeleton becomes
+                // the primary visual while this outline remains a quiet target.
+                .opacity(
+                    liveAssessment.pose?.hasCompleteDisplayPose(for: orientation) == true
+                        ? 0.28
+                        : 1
+                )
                 .accessibilityHidden(true)
+
+            if confirmed {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 24, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(Color(hex: 0x20A95B), in: Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 3))
+                    .offset(
+                        x: (orientation == .side ? height * 0.16 : height * 0.23),
+                        y: -height * 0.42
+                    )
+                    .transition(.axis(
+                        .scale.combined(with: .opacity),
+                        reduceMotion: reduceMotion
+                    ))
+            }
         }
         .frame(height: height)
         .opacity(ghostOn ? 1 : 0)
+        .axisAnimation(.easeInOut(duration: 0.18), value: confirmed)
     }
 
     private func startCamera() {
@@ -1083,6 +1334,8 @@ private struct BodyCaptureView: View {
     }
 
     private func stopCamera() {
+        autoCaptureTask?.cancel()
+        autoCaptureTask = nil
         captureTask?.cancel()
         captureTask = nil
         if kind == .photos {
@@ -1102,6 +1355,13 @@ private struct BodyCaptureView: View {
 
     private func startCountdown() {
         guard isCaptureReady, countdown == nil, !captureOperationInFlight else { return }
+        autoCaptureTask?.cancel()
+        autoCaptureTask = nil
+        startCapture(showsCountdown: true)
+    }
+
+    private func startCapture(showsCountdown: Bool) {
+        guard isCaptureReady, countdown == nil, !captureOperationInFlight else { return }
         captureTask?.cancel()
         captureOperationInFlight = true
         captureTask = Task { @MainActor in
@@ -1110,12 +1370,21 @@ private struct BodyCaptureView: View {
                 captureTask = nil
             }
             do {
-                for value in stride(from: 3, through: 1, by: -1) {
-                    withAnimation(.easeInOut(duration: 0.15)) { countdown = value }
-                    UIAccessibility.post(notification: .announcement, argument: "\(value)")
-                    try await Task.sleep(for: .seconds(1))
+                if showsCountdown {
+                    for value in stride(from: 3, through: 1, by: -1) {
+                        withAnimation(.easeInOut(duration: 0.15)) { countdown = value }
+                        UIAccessibility.post(notification: .announcement, argument: "\(value)")
+                        try await Task.sleep(for: .seconds(1))
+                    }
                 }
                 countdown = nil
+                guard framingAndSensorReady else {
+                    UIAccessibility.post(
+                        notification: .announcement,
+                        argument: "Hold still and match the outline before capturing"
+                    )
+                    return
+                }
 
                 var frame: BodyCapturedFrame
                 if kind == .photos {
@@ -1152,6 +1421,38 @@ private struct BodyCaptureView: View {
         }
     }
 
+    private func updateExpectedOrientation() {
+        if kind == .photos {
+            photoCamera.setExpectedOrientation(orientation)
+        } else {
+            scanCamera.setExpectedOrientation(orientation)
+        }
+    }
+
+    private func updateAutoCapture() {
+        guard !isReviewing,
+              countdown == nil,
+              captureTask == nil,
+              isCaptureReady else {
+            if !framingAndSensorReady {
+                autoCaptureTask?.cancel()
+                autoCaptureTask = nil
+            }
+            return
+        }
+        guard autoCaptureTask == nil else { return }
+        autoCaptureTask = Task { @MainActor in
+            defer { autoCaptureTask = nil }
+            do {
+                // Keep the green confirmation visible long enough to be
+                // understood before the automatic shutter fires.
+                try await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled, isCaptureReady, !isReviewing else { return }
+                startCapture(showsCountdown: false)
+            } catch {}
+        }
+    }
+
     private func acceptReview() {
         guard let reviewFrame else { return }
         let completedFrames = acceptedFrames + [reviewFrame]
@@ -1169,6 +1470,161 @@ private struct BodyCaptureView: View {
         } else {
             onComplete(completedFrames)
         }
+    }
+}
+
+/// A live visualization of the same Vision pose used by framing, motion, and
+/// automatic-capture eligibility. It intentionally performs no extra model
+/// inference; every segment is omitted unless both endpoint joints clear the
+/// confidence floor.
+private struct BodyLiveSkeletonOverlay: View {
+    let pose: BodyLivePoseSnapshot?
+    let projectionMode: BodyLivePoseProjectionMode
+    let confirmed: Bool
+
+    private static let bones: [(BodyPoseLandmarkID, BodyPoseLandmarkID)] = [
+        (.nose, .neck),
+        (.neck, .leftShoulder), (.neck, .rightShoulder),
+        (.leftShoulder, .rightShoulder),
+        (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist),
+        (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
+        (.neck, .root),
+        (.leftShoulder, .leftHip), (.rightShoulder, .rightHip),
+        (.root, .leftHip), (.root, .rightHip),
+        (.leftHip, .rightHip),
+        (.leftHip, .leftKnee), (.leftKnee, .leftAnkle),
+        (.rightHip, .rightKnee), (.rightKnee, .rightAnkle)
+    ]
+
+    var body: some View {
+        GeometryReader { _ in
+            Canvas { context, size in
+                guard let pose else { return }
+                let projectedPairs: [(BodyPoseLandmarkID, CGPoint)] = pose.points.compactMap {
+                    point -> (BodyPoseLandmarkID, CGPoint)? in
+                        guard point.confidence >= BodyLivePoseSnapshot.minimumDisplayConfidence,
+                              let location = BodyLivePoseProjection.point(
+                                point,
+                                imageAspectRatio: pose.orientedImageAspectRatio,
+                                viewportSize: size,
+                                mode: projectionMode
+                              ) else { return nil }
+                        return (point.landmark, location)
+                    }
+                let projected = Dictionary(uniqueKeysWithValues: projectedPairs)
+                guard projected.count >= 2 else { return }
+
+                let skeletonColor = confirmed
+                    ? Color(hex: 0x32D074)
+                    : Module.body.accent.accent
+                let shadowColor = Color.black.opacity(0.62)
+
+                for (startJoint, endJoint) in Self.bones {
+                    guard let start = projected[startJoint],
+                          let end = projected[endJoint] else { continue }
+                    var bone = Path()
+                    bone.move(to: start)
+                    bone.addLine(to: end)
+                    context.stroke(
+                        bone,
+                        with: .color(shadowColor),
+                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                    )
+                    context.stroke(
+                        bone,
+                        with: .color(skeletonColor),
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                    )
+                }
+
+                for location in projected.values {
+                    let halo = CGRect(
+                        x: location.x - 6,
+                        y: location.y - 6,
+                        width: 12,
+                        height: 12
+                    )
+                    let joint = CGRect(
+                        x: location.x - 4,
+                        y: location.y - 4,
+                        width: 8,
+                        height: 8
+                    )
+                    context.fill(Path(ellipseIn: halo), with: .color(shadowColor))
+                    context.fill(Path(ellipseIn: joint), with: .color(skeletonColor))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct BodyPersonOutlineShape: Shape {
+    let isSide: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let x = rect.minX
+        let y = rect.minY
+        let w = rect.width
+        let h = rect.height
+
+        path.addEllipse(in: CGRect(
+            x: x + w * (isSide ? 0.37 : 0.34),
+            y: y,
+            width: w * (isSide ? 0.27 : 0.32),
+            height: h * 0.12
+        ))
+
+        if isSide {
+            path.move(to: CGPoint(x: x + w * 0.49, y: y + h * 0.12))
+            path.addCurve(
+                to: CGPoint(x: x + w * 0.57, y: y + h * 0.52),
+                control1: CGPoint(x: x + w * 0.40, y: y + h * 0.24),
+                control2: CGPoint(x: x + w * 0.62, y: y + h * 0.38)
+            )
+            path.addLine(to: CGPoint(x: x + w * 0.45, y: y + h * 0.64))
+            path.move(to: CGPoint(x: x + w * 0.48, y: y + h * 0.24))
+            path.addLine(to: CGPoint(x: x + w * 0.58, y: y + h * 0.50))
+            path.addLine(to: CGPoint(x: x + w * 0.54, y: y + h * 0.66))
+            path.move(to: CGPoint(x: x + w * 0.46, y: y + h * 0.63))
+            path.addLine(to: CGPoint(x: x + w * 0.40, y: y + h * 0.82))
+            path.addLine(to: CGPoint(x: x + w * 0.39, y: y + h * 0.99))
+            path.move(to: CGPoint(x: x + w * 0.55, y: y + h * 0.63))
+            path.addLine(to: CGPoint(x: x + w * 0.61, y: y + h * 0.82))
+            path.addLine(to: CGPoint(x: x + w * 0.64, y: y + h * 0.99))
+        } else {
+            path.move(to: CGPoint(x: x + w * 0.50, y: y + h * 0.12))
+            path.addLine(to: CGPoint(x: x + w * 0.50, y: y + h * 0.57))
+            path.move(to: CGPoint(x: x + w * 0.31, y: y + h * 0.22))
+            path.addLine(to: CGPoint(x: x + w * 0.69, y: y + h * 0.22))
+            path.move(to: CGPoint(x: x + w * 0.31, y: y + h * 0.22))
+            path.addLine(to: CGPoint(x: x + w * 0.17, y: y + h * 0.48))
+            path.addLine(to: CGPoint(x: x + w * 0.12, y: y + h * 0.67))
+            path.move(to: CGPoint(x: x + w * 0.69, y: y + h * 0.22))
+            path.addLine(to: CGPoint(x: x + w * 0.83, y: y + h * 0.48))
+            path.addLine(to: CGPoint(x: x + w * 0.88, y: y + h * 0.67))
+            path.move(to: CGPoint(x: x + w * 0.36, y: y + h * 0.23))
+            path.addCurve(
+                to: CGPoint(x: x + w * 0.36, y: y + h * 0.58),
+                control1: CGPoint(x: x + w * 0.33, y: y + h * 0.34),
+                control2: CGPoint(x: x + w * 0.34, y: y + h * 0.48)
+            )
+            path.move(to: CGPoint(x: x + w * 0.64, y: y + h * 0.23))
+            path.addCurve(
+                to: CGPoint(x: x + w * 0.64, y: y + h * 0.58),
+                control1: CGPoint(x: x + w * 0.67, y: y + h * 0.34),
+                control2: CGPoint(x: x + w * 0.66, y: y + h * 0.48)
+            )
+            path.move(to: CGPoint(x: x + w * 0.44, y: y + h * 0.57))
+            path.addLine(to: CGPoint(x: x + w * 0.38, y: y + h * 0.78))
+            path.addLine(to: CGPoint(x: x + w * 0.36, y: y + h))
+            path.move(to: CGPoint(x: x + w * 0.56, y: y + h * 0.57))
+            path.addLine(to: CGPoint(x: x + w * 0.62, y: y + h * 0.78))
+            path.addLine(to: CGPoint(x: x + w * 0.64, y: y + h))
+        }
+        return path
     }
 }
 
@@ -1363,9 +1819,9 @@ private struct BodyReadoutView: View {
             return "These are visual progress photos. Axis has not generated body measurements from them."
         }
         if session?.hasDepth == true {
-            return "Depth and calibrated views are safely stored. Measurement extraction and repeatability validation are the next analysis phase; no unvalidated numbers are shown yet."
+            return "Axis is creating height-scaled silhouette estimates and 2D posture observations on this iPhone. They are for repeatable wellness tracking, not diagnosis or tape-equivalent accuracy."
         }
-        return "Calibrated RGB views are safely stored. This camera-only route does not create metric depth, so no exact 3D measurements are claimed."
+        return "Axis is creating approximate measurements from your entered height plus the front and side silhouettes. Camera-only estimates are not exact 3D measurements or medical results."
     }
 }
 

@@ -33,7 +33,7 @@ SOURCES+=(Axis/Record/*.swift)
 SOURCES+=(Axis/Presentation/*.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done

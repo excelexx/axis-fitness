@@ -227,7 +227,7 @@ struct BodyScanChooser: View {
                     .accessibilityHint(kind == .photos ? "Captures front and back photos" : "Captures front, side, and back views")
                 }
 
-                Text("Axis never invents depth on a non-LiDAR iPhone. Measurements stay withheld unless the exact capture route and algorithm pass a documented validation study.")
+                Text("Axis never invents depth on a non-LiDAR iPhone. It can show clearly labelled wellness estimates from height and silhouettes; exact or validated claims stay locked until the capture route and algorithm pass a documented study.")
                     .font(BodyFont.text(12.5, .medium))
                     .foregroundStyle(Tokens.textMuted2)
                     .lineSpacing(4)
@@ -830,8 +830,14 @@ struct BodyDashboardScreen: View {
         BodySectionLabel("Measurements")
         BodyDashboardNoDataCard(
             title: "No measurement data yet",
-            detail: "Validated Body measurements will appear here after a compatible scan.",
+            detail: "Approximate measurements will appear after a full front-and-side scan with your height.",
             systemImage: "ruler"
+        )
+        BodySectionLabel("Posture")
+        BodyDashboardNoDataCard(
+            title: "No posture data yet",
+            detail: "A full scan uses the front and side poses to describe visible alignment.",
+            systemImage: "figure.stand.line.dotted.figure.stand"
         )
         BodySectionLabel("Photos")
         BodyDashboardNoDataCard(
@@ -852,7 +858,7 @@ struct BodyDashboardScreen: View {
 
     @ViewBuilder
     private var populatedContent: some View {
-        Text("\(sessions.count) saved \(sessions.count == 1 ? "check-in" : "check-ins") · photos are real; stats appear only after route-specific validation.")
+        Text("\(sessions.count) saved \(sessions.count == 1 ? "check-in" : "check-ins") · stats are labelled estimates unless a validation study says otherwise.")
             .font(BodyFont.text(13, .medium))
             .foregroundStyle(Tokens.textMuted2)
             .lineSpacing(5)
@@ -865,8 +871,26 @@ struct BodyDashboardScreen: View {
             columns: dashboardColumns,
             spacing: 8
         ) {
-            ForEach(BodyDashboardMetric.allCases) { metric in
-                BodyDashboardMetricCard(metric: metric, latestSession: sessions.first) {
+            ForEach(BodyDashboardMetric.measurementCases) { metric in
+                BodyDashboardMetricCard(
+                    metric: metric,
+                    latestSession: metric.sourceSession(in: sessions)
+                ) {
+                    onMeasurement(metric)
+                }
+            }
+        }
+
+        BodySectionLabel("Posture")
+        LazyVGrid(
+            columns: dashboardColumns,
+            spacing: 8
+        ) {
+            ForEach(BodyDashboardMetric.postureCases) { metric in
+                BodyDashboardMetricCard(
+                    metric: metric,
+                    latestSession: metric.sourceSession(in: sessions)
+                ) {
                     onMeasurement(metric)
                 }
             }
@@ -912,7 +936,7 @@ struct BodyDashboardScreen: View {
             action: onDataManagement
         )
 
-        Text("Axis keeps unvalidated measurement candidates out of the interface. Capture quality is evidence about the input—not a claim that a circumference is accurate.")
+        Text("Approximate measurements use your entered height and saved silhouettes. Posture values describe the visible 2D pose; neither is a diagnosis or a substitute for a tape or clinician.")
             .font(BodyFont.text(12.5, .medium))
             .foregroundStyle(Tokens.textMuted2)
             .lineSpacing(4)
@@ -1378,6 +1402,20 @@ private struct BodyDashboardMetricCard: View {
     let latestSession: BodyScanSession?
     let action: () -> Void
 
+    private var analyzedMetric: BodyAnalyzedMetric? {
+        latestSession?.analysis?.metrics.first { $0.metricID == metric.analysisID }
+    }
+
+    private var statusLabel: String {
+        if analyzedMetric?.isEligibleForPresentation == true {
+            return "Validated estimate"
+        }
+        guard analyzedMetric?.isWellnessEstimatePresentable == true else {
+            return metric.isPosture ? "Needs full scan" : "Needs height + full scan"
+        }
+        return metric.isPosture ? "2D posture observation" : "Approximate estimate"
+    }
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
@@ -1389,7 +1427,7 @@ private struct BodyDashboardMetricCard: View {
                     .font(BodyFont.display(27, .heavy))
                     .foregroundStyle(Tokens.ink)
                 HStack(spacing: 4) {
-                    Text(metric.presentableValue(in: latestSession) == nil ? "Validation pending" : "Validated estimate")
+                    Text(statusLabel)
                         .font(BodyFont.text(11.5, .semibold))
                         .foregroundStyle(metric.presentableValue(in: latestSession) == nil ? Tokens.textMuted2 : Module.body.accent.deep)
                         .lineLimit(2)
@@ -1405,7 +1443,7 @@ private struct BodyDashboardMetricCard: View {
             .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(metric.label), \(metric.presentableValue(in: latestSession) ?? "withheld, validation pending")")
+        .accessibilityLabel("\(metric.label), \(metric.presentableValue(in: latestSession) ?? "no estimate"), \(statusLabel)")
         .accessibilityHint("Shows measurement status and location")
     }
 }
@@ -1577,7 +1615,7 @@ struct BodyMeasurementDetailScreen: View {
                         Text("Latest value")
                             .font(BodyFont.text(12.5, .bold))
                             .foregroundStyle(Tokens.textMuted2)
-                        Text(metric.presentableValue(in: latestSession) ?? "Withheld")
+                        Text(metric.presentableValue(in: latestSession) ?? "No estimate")
                             .font(BodyFont.display(31, .heavy))
                             .foregroundStyle(Tokens.ink)
                         Text(statusCopy)
@@ -1593,9 +1631,15 @@ struct BodyMeasurementDetailScreen: View {
                     detailRow(label: "Latest check-in", value: latestSession?.createdAt.formatted(date: .abbreviated, time: .omitted) ?? "None")
                     detailRow(label: "Capture route", value: latestSession?.route.title ?? "No capture")
                     detailRow(label: "Analysis", value: analysisStateLabel)
-                    detailRow(label: "Evidence", value: analyzedMetric?.validationGate.evidenceReference ?? "No passed study")
+                    detailRow(
+                        label: "Evidence",
+                        value: analyzedMetric?.validationGate.evidenceReference
+                            ?? "Wellness estimate · formal validation pending"
+                    )
 
-                    Text("A high-quality photo can still produce an inaccurate circumference. Axis therefore stores input quality and algorithm provenance separately, and releases a number only when this metric, algorithm version, and capture route have passed the pre-registered validation threshold.")
+                    Text(metric.isPosture
+                        ? "This is a 2D observation of the pose visible in the saved front or side photo. It can change with stance and camera placement and does not diagnose a posture condition."
+                        : "This approximate circumference combines your entered height with front and side person silhouettes. Clothing, stance, camera placement, and segmentation can change it; use the same setup and confirm important values with a tape.")
                         .font(BodyFont.text(13, .medium))
                         .foregroundStyle(Tokens.ink)
                         .lineSpacing(5)
@@ -1680,7 +1724,11 @@ struct BodyMeasurementDetailScreen: View {
     private var analysisStateLabel: String {
         guard latestSession != nil else { return "No source capture" }
         guard let analyzedMetric else { return "Pending or unavailable" }
-        return analyzedMetric.isEligibleForPresentation ? "Validated for display" : "Withheld"
+        if analyzedMetric.isEligibleForPresentation { return "Validated for display" }
+        if analyzedMetric.isWellnessEstimatePresentable {
+            return metric.isPosture ? "2D wellness observation" : "Approximate wellness estimate"
+        }
+        return "Unavailable from this capture"
     }
 
     private var statusCopy: String {
@@ -1688,10 +1736,15 @@ struct BodyMeasurementDetailScreen: View {
             return "Make a Body check-in to create a source record. No value is estimated from an empty dashboard."
         }
         guard let analyzedMetric else {
-            return "This measurement extractor is not implemented for the saved route, so Axis has no number to show."
+            return "Analysis is still pending or unavailable for this saved capture."
         }
         if analyzedMetric.isEligibleForPresentation {
             return "This estimate passed the exact route and algorithm validation gate recorded below."
+        }
+        if analyzedMetric.isWellnessEstimatePresentable {
+            return metric.isPosture
+                ? "A Vision pose observation from the saved view. Compare only scans made in the same stance and camera setup."
+                : "An approximate height-scaled silhouette estimate. It is useful for personal tracking but has not been proven equivalent to a tape measurement."
         }
         return analyzedMetric.withheldReasons.first?.bodyUserCopy
             ?? "The current algorithm has not passed route-specific validation, so its candidate stays private."
@@ -2339,7 +2392,7 @@ private extension BodyDashboardMetric {
 
     func presentableValue(in session: BodyScanSession?) -> String? {
         guard let result = analyzedMetric(in: session),
-              result.isEligibleForPresentation,
+              result.isEligibleForPresentation || result.isWellnessEstimatePresentable,
               let candidate = result.candidate,
               candidate.value.isFinite else { return nil }
         switch candidate.unit {
@@ -2347,6 +2400,10 @@ private extension BodyDashboardMetric {
             return "\(candidate.value.formatted(.number.precision(.fractionLength(1)))) cm"
         case .ratio:
             return candidate.value.formatted(.number.precision(.fractionLength(3)))
+        case .degrees:
+            return "\(candidate.value.formatted(.number.precision(.fractionLength(1))))°"
+        case .percentBodyHeight:
+            return "\(candidate.value.formatted(.number.precision(.fractionLength(1))))% height"
         }
     }
 }
@@ -2364,6 +2421,8 @@ private extension BodyMetricWithheldReason {
             "A required angle is missing from this capture set."
         case .missingRequiredLandmarks:
             "The required anatomical landmarks were not confidently visible."
+        case .missingHeightPrior:
+            "Enter your height before a full scan so Axis can scale silhouette measurements."
         case .analysisNotImplemented:
             "A circumference extractor is not implemented for this measurement."
         case .algorithmNotValidated:

@@ -18,6 +18,10 @@ final class AppModel: ObservableObject {
     @Published var store: AccountStore?
     @Published var lastError: String?
 
+    /// Owns skin measurement work after its capture sheet has closed.
+    /// It is app-scoped so switching tabs cannot cancel the analysis.
+    let skinAnalysis = SkinAnalysisCoordinator()
+
     private let authentication: AuthenticationService
     private var hasBooted = false
     private var sessionMonitor: SessionMonitor?
@@ -73,6 +77,7 @@ final class AppModel: ObservableObject {
             if isUserCancellation(error) { return }
             if signedInUser != nil {
                 try? authentication.signOut()
+                skinAnalysis.cancel()
                 store?.invalidate()
                 store = nil
                 phase = .signedOut
@@ -104,6 +109,7 @@ final class AppModel: ObservableObject {
             if isUserCancellation(error) { return }
             if signedInUser != nil {
                 try? authentication.signOut()
+                skinAnalysis.cancel()
                 store?.invalidate()
                 store = nil
                 phase = .signedOut
@@ -118,6 +124,7 @@ final class AppModel: ObservableObject {
     private func handleSessionInvalidated() {
         guard case .signedIn = phase, !accountOperationInProgress else { return }
         stopMonitoring()
+        skinAnalysis.cancel()
         store?.invalidate()
         store = nil
         phase = .signedOut
@@ -159,6 +166,7 @@ final class AppModel: ObservableObject {
 
         let signedInUser = currentUser
         stopMonitoring()
+        skinAnalysis.cancel()
         store?.invalidate()
         do {
             try authentication.signOut()
@@ -191,6 +199,7 @@ final class AppModel: ObservableObject {
         // suspend. A completed Face comparison must not write after deletion
         // starts, even if its view has already disappeared.
         stopMonitoring()
+        skinAnalysis.cancel()
         accountStore.invalidate()
 
         do {
@@ -261,6 +270,7 @@ final class AppModel: ObservableObject {
     private func activate(_ user: AuthenticatedUser) throws {
         // Opening an account never touches the old global vault. A sign-out
         // simply detaches this store; it does not delete the account directory.
+        skinAnalysis.cancel()
         let opened = try AccountStore(accountID: user.id)
         removeRetiredPreferences(accountID: user.id)
         store = opened

@@ -80,6 +80,7 @@ enum AxisTab: String, CaseIterable, Identifiable {
 /// owning module rather than competing with navigation in the tab bar.
 struct MainTabView: View {
     let user: AuthenticatedUser
+    @EnvironmentObject private var model: AppModel
     @StateObject private var bodyLibrary: BodyLibrary
     @State private var tab: AxisTab = .today
     @State private var bodyUsesDarkSurface = false
@@ -89,6 +90,7 @@ struct MainTabView: View {
     @State private var faceDashboardRequest = 0
     @State private var bodyGoalCreationRequested = false
     @State private var faceGoalCreationRequested = false
+    @State private var faceSkinNavigationRequested = false
 
     init(user: AuthenticatedUser) {
         self.user = user
@@ -125,7 +127,8 @@ struct MainTabView: View {
             Tab(AxisTab.face.label, systemImage: AxisTab.face.glyph, value: AxisTab.face) {
                 TrackerListView(
                     scope: .all,
-                    goalCreationRequested: $faceGoalCreationRequested
+                    goalCreationRequested: $faceGoalCreationRequested,
+                    skinAnalysisRequested: $faceSkinNavigationRequested
                 )
                     .id(faceDashboardRequest)
                     .tabBarSurface(.light)
@@ -162,6 +165,12 @@ struct MainTabView: View {
                 todayRefreshRequest &+= 1
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            SkinAnalysisActivityBar(
+                coordinator: model.skinAnalysis,
+                onOpenSkin: openSkinAnalysis
+            )
+        }
     }
 
     private func navigate(_ destination: TodayDestination) {
@@ -181,6 +190,12 @@ struct MainTabView: View {
             faceGoalCreationRequested = true
             tab = .face
         }
+    }
+
+    private func openSkinAnalysis() {
+        faceDashboardRequest &+= 1
+        faceSkinNavigationRequested = true
+        tab = .face
     }
 
     private var tabBarColorScheme: ColorScheme {

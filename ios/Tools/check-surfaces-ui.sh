@@ -59,7 +59,15 @@ work = sys.argv[1]
 source = open('Tools/UIShim.swift').read()
 start = source.rindex('@MainActor', 0, source.index('final class AccountStore'))
 end = source.index('@MainActor\nfinal class AppModel')
-open(work + '/UIShim.swift', 'w').write(source[:start] + source[end:])
+surface_shim = source[:start] + source[end:]
+# The UIKit-backed coordinator is irrelevant to these non-Skin screens and is
+# compiled separately by check-skin-ui.sh. Remove only its AppModel property
+# from this macOS shim so this gate does not need to fake its behavior.
+surface_shim = surface_shim.replace(
+    '    let skinAnalysis = SkinAnalysisCoordinator()\n',
+    ''
+)
+open(work + '/UIShim.swift', 'w').write(surface_shim)
 PY
 
 SOURCES=(
@@ -90,7 +98,7 @@ SOURCES+=(Axis/Measurand/*.swift Axis/Questions/*.swift Axis/Bilateral/*.swift A
 SOURCES+=(Axis/Record/*.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done

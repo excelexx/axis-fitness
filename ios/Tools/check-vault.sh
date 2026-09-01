@@ -37,12 +37,12 @@ SOURCES=(
   Tools/VaultShim.swift
 )
 
-# The whole Skin module except its two UIKit-bearing files, the same split
+# The whole Skin module except its UIKit-bearing files, the same split
 # verify-skin.sh uses. The vault serialises SkinProfile, SkinCorrection and
 # SkinPreferences, and those pull in most of the module's types.
 for file in Axis/Skin/*.swift; do
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done

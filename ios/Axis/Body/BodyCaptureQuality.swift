@@ -45,7 +45,7 @@ enum BodyCaptureQualityIssueCode: String, Codable, Hashable, Sendable {
         case .wrongOrientation:
             "Match the requested front, side, or back guide."
         case .notLevel:
-            "Level the phone before retaking."
+            "Hold the phone upright and level the horizon before retaking."
         case .deviceMoving:
             "Keep the phone still through the countdown."
         case .depthCoverageLow:
@@ -73,7 +73,7 @@ struct BodyCaptureQualityIssue: Codable, Hashable, Identifiable, Sendable {
 /// anatomically correct. Analyzer versions are stored with each accepted frame
 /// so future capture rules can be compared without silently changing history.
 struct BodyCaptureQualityResult: Codable, Hashable, Sendable {
-    static let analyzerVersion = 2
+    static let analyzerVersion = 3
 
     let version: Int
     let checkedAt: Date
@@ -93,6 +93,10 @@ struct BodyCaptureQualityResult: Codable, Hashable, Sendable {
 
     var blocksAcceptance: Bool {
         issues.contains { $0.severity == .blocking }
+    }
+
+    var isCurrentAnalyzerEvidence: Bool {
+        version == Self.analyzerVersion && analysisSucceeded
     }
 
     var primaryIssue: BodyCaptureQualityIssue? {
@@ -130,6 +134,7 @@ enum BodyCaptureQualityAnalyzer {
         let imageStatistics = imageStatistics(of: jpegData)
         let luminance = imageStatistics?.meanLuminance
         let request = VNDetectHumanBodyPoseRequest()
+        let faceRequest = VNDetectFaceRectanglesRequest()
         let segmentationRequest = VNGeneratePersonSegmentationRequest()
         segmentationRequest.qualityLevel = .balanced
         segmentationRequest.outputPixelFormat = kCVPixelFormatType_OneComponent8
@@ -148,7 +153,7 @@ enum BodyCaptureQualityAnalyzer {
                 orientation: imageOrientation,
                 options: [:]
             )
-            try handler.perform([request, segmentationRequest])
+            try handler.perform([request, segmentationRequest, faceRequest])
             let observations = request.results ?? []
             let maskCoverage = segmentationRequest.results?.first.flatMap {
                 personMaskCoverage(pixelBuffer: $0.pixelBuffer)
@@ -174,6 +179,13 @@ enum BodyCaptureQualityAnalyzer {
                       point.confidence >= 0.18 else { return nil }
                 return point
             }
+            // Re-evaluate sharpness over the detected person rather than the
+            // whole still. A crisp wall or floor must not hide motion blur on
+            // the subject Axis will actually measure.
+            let bodyImageStatistics = Self.imageStatistics(
+                of: jpegData,
+                sharpnessRegion: bodyRegion(for: confidentPoints.map(\.location))
+            ) ?? imageStatistics
 
             func has(_ name: VNHumanBodyPoseObservation.JointName) -> Bool {
                 guard let point = try? observation.recognizedPoint(name) else { return false }
@@ -191,7 +203,9 @@ enum BodyCaptureQualityAnalyzer {
                 issues.append(blocking(.multiplePeople))
             }
 
-            let headPoint = point(.nose) ?? point(.neck)
+            // A visible neck cannot prove that the top of the head is inside
+            // the image. The exact saved frame must contain the pose nose.
+            let headPoint = point(.nose)
             if headPoint == nil {
                 issues.append(blocking(.headNotVisible))
             }
@@ -212,8 +226,18 @@ enum BodyCaptureQualityAnalyzer {
                 .leftHip,
                 .rightHip
             ].filter(has).count
-            if torsoJointCount < 3 {
-                issues.append(advisory(.torsoUnclear))
+            if torsoJointCount < 4 {
+                issues.append(blocking(.torsoUnclear))
+            }
+            let limbJointCount = [
+                VNHumanBodyPoseObservation.JointName.leftElbow,
+                .rightElbow,
+                .leftKnee,
+                .rightKnee
+            ].filter(has).count
+            let minimumLimbJoints = orientation == .side ? 2 : 4
+            if limbJointCount < minimumLimbJoints {
+                issues.append(blocking(.torsoUnclear))
             }
 
             if let headPoint {
@@ -221,26 +245,29 @@ enum BodyCaptureQualityAnalyzer {
                     .compactMap { $0?.location.y }
                     .min()
                 if headPoint.location.y > 0.965 || (lowestVisibleFoot ?? 1) < 0.025 {
-                    issues.append(advisory(.nearFrameEdge))
+                    issues.append(blocking(.nearFrameEdge))
                 }
             }
 
             if confidentPoints.count >= 5 {
                 let ys = confidentPoints.map(\.location.y)
                 if let minimumY = ys.min(), let maximumY = ys.max(), maximumY - minimumY < 0.42 {
-                    issues.append(advisory(.tooFarAway))
+                    issues.append(blocking(.tooFarAway))
                 }
             }
 
             let orientationMatched = requestedOrientationMatch(
                 requested: orientation,
-                points: observation
+                points: observation,
+                frontalFaceVisible: (faceRequest.results ?? []).contains {
+                    $0.confidence >= 0.35 && $0.boundingBox.width >= 0.018
+                }
             )
-            if orientationMatched == false {
-                issues.append(advisory(.wrongOrientation))
+            if orientationMatched != true {
+                issues.append(blocking(.wrongOrientation))
             }
 
-            issues.append(contentsOf: imageIssues(for: imageStatistics))
+            issues.append(contentsOf: imageIssues(for: bodyImageStatistics))
             issues.append(contentsOf: sensorIssues(for: sensorEvidence))
             issues = deduplicated(issues)
 
@@ -250,7 +277,7 @@ enum BodyCaptureQualityAnalyzer {
                 joints: confidentPoints.count,
                 luminance: luminance,
                 issues: issues,
-                statistics: imageStatistics,
+                statistics: bodyImageStatistics,
                 maskCoverage: maskCoverage,
                 orientationMatched: orientationMatched,
                 sensorEvidence: sensorEvidence
@@ -351,11 +378,11 @@ enum BodyCaptureQualityAnalyzer {
            tracking != "normal" {
             issues.append(blocking(.trackingLimited))
         }
-        if let coverage = evidence.depthFiniteFraction, coverage < 0.55 {
-            issues.append(blocking(.depthCoverageLow))
-        }
-        if let confidence = evidence.depthMediumOrHighConfidenceFraction,
-           confidence < 0.35 {
+        if evidence.depthFiniteFraction != nil,
+           !BodyDepthCaptureReadinessGate.isReady(
+               finiteDepthFraction: evidence.depthFiniteFraction,
+               mediumOrHighConfidenceFraction: evidence.depthMediumOrHighConfidenceFraction
+           ) {
             issues.append(blocking(.depthCoverageLow))
         }
         return issues
@@ -363,7 +390,8 @@ enum BodyCaptureQualityAnalyzer {
 
     private static func requestedOrientationMatch(
         requested: BodyOrientation,
-        points: VNHumanBodyPoseObservation
+        points: VNHumanBodyPoseObservation,
+        frontalFaceVisible: Bool
     ) -> Bool? {
         guard let leftShoulder = try? points.recognizedPoint(.leftShoulder),
               let rightShoulder = try? points.recognizedPoint(.rightShoulder),
@@ -375,17 +403,15 @@ enum BodyCaptureQualityAnalyzer {
         let shoulderWidth = abs(leftShoulder.location.x - rightShoulder.location.x)
         let hipWidth = abs(leftHip.location.x - rightHip.location.x)
         let axialWidth = max(shoulderWidth, hipWidth)
-        switch requested {
-        case .side:
-            if axialWidth <= 0.16 { return true }
-            if axialWidth >= 0.26 { return false }
-        case .front, .back:
-            // Vision cannot reliably distinguish front from back. It can only
-            // check that the pose is axial rather than side-on.
-            if axialWidth >= 0.18 { return true }
-            if axialWidth <= 0.10 { return false }
-        }
-        return nil
+        return BodyLiveOrientationGate.matches(
+            requested: requested,
+            axialWidth: Double(axialWidth),
+            leftShoulderX: Double(leftShoulder.location.x),
+            rightShoulderX: Double(rightShoulder.location.x),
+            leftHipX: Double(leftHip.location.x),
+            rightHipX: Double(rightHip.location.x),
+            frontalFaceVisible: frontalFaceVisible
+        )
     }
 
     private static func personMaskCoverage(pixelBuffer: CVPixelBuffer) -> Double? {
@@ -414,7 +440,26 @@ enum BodyCaptureQualityAnalyzer {
         return issues.filter { seen.insert($0.code).inserted }
     }
 
-    private static func imageStatistics(of data: Data) -> BodyImageStatistics? {
+    private static func bodyRegion<S: Sequence>(for points: S) -> CGRect?
+    where S.Element == CGPoint {
+        let points = Array(points)
+        guard points.count >= 6,
+              let minimumX = points.map(\.x).min(),
+              let maximumX = points.map(\.x).max(),
+              let minimumY = points.map(\.y).min(),
+              let maximumY = points.map(\.y).max() else { return nil }
+        return CGRect(
+            x: max(0, minimumX - 0.10),
+            y: max(0, minimumY - 0.06),
+            width: min(1, maximumX + 0.10) - max(0, minimumX - 0.10),
+            height: min(1, maximumY + 0.06) - max(0, minimumY - 0.06)
+        )
+    }
+
+    private static func imageStatistics(
+        of data: Data,
+        sharpnessRegion: CGRect? = nil
+    ) -> BodyImageStatistics? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -462,12 +507,29 @@ enum BodyCaptureQualityAnalyzer {
         var gradientSum = 0.0
         var gradientCount = 0
         if width > 1, height > 1 {
-            for y in 1..<height {
-                for x in 1..<width {
-                    let index = y * width + x
-                    gradientSum += abs(luminance[index] - luminance[index - 1])
-                    gradientSum += abs(luminance[index] - luminance[index - width])
-                    gradientCount += 2
+            let minimumX = max(1, Int((sharpnessRegion?.minX ?? 0) * CGFloat(width)))
+            let maximumX = min(
+                width - 1,
+                Int((sharpnessRegion?.maxX ?? 1) * CGFloat(width))
+            )
+            // Vision uses a lower-left origin; the transformed thumbnail rows
+            // are top-to-bottom.
+            let minimumY = max(
+                1,
+                Int((1 - (sharpnessRegion?.maxY ?? 1)) * CGFloat(height))
+            )
+            let maximumY = min(
+                height - 1,
+                Int((1 - (sharpnessRegion?.minY ?? 0)) * CGFloat(height))
+            )
+            if maximumX >= minimumX, maximumY >= minimumY {
+                for y in minimumY...maximumY {
+                    for x in minimumX...maximumX {
+                        let index = y * width + x
+                        gradientSum += abs(luminance[index] - luminance[index - 1])
+                        gradientSum += abs(luminance[index] - luminance[index - width])
+                        gradientCount += 2
+                    }
                 }
             }
         }

@@ -3,8 +3,9 @@
 ## 1. Product contract
 
 Axis helps a person build a comparable visual record of their own body over time.
-It must not infer medical, diagnostic, or precise numeric measurements when the
-capture, calibration, or validation evidence does not support them. The useful
+It may show height-scaled front/side silhouette values only as clearly labelled
+approximate wellness estimates. It must not infer medical, diagnostic, exact,
+tape-equivalent, validated, or change measurements when the evidence does not support them. The useful
 unit of progress is a repeatable capture series, not a single impressive number.
 
 Body owns capture, scan history, analysis, comparison, export, and deletion.
@@ -16,8 +17,9 @@ scan without the person choosing the Body context first.
 The shipping foundation supports protected, account-scoped capture records,
 quality feedback, a Body dashboard and timeline, guided capture routes, local
 exports, and deletion. It can describe capture quality and preserve candidate
-signals for validation. It does **not** make clinical claims or promise centimetre
-measurements, body composition, diagnosis, or a validated change score.
+signals for validation. Approximate centimetre wellness estimates are explicitly
+labelled with their input limitations. Axis does **not** promise tape-equivalent
+accuracy, body composition, diagnosis, or a validated change score.
 
 Where a result cannot be justified, the UI should say that it is unavailable and
 explain the next useful capture step. It must not replace absence of evidence
@@ -63,7 +65,8 @@ with a plausible-looking value.
 
 ## 4. Measurement release gate
 
-A metric may be shown as a measurement only after all of the following are true:
+A metric may be shown as exact, validated, tape-equivalent, or numeric change
+only after all of the following are true:
 
 1. Its input definition, capture protocol, preprocessing, and estimator are
    frozen and versioned.
@@ -75,7 +78,9 @@ A metric may be shown as a measurement only after all of the following are true:
 5. Tests prevent a candidate or stale estimator from appearing as a validated
    result.
 
-Until then, candidate values are research/internal evidence, never product facts.
+Until then, a candidate may appear only as an approximate wellness estimate when
+its current capture-quality gates passed and the UI names the method's limits.
+It is never presented as a product fact, validated result, or detected change.
 
 ## 5. Remaining work
 
@@ -116,8 +121,9 @@ Until then, candidate values are research/internal evidence, never product facts
 
 ## 6. Launch criteria
 
-No Body metric ships as numeric progress until its validation gate is met. A
-feature may ship earlier only if its copy accurately describes it as capture
-guidance, record keeping, or non-clinical visual history. Privacy, account
+No Body metric ships as numeric progress or validated/exact measurement until
+its validation gate is met. A feature may ship earlier only if its copy
+accurately describes it as capture guidance, record keeping, non-clinical visual
+history, or an approximate wellness estimate with input limitations. Privacy, account
 isolation, session behaviour, export warnings, and deletion tests are release
 requirements for every phase.

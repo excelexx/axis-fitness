@@ -14,5 +14,5 @@ swiftc -O -o "$BIN" \
   Axis/Measurand/*.swift Axis/Stats/*.swift Axis/Quality/*.swift \
   Axis/Control/*.swift Axis/Repeatability/*.swift Axis/Bilateral/*.swift \
   Axis/Questions/*.swift Axis/Vault/Json.swift \
-  $(ls Axis/Skin/*.swift | grep -v "+Image" | grep -v SkinStore)
+  $(ls Axis/Skin/*.swift | grep -v "+Image" | grep -v SkinStore | grep -v SkinAnalysisCoordinator)
 "$BIN"

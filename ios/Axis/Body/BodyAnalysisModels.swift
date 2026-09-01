@@ -25,8 +25,9 @@ enum BodyAnalysisMetricID: String, CaseIterable, Codable, Hashable {
     /// A 2D Vision-landmark observation. Perspective and pose can affect it.
     case observedTorsoToLegLengthRatio2D
 
-    // Planned anthropometric outputs. The foundation emits these as withheld
-    // until an extractor and route-specific validation evidence exist.
+    // Height-scaled silhouette estimates. They may be shown only with explicit
+    // approximate-wellness language; validation remains required for an exact,
+    // tape-equivalent, or longitudinal-change claim.
     case neckCircumference
     case chestCircumference
     case waistCircumference
@@ -37,20 +38,33 @@ enum BodyAnalysisMetricID: String, CaseIterable, Codable, Hashable {
     case rightThighCircumference
     case leftCalfCircumference
     case rightCalfCircumference
+
+    // Repeatable posture observations. These describe alignment in the saved
+    // 2D views; they are not diagnoses of a musculoskeletal condition.
+    case shoulderTiltMagnitudeDegrees
+    case hipTiltMagnitudeDegrees
+    case frontalTrunkLeanMagnitudeDegrees
+    case headOffsetMagnitudePercent
+    case sideTrunkLeanMagnitudeDegrees
 }
 
 enum BodyAnalysisUnit: String, Codable, Hashable {
     case ratio
     case centimeters
+    case degrees
+    /// Percentage of the detected standing body height in the source image.
+    case percentBodyHeight
 }
 
 enum BodyAnalysisEstimateKind: String, Codable, Hashable {
     /// Directly calculated in normalized image coordinates.
     case observed2DGeometry
-    /// Reserved for a future height-scaled, explicitly estimated output.
+    /// Height-scaled silhouette output, explicitly presented as approximate.
     case heightScaledEstimate
     /// Reserved for a future depth-assisted, explicitly estimated output.
     case depthAssistedEstimate
+    /// A pose-alignment observation calculated directly from Vision joints.
+    case postureObservation2D
 }
 
 /// This confidence describes the quality of the input signals used by an
@@ -89,7 +103,8 @@ enum BodyMetricValidationOutcome: String, Codable, Hashable {
 }
 
 /// A validation claim must be added from a documented study. The engine ships
-/// with no claims; constructing a candidate alone never unlocks presentation.
+/// with no claims; constructing a candidate alone never unlocks validated or
+/// exact presentation.
 struct BodyMetricValidationClaim: Codable, Hashable {
     let metricID: BodyAnalysisMetricID
     let metricDefinitionVersion: Int
@@ -131,6 +146,7 @@ enum BodyMetricWithheldReason: String, Codable, Hashable {
     case captureQualityUnavailable
     case missingRequiredView
     case missingRequiredLandmarks
+    case missingHeightPrior
     case analysisNotImplemented
     case algorithmNotValidated
     case algorithmFailedValidation
@@ -141,8 +157,9 @@ enum BodyMetricWithheldReason: String, Codable, Hashable {
 struct BodyAnalyzedMetric: Codable, Hashable, Identifiable {
     let metricID: BodyAnalysisMetricID
     let metricDefinitionVersion: Int
-    /// Candidates may be retained locally for engineering evaluation even when
-    /// releaseState is withheld. UI code must honor releaseState.
+    /// `releaseState` governs validated presentation. A candidate may separately
+    /// qualify for clearly labelled approximate wellness presentation through
+    /// `isWellnessEstimatePresentable` when every input-quality gate passed.
     let candidate: BodyMetricCandidateEstimate?
     let releaseState: BodyMetricReleaseState
     let validationGate: BodyMetricValidationGate
@@ -161,9 +178,31 @@ struct BodyAnalyzedMetric: Codable, Hashable, Identifiable {
             ).isEmpty == false
             && withheldReasons.isEmpty
     }
+
+    /// A clearly labelled wellness estimate may be shown before a formal
+    /// agreement study is complete, but only when the capture itself passed.
+    /// Validation-related reasons are preserved and visible in the UI; input
+    /// failures, missing views, and missing landmarks always suppress values.
+    var isWellnessEstimatePresentable: Bool {
+        guard let candidate,
+              candidate.value.isFinite,
+              candidate.inputConfidence.value >= 0.45 else { return false }
+        let blockingReasons: Set<BodyMetricWithheldReason> = [
+            .sourcePayloadIncomplete,
+            .captureQualityRejected,
+            .captureQualityUnavailable,
+            .missingRequiredView,
+            .missingRequiredLandmarks,
+            .missingHeightPrior,
+            .analysisNotImplemented,
+            .algorithmFailedValidation,
+            .belowValidatedInputConfidence
+        ]
+        return blockingReasons.isDisjoint(with: withheldReasons)
+    }
 }
 
-enum BodyPoseLandmarkID: String, CaseIterable, Codable, Hashable {
+enum BodyPoseLandmarkID: String, CaseIterable, Codable, Hashable, Sendable {
     case nose
     case neck
     case root
@@ -171,8 +210,45 @@ enum BodyPoseLandmarkID: String, CaseIterable, Codable, Hashable {
     case rightShoulder
     case leftHip
     case rightHip
+    case leftElbow
+    case rightElbow
+    case leftWrist
+    case rightWrist
+    case leftKnee
+    case rightKnee
     case leftAnkle
     case rightAnkle
+}
+
+
+/// Compact, orientation-normalized person-mask evidence retained with the
+/// analysis. Each row stores the central connected silhouette span at one
+/// percent of image height, which is enough to audit circumference estimates
+/// without retaining another bitmap.
+struct BodySilhouetteEvidence: Codable, Hashable {
+    let maskWidth: Int
+    let maskHeight: Int
+    let personTopRow: Int
+    let personBottomRow: Int
+    let rowSpans: [BodySilhouetteRowSpan]
+
+    var standingHeightPixels: Double {
+        Double(max(personBottomRow - personTopRow + 1, 0))
+    }
+}
+
+struct BodySilhouetteRowSpan: Codable, Hashable {
+    /// Vision normalized Y, where zero is the bottom of the upright image.
+    let normalizedY: Double
+    let segments: [BodySilhouetteSegment]
+}
+
+struct BodySilhouetteSegment: Codable, Hashable {
+    let minimumX: Int
+    let maximumX: Int
+
+    var widthPixels: Double { Double(max(maximumX - minimumX + 1, 0)) }
+    var midpointX: Double { Double(minimumX + maximumX) / 2 }
 }
 
 struct BodyPoseLandmarkEvidence: Codable, Hashable {
@@ -220,6 +296,7 @@ struct BodyAnalyzedFrameEvidence: Codable, Hashable, Identifiable {
     let visionObservationCount: Int
     let primaryObservationConfidence: Double?
     let landmarks: [BodyPoseLandmarkEvidence]
+    let silhouette: BodySilhouetteEvidence?
     let savedCaptureQuality: BodyCaptureQualityResult?
     let depth: BodyDepthPayloadEvidence
     let issues: [BodyFrameAnalysisIssue]
