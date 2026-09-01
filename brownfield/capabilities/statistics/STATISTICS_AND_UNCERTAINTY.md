@@ -1,5 +1,12 @@
 # Signal, statistics and uncertainty for longitudinal self-measurement
 
+
+> **Added 2026-08-31, and not folded into the text below.** **28 repositories** and **14 papers** were catalogued against this capability and are *not* discussed anywhere in this dossier. They are in [`../../reports/SOURCE_CATALOG.json`](../../reports/SOURCE_CATALOG.json) (filter on `capability`), tabulated in `reports/CAPABILITY_MATRIX.md` §19, and synthesised in [`../../reports/BROWNFIELD_EXPANSION_2026-08-31.md`](../../reports/BROWNFIELD_EXPANSION_2026-08-31.md).
+>
+> Every one carries `NOT MEASURED` for repeatability, and the paper rows record that the full text was not read. Treat them as a verified reading list, not as evidence.
+>
+> Worth looking at first: `deepcharles/ruptures`, `zhaokg/Rbeast`, `hildensia/bayesian_changepoint_detection`, `ejolly/pymer4`.
+
 Capability area: `statistics`
 Author: brownfield mapping pass
 Accessed / verified: **2026-08-28** (all "accessed" stamps in §8 are this date unless noted)

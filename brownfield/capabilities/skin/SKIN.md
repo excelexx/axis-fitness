@@ -1,5 +1,12 @@
 # Skin and surface appearance — capability dossier
 
+
+> **Added 2026-08-31, and not folded into the text below.** **17 repositories** and **42 papers** were catalogued against this capability and are *not* discussed anywhere in this dossier. They are in [`../../reports/SOURCE_CATALOG.json`](../../reports/SOURCE_CATALOG.json) (filter on `capability`), tabulated in `reports/CAPABILITY_MATRIX.md` §19, and synthesised in [`../../reports/BROWNFIELD_EXPANSION_2026-08-31.md`](../../reports/BROWNFIELD_EXPANSION_2026-08-31.md).
+>
+> Every one carries `NOT MEASURED` for repeatability, and the paper rows record that the full text was not read. Treat them as a verified reading list, not as evidence.
+>
+> Worth looking at first: `mahmoudnafifi/WB_sRGB`, `mahmoudnafifi/CIE_XYZ_NET`, `mahmoudnafifi/WB_color_augmenter`, `AIM-Harvard/pyradiomics`.
+
 Accessed dates below are 2026-08-28 unless a specific fetch is timestamped
 otherwise. Author: brownfielding subagent, skin surface. Scope handed down
 from the compiler mandate: acne, erythema, pigmentation, pores, wrinkles,

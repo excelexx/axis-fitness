@@ -1,5 +1,12 @@
 # Capture, Calibration & Metric Scale — Capability Dossier
 
+
+> **Added 2026-08-31, and not folded into the text below.** **26 repositories** and **16 papers** were catalogued against this capability and are *not* discussed anywhere in this dossier. They are in [`../../reports/SOURCE_CATALOG.json`](../../reports/SOURCE_CATALOG.json) (filter on `capability`), tabulated in `reports/CAPABILITY_MATRIX.md` §19, and synthesised in [`../../reports/BROWNFIELD_EXPANSION_2026-08-31.md`](../../reports/BROWNFIELD_EXPANSION_2026-08-31.md).
+>
+> Every one carries `NOT MEASURED` for repeatability, and the paper rows record that the full text was not read. Treat them as a verified reading list, not as evidence.
+>
+> Worth looking at first: `EdwardJTL/ARKitBlurryImageProcessor`, `ocampor/image-quality`, `pterhoer/FaceImageQuality`, `JohannesBuchner/imagehash`.
+
 **Area:** `capture` — CAPTURE, CALIBRATION AND METRIC SCALE on consumer phones and in the browser.
 **Accessed:** 2026-08-28 (all dates below are ISO, all "current device" claims verified against Apple's own spec pages on this date).
 **Author's note on method:** ARKit/Vision facts below were pulled from Apple's live documentation JSON API
