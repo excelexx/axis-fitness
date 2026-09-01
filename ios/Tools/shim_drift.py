@@ -45,10 +45,27 @@ def fields(body):
 
     Swift's memberwise initialiser defaults an optional `var` to nil but not an
     optional `let`, so `let x: T?` is required and `var x: T?` is not.
+
+    Only declarations at the top level of the type body count. Without the depth
+    guard a local `let` inside a method reads as a stored property: this fired on
+    `FaceLandmarkOverlay`, whose `previewPoint(_:in:mirrored:)` declares
+    `let renderedWidth: Double` and `let renderedHeight: Double` before assigning
+    them in a branch. The gate then demanded two fields the real type does not
+    have, and the only way to satisfy it would have been to invent them in the
+    shim -- which is the false pass this whole file exists to prevent, arriving
+    through the front door.
     """
     found = []
+    depth = 0
     for line in body:
-        if line.lstrip().startswith("//"):
+        stripped = line.lstrip()
+        opening = depth
+        depth += line.count("{") - line.count("}")
+        if stripped.startswith("//"):
+            continue
+        # `opening` is the depth the line began at: a property declaration sits
+        # directly in the type body, at 0.
+        if opening != 0:
             continue
         match = PROPERTY.match(line)
         if not match:

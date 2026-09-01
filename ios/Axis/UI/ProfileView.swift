@@ -240,6 +240,8 @@ enum YouDestination: Hashable {
     case backup
     case measurementTrust
     case refusals
+    case ask
+    case roadmap
     case settings
     case security
     case linkedAccounts
@@ -508,6 +510,20 @@ struct ProfileView: View {
                     subtitle: "Questions no photograph can answer",
                     action: { path.append(.refusals) }
                 )
+                YouDivider()
+                YouRowButton(
+                    symbol: "text.bubble",
+                    title: "Ask about your body",
+                    subtitle: "Type a question and see what Axis would measure",
+                    action: { path.append(.ask) }
+                )
+                YouDivider()
+                YouRowButton(
+                    symbol: "map",
+                    title: "What Axis can measure",
+                    subtitle: "Answerable now, and what will never be",
+                    action: { path.append(.roadmap) }
+                )
             }
         }
     }
@@ -535,6 +551,14 @@ struct ProfileView: View {
             MeasurementTrustContainer()
         case .refusals:
             RefusalsView()
+        case .ask:
+            // No `onRun`: without a capture there is nothing to run a plan
+            // against, and this screen is useful without one -- it compiles the
+            // question and shows the plan or the refusal, which is the half
+            // that says whether the question is answerable at all.
+            AskView()
+        case .roadmap:
+            RoadmapView()
         case .backup:
             // Was BackupSettingsView, which exported face history only. See
             // VaultBackupContainer for why there is now one door rather than
@@ -1271,6 +1295,14 @@ struct YouSettingsView: View {
                 YouDivider()
                 YouRowButton(symbol: "hand.raised", title: "What Axis won't tell you") {
                     path.append(.refusals)
+                }
+                YouDivider()
+                YouRowButton(symbol: "text.bubble", title: "Ask about your body") {
+                    path.append(.ask)
+                }
+                YouDivider()
+                YouRowButton(symbol: "map", title: "What Axis can measure") {
+                    path.append(.roadmap)
                 }
             }
 

@@ -94,6 +94,67 @@ struct FacePositionObservation: Equatable, Sendable {
     let rollDegrees: Double?
 }
 
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+///
+/// Added when `main` published live landmark overlays: `SkinScanView` reads
+/// `camera.liveFaceCaptureSample?.landmarkOverlay`, and without these three
+/// types the skin-UI gate could not compile it. `make skin` was red on `main`
+/// for exactly this reason — the shim is a second copy of a declaration, and a
+/// copy that nothing compares to its original drifts.
+struct FaceLandmarkOverlay: Equatable, Sendable {
+    struct Polyline: Equatable, Sendable {
+        let points: [CGPoint]
+        let closesPath: Bool
+    }
+
+    static let minimumObservationConfidence = 0.55
+
+    let featureLines: [Polyline]
+    let meshLines: [Polyline]
+    let keyPoints: [CGPoint]
+    let boundingBox: CGRect
+    let sourceAspectRatio: Double
+    let observationConfidence: Double
+}
+
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+struct FaceCaptureFrameQuality: Equatable, Sendable {
+    let laplacianVariance: Double
+    let movementScore: Double?
+
+    static let minimumLaplacianVariance = 70.0
+    static let maximumMovementScore = 1.0
+
+    var isSharp: Bool {
+        laplacianVariance.isFinite && laplacianVariance >= Self.minimumLaplacianVariance
+    }
+
+    var isStable: Bool {
+        guard let movementScore, movementScore.isFinite else { return false }
+        return movementScore <= Self.maximumMovementScore
+    }
+}
+
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+struct FaceCaptureFrameSample: Equatable, Sendable {
+    let id: Int
+    let position: FacePositionObservation?
+    let skinFraction: Double
+    let quality: FaceCaptureFrameQuality
+    let landmarkOverlay: FaceLandmarkOverlay?
+}
+
+/// Stands in for the overlay view in FaceCheckView.swift, which this gate does
+/// not compile. No `Mirrors` marker: it is a view, and only its call shape
+/// matters here.
+struct FaceLandmarkScanOverlay: View {
+    let landmarks: FaceLandmarkOverlay
+    let isReady: Bool
+    let readyColor: Color
+
+    var body: some View { Color.clear }
+}
+
 /// Mirrors `CameraController`'s public surface exactly. If the real one gains a
 /// member the screen starts using, this stops compiling — which is the point,
 /// and it worked: `isUnavailable` and `configurationFailed` arrived with the
@@ -107,6 +168,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var configurationFailed = false
     @Published var liveSkinFraction: Double?
     @Published var liveFacePosition: FacePositionObservation?
+    @Published private(set) var liveFaceCaptureSample: FaceCaptureFrameSample?
     @Published private(set) var positionName: String = "front-wide"
 
     var isUnavailable: Bool { authorizationDenied || configurationFailed }

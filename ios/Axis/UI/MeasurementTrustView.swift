@@ -21,20 +21,39 @@ import SwiftUI
 /// or a plain-language statement of what it does not cover, because a lone
 /// "±1.4" reads as precision and the whole point is the opposite.
 struct MeasurementTrustView: View {
+
+    /// One measurand's most recent reading, with what is needed to open it.
+    ///
+    /// Assembled by the container rather than here: this screen is given data
+    /// and does not reach for a vault, which is what lets it be previewed and
+    /// tested with a fixture.
+    struct Reading: Identifiable {
+        let observation: Observation
+        let previous: Observation?
+        let series: Series?
+        let noise: PersonalNoise.Estimate?
+
+        var id: String { observation.id }
+    }
+
     let estimates: [PersonalNoise.Estimate]
     let pairsCollected: Int
     let calibration: [QualityCalibration.Reading]
+    /// Empty until something has been measured, which is the common case.
+    let readings: [Reading]
     var onLearnMore: (() -> Void)?
 
     init(
         estimates: [PersonalNoise.Estimate],
         pairsCollected: Int,
         calibration: [QualityCalibration.Reading] = [],
+        readings: [Reading] = [],
         onLearnMore: (() -> Void)? = nil
     ) {
         self.estimates = estimates
         self.pairsCollected = pairsCollected
         self.calibration = calibration
+        self.readings = readings
         self.onLearnMore = onLearnMore
     }
 
@@ -55,8 +74,58 @@ struct MeasurementTrustView: View {
                 established
             }
 
+            if !readings.isEmpty {
+                readingsSection
+            }
+
             if !calibration.isEmpty {
                 calibrationSection
+            }
+        }
+    }
+
+    // MARK: - The readings themselves
+
+    /// Deliberately below the noise floor rather than above it.
+    ///
+    /// The floor is the thing that decides whether any of these numbers mean
+    /// anything, so it is read first. Putting the readings on top would invite
+    /// exactly the reading order this screen exists to prevent.
+    private var readingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionLabel("Your latest readings")
+
+            ForEach(readings) { reading in
+                NavigationLink {
+                    MeasurementDetailView(
+                        observation: reading.observation,
+                        previous: reading.previous,
+                        noise: reading.noise,
+                        series: reading.series)
+                } label: {
+                    Card {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(reading.observation.measurand.label.capitalized)
+                                    .font(AxisFont.text(15, .semibold))
+                                    .foregroundStyle(Tokens.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(reading.observation.quantity.displayString)
+                                    .font(AxisFont.text(13, .medium))
+                                    .foregroundStyle(Tokens.textMuted)
+                                    .monospacedDigit()
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Tokens.textMuted2)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    reading.observation.measurand.label.capitalized
+                    + ", " + reading.observation.quantity.displayString)
             }
         }
     }
@@ -248,12 +317,14 @@ struct MeasurementTrustContainer: View {
 
     @State private var estimates: [PersonalNoise.Estimate] = []
     @State private var pairsCollected = 0
+    @State private var readings: [MeasurementTrustView.Reading] = []
 
     var body: some View {
         MeasurementTrustView(
             estimates: estimates,
             pairsCollected: pairsCollected,
-            calibration: [])
+            calibration: [],
+            readings: readings)
             .task { await refresh() }
             // `.task` does not re-run when a pushed screen is popped, and a
             // scan taken from elsewhere in the app changes both numbers. See
@@ -271,5 +342,27 @@ struct MeasurementTrustContainer: View {
         // invite the reader to pick the largest.
         pairsCollected = NoiseStore.usablePairCount(pairs)
         estimates = PersonalNoise.estimateAll(from: pairs)
+
+        guard let record = try? await vault.loadData().measurements else { return }
+        // `record.noise` is keyed as `PlanRunner.noiseKey` builds it --
+        // property.anatomy.laterality. The harvest estimates above are keyed by
+        // skin-sign rawValue. They are different key spaces, and looking an
+        // observation up in the harvest estimates returns nil every time while
+        // looking exactly like a measurand that simply has no noise floor yet.
+        // Same failure as the judge-id prefix trap in CLAUDE.md.
+        readings = MeasurementStore.latest(in: record).map { observation in
+            // The previous reading of the *same* measurand, not simply the
+            // previous observation: two measurands interleave in one record and
+            // the reading before this one is usually of something else.
+            let history = MeasurementStore.series(for: observation.measurand, in: record)
+            let earlier = history?.observations
+                .filter { $0.capturedAt < observation.capturedAt }
+                .last
+            return MeasurementTrustView.Reading(
+                observation: observation,
+                previous: earlier,
+                series: history,
+                noise: record.noise[PlanRunner.noiseKey(for: observation.measurand)])
+        }
     }
 }

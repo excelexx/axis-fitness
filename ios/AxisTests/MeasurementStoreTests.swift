@@ -240,6 +240,41 @@ final class MeasurementStoreTests: XCTestCase {
 
     // MARK: - Queries
 
+    // MARK: - The two noise key spaces
+
+    /// `record.noise` and the harvest estimates are keyed differently, and a
+    /// lookup across them fails silently.
+    ///
+    /// `PlanRunner.noiseKey` builds `property.anatomy.laterality`.
+    /// `PersonalNoise.Estimate.measurand` from a harvested pair is a skin-sign
+    /// rawValue — one token, no dots. Looking an observation's noise up in the
+    /// harvest estimates therefore returns nil for every measurand, and nil is
+    /// indistinguishable on screen from "no noise floor established yet", which
+    /// is the ordinary and expected state. So the wrong lookup looks exactly
+    /// like the right one.
+    ///
+    /// This is the same shape as the judge-id prefix trap in CLAUDE.md, and it
+    /// was written into MeasurementTrustContainer before this test existed.
+    func testTheHarvestAndRecordNoiseKeySpacesDoNotOverlap() {
+        let key = PlanRunner.noiseKey(for: jawline)
+        XCTAssertEqual(
+            key.split(separator: ".").count, 3,
+            "noiseKey is property.anatomy.laterality; a change here silently "
+                + "orphans every stored noise estimate")
+
+        // Every sign the harvest can key an estimate by.
+        for sign in SkinSign.allCases {
+            XCTAssertFalse(
+                sign.rawValue.contains("."),
+                "a dotted sign rawValue would make the two key spaces "
+                    + "collide-able, and a wrong lookup would start returning "
+                    + "a real estimate for the wrong measurand")
+            XCTAssertNotEqual(
+                sign.rawValue, key,
+                "a sign rawValue must never equal a measurand noise key")
+        }
+    }
+
     func testLatestReturnsOneReadingPerMeasurand() throws {
         var store = MeasurementStore.Record()
         for (id, value, day) in [("a", 1.50, 0.0), ("b", 1.60, 10.0)] {
