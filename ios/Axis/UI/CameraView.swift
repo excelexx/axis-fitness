@@ -15,12 +15,13 @@ final class CameraController: NSObject, ObservableObject {
     @Published var authorizationDenied = false
     @Published private(set) var configurationFailed = false
 
-    /// Refreshed at most twice a second from the live frame stream, for the
+    /// Refreshed at most four times a second from the live frame stream, for the
     /// framing-hint pill. Same statistic and same downsample `Comparability`
     /// uses for the actual gate, so the live hint and the eventual verdict
     /// can never quietly disagree with each other.
     @Published var liveSkinFraction: Double?
     @Published var liveFacePosition: FacePositionObservation?
+    @Published private(set) var liveFaceCaptureSample: FaceCaptureFrameSample?
 
     var isUnavailable: Bool { authorizationDenied || configurationFailed }
 
@@ -40,6 +41,9 @@ final class CameraController: NSObject, ObservableObject {
     // MainActor prevents 30 camera callbacks per second from queuing behind UI
     // work and later being mistaken for current framing.
     nonisolated(unsafe) private var latestPixelBuffer: CVPixelBuffer?
+    nonisolated(unsafe) private var analysedFrames: [(id: Int, buffer: CVPixelBuffer)] = []
+    nonisolated(unsafe) private var nextSampleID = 0
+    nonisolated(unsafe) private var previousFacePosition: FacePositionObservation?
     nonisolated(unsafe) private var lastHintSampleAt: TimeInterval = -.infinity
     nonisolated(unsafe) private var activeFrameGeneration = 0
     nonisolated private let hintContext = CIContext()
@@ -104,6 +108,29 @@ final class CameraController: NSObject, ObservableObject {
             let name = camera.uniqueID.isEmpty ? "front-wide" : "front-wide:\(camera.localizedName)"
             positionName = name
 
+            // Let supported cameras keep focus and exposure settled while the
+            // user lines up. Some front cameras have fixed focus; all mode
+            // checks are therefore conditional rather than assumptions.
+            do {
+                try camera.lockForConfiguration()
+                if camera.isFocusPointOfInterestSupported {
+                    camera.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                }
+                if camera.isFocusModeSupported(.continuousAutoFocus) {
+                    camera.focusMode = .continuousAutoFocus
+                }
+                if camera.isExposurePointOfInterestSupported {
+                    camera.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                }
+                if camera.isExposureModeSupported(.continuousAutoExposure) {
+                    camera.exposureMode = .continuousAutoExposure
+                }
+                camera.unlockForConfiguration()
+            } catch {
+                // Pixel sharpness still gates capture if device configuration
+                // cannot be locked (for example during an interruption).
+            }
+
             output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             output.alwaysDiscardsLateVideoFrames = true
             output.setSampleBufferDelegate(self, queue: queue)
@@ -153,9 +180,13 @@ final class CameraController: NSObject, ObservableObject {
         isRunning = false
         liveSkinFraction = nil
         liveFacePosition = nil
+        liveFaceCaptureSample = nil
         queue.async { [session, weak self] in
             if session.isRunning { session.stopRunning() }
             self?.latestPixelBuffer = nil
+            self?.analysedFrames.removeAll(keepingCapacity: true)
+            self?.nextSampleID = 0
+            self?.previousFacePosition = nil
             self?.lastHintSampleAt = -.infinity
             self?.activeFrameGeneration = 0
         }
@@ -166,6 +197,18 @@ final class CameraController: NSObject, ObservableObject {
     func capture() -> UIImage? {
         guard isRunning else { return nil }
         let buffer = queue.sync { latestPixelBuffer }
+        guard let buffer else { return nil }
+        return Self.image(from: buffer, context: captureContext)
+    }
+
+    /// Returns the exact preview buffer whose quality and pose were approved.
+    /// A generic `capture()` here would race the 30-fps video stream and could
+    /// save a newer shaky frame after the green confirmation appeared.
+    func capture(analysedSampleID: Int) -> UIImage? {
+        guard isRunning else { return nil }
+        let buffer = queue.sync {
+            analysedFrames.last { $0.id == analysedSampleID }?.buffer
+        }
         guard let buffer else { return nil }
         return Self.image(from: buffer, context: captureContext)
     }
@@ -190,20 +233,93 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
         guard sampleGeneration != 0 else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastHintSampleAt >= 0.5 else { return }
+        guard now - lastHintSampleAt >= 0.25 else { return }
         lastHintSampleAt = now
 
         if let image = Self.image(from: pixelBuffer, context: hintContext) {
             let fraction = Comparability.liveSkinFraction(of: image)
             let position = FacePositionDetector.observe(in: image)
+            let movement = FaceCaptureFrameQuality.movement(
+                from: previousFacePosition,
+                to: position
+            )
+            previousFacePosition = position
+            let sharpness = FaceImageSharpness.laplacianVariance(
+                in: image,
+                faceBox: position?.boundingBox
+            )
+            nextSampleID += 1
+            let sample = FaceCaptureFrameSample(
+                id: nextSampleID,
+                position: position,
+                skinFraction: fraction,
+                quality: FaceCaptureFrameQuality(
+                    laplacianVariance: sharpness,
+                    movementScore: movement
+                )
+            )
+            // Retaining a short rolling window of CVPixelBuffers keeps these
+            // immutable camera-pool frames alive if the main thread is briefly
+            // busy. The shutter still selects by exact analysis identifier.
+            analysedFrames.append((sample.id, pixelBuffer))
+            if analysedFrames.count > 4 { analysedFrames.removeFirst() }
             Task { @MainActor [weak self] in
                 guard let self,
                       self.wantsToRun,
                       self.runGeneration == sampleGeneration else { return }
                 self.liveFacePosition = position
                 self.liveSkinFraction = fraction
+                // Publish last: subscribers can synchronously request this
+                // sample's exact retained buffer as soon as they receive it.
+                self.liveFaceCaptureSample = sample
             }
         }
+    }
+}
+
+/// Focus measurement over face pixels, not the background. A sharp poster
+/// behind a blurry face must not approve a check-in.
+enum FaceImageSharpness {
+    static func laplacianVariance(
+        in image: UIImage,
+        faceBox: CGRect?,
+        maximumEdge: Int = SkinRaster.workingEdge
+    ) -> Double {
+        guard let faceBox,
+              faceBox.width > 0,
+              faceBox.height > 0,
+              let raster = SkinRaster(image: image, maxEdge: maximumEdge) else {
+            return 0
+        }
+
+        let width = raster.width
+        let height = raster.height
+        let x0 = max(1, min(width - 2, Int((Double(faceBox.minX) * Double(width)).rounded(.down))))
+        let x1 = max(x0 + 1, min(width - 1, Int((Double(faceBox.maxX) * Double(width)).rounded(.up))))
+        // Vision uses a lower-left origin; SkinRaster rows start at the top.
+        let y0 = max(1, min(height - 2, Int((Double(1 - faceBox.maxY) * Double(height)).rounded(.down))))
+        let y1 = max(y0 + 1, min(height - 1, Int((Double(1 - faceBox.minY) * Double(height)).rounded(.up))))
+        guard x1 - x0 >= 8, y1 - y0 >= 8 else { return 0 }
+
+        let luma = raster.luma()
+        var count = 0
+        var mean = 0.0
+        var m2 = 0.0
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let index = y * width + x
+                let value = 4 * luma[index]
+                    - luma[index - 1]
+                    - luma[index + 1]
+                    - luma[index - width]
+                    - luma[index + width]
+                count += 1
+                let delta = value - mean
+                mean += delta / Double(count)
+                m2 += delta * (value - mean)
+            }
+        }
+        return count > 1 ? m2 / Double(count) : 0
     }
 }
 

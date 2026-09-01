@@ -14,6 +14,81 @@ struct FacePositionObservation: Equatable, Sendable {
     let rollDegrees: Double?
 }
 
+/// Pixel and inter-frame evidence used by the automatic shutter.
+///
+/// A correct face rectangle is not enough to approve a photograph: a moving
+/// phone can produce the same rectangle immediately before and after a blurry
+/// exposure. Sharpness is therefore measured on the face pixels themselves,
+/// while movement compares consecutive Vision observations.
+struct FaceCaptureFrameQuality: Equatable, Sendable {
+    /// Variance of the four-neighbour Laplacian over the face crop. This is the
+    /// same physical focus signal used by the measurement quality pipeline.
+    let laplacianVariance: Double
+    /// 0 means no detectable movement. 1 is the largest movement an automatic
+    /// capture may accept; values above 1 require the user to hold still.
+    let movementScore: Double?
+
+    // At the measurement pipeline's 448-pixel working edge, an in-focus phone
+    // photograph normally clears this by a wide margin. Keeping it above the
+    // hard floor prevents the automatic shutter from feeding it a visibly soft
+    // frame.
+    static let minimumLaplacianVariance = 70.0
+    static let maximumMovementScore = 1.0
+
+    var isSharp: Bool {
+        laplacianVariance.isFinite
+            && laplacianVariance >= Self.minimumLaplacianVariance
+    }
+
+    var isStable: Bool {
+        guard let movementScore, movementScore.isFinite else { return false }
+        return movementScore <= Self.maximumMovementScore
+    }
+
+    /// Normalises changes by the amount of jitter a still, hand-held front
+    /// camera normally produces. The strictest changed component wins so a
+    /// stable centre cannot hide a scale or head-angle jump.
+    static func movement(
+        from previous: FacePositionObservation?,
+        to current: FacePositionObservation?
+    ) -> Double? {
+        guard let previous,
+              let current,
+              previous.faceCount == 1,
+              current.faceCount == 1,
+              let oldBox = previous.boundingBox,
+              let newBox = current.boundingBox else { return nil }
+
+        let horizontal = Double(abs(newBox.midX - oldBox.midX)) / 0.012
+        let vertical = Double(abs(newBox.midY - oldBox.midY)) / 0.015
+        let width = Double(abs(newBox.width - oldBox.width)) / 0.016
+        let height = Double(abs(newBox.height - oldBox.height)) / 0.020
+        let yaw = angleMovement(previous.yawDegrees, current.yawDegrees, tolerance: 4)
+        let roll = angleMovement(previous.rollDegrees, current.rollDegrees, tolerance: 3)
+        return [horizontal, vertical, width, height, yaw, roll].max()
+    }
+
+    private static func angleMovement(
+        _ previous: Double?,
+        _ current: Double?,
+        tolerance: Double
+    ) -> Double {
+        guard let previous, let current,
+              previous.isFinite, current.isFinite else { return 0 }
+        return abs(current - previous) / tolerance
+    }
+}
+
+/// One analysed preview frame. The identifier lets `CameraController` return
+/// the exact pixels that produced this result instead of a newer, possibly
+/// shaky frame that arrived between approval and the shutter callback.
+struct FaceCaptureFrameSample: Equatable, Sendable {
+    let id: Int
+    let position: FacePositionObservation?
+    let skinFraction: Double
+    let quality: FaceCaptureFrameQuality
+}
+
 /// One user-facing framing instruction. `.good` is the only state that may
 /// turn the viewfinder green or advance the automatic shutter.
 enum FaceCaptureFramingHint: Equatable, Sendable {
@@ -24,6 +99,8 @@ enum FaceCaptureFramingHint: Equatable, Sendable {
     case back
     case faceForward
     case improveLighting
+    case holdStill
+    case focus
     case good
 
     var instruction: String {
@@ -35,6 +112,8 @@ enum FaceCaptureFramingHint: Equatable, Sendable {
         case .back: return "Move back a little"
         case .faceForward: return "Face the camera straight on"
         case .improveLighting: return "Use clear, even light on your face"
+        case .holdStill: return "Hold still"
+        case .focus: return "Hold still — letting the camera focus"
         case .good: return "Position confirmed"
         }
     }
@@ -44,13 +123,18 @@ enum FaceCaptureFramingHint: Equatable, Sendable {
 /// reference. A first-ever photo can therefore become ready without inventing
 /// a reference, while later photos must satisfy both checks.
 enum FaceCaptureFraming {
-    static let minimumFaceWidth = 0.34
-    static let maximumFaceWidth = 0.68
-    static let minimumEdgeMargin = 0.01
-    static let maximumHorizontalOffset = 0.13
-    static let maximumVerticalOffset = 0.16
-    static let maximumYawDegrees = 12.0
-    static let maximumRollDegrees = 10.0
+    static let minimumFaceWidth = 0.38
+    static let maximumFaceWidth = 0.56
+    static let minimumEdgeMargin = 0.035
+    static let maximumHorizontalOffset = 0.055
+    static let maximumVerticalOffset = 0.075
+    static let maximumYawDegrees = 8.0
+    static let maximumRollDegrees = 6.0
+    static let maximumReferenceScaleRatio = 1.07
+    static let maximumReferenceHorizontalOffset = 0.035
+    static let maximumReferenceVerticalOffset = 0.045
+    static let maximumReferenceYawDifference = 6.0
+    static let maximumReferenceRollDifference = 4.0
 
     static func referenceHint(
         referenceFaceWidth: Double,
@@ -62,15 +146,84 @@ enum FaceCaptureFraming {
               referenceFaceWidth <= maximumFaceWidth,
               currentFaceWidth > 0 else { return nil }
         let ratio = currentFaceWidth / referenceFaceWidth
-        if ratio > Comparability.warnFramingRatio { return .back }
-        if ratio < 1 / Comparability.warnFramingRatio { return .closer }
+        if ratio > maximumReferenceScaleRatio { return .back }
+        if ratio < 1 / maximumReferenceScaleRatio { return .closer }
+        return .good
+    }
+
+    /// Matches the complete live face geometry to a saved reference. The old
+    /// gate compared width alone, so a face could be far above, below, or to
+    /// one side of the ghost and still auto-capture. Scale, centre, and pose
+    /// now all have to reproduce the baseline closely.
+    static func referenceHint(
+        reference: FacePositionObservation,
+        current: FacePositionObservation
+    ) -> FaceCaptureFramingHint? {
+        // A deliberately accepted off-position manual baseline must not create
+        // an impossible future automatic gate. Such references fall back to
+        // the strict absolute target instead.
+        guard absoluteHint(position: reference) == .good,
+              reference.faceCount == 1,
+              current.faceCount == 1,
+              let referenceBox = reference.boundingBox,
+              let currentBox = current.boundingBox else { return nil }
+
+        let widthRatio = Double(currentBox.width / referenceBox.width)
+        let heightRatio = Double(currentBox.height / referenceBox.height)
+        guard widthRatio.isFinite, heightRatio.isFinite else { return nil }
+        if widthRatio > maximumReferenceScaleRatio
+            || heightRatio > maximumReferenceScaleRatio {
+            return .back
+        }
+        if widthRatio < 1 / maximumReferenceScaleRatio
+            || heightRatio < 1 / maximumReferenceScaleRatio {
+            return .closer
+        }
+
+        if Double(abs(currentBox.midX - referenceBox.midX)) > maximumReferenceHorizontalOffset
+            || Double(abs(currentBox.midY - referenceBox.midY)) > maximumReferenceVerticalOffset {
+            return .center
+        }
+
+        if angleDifference(reference.yawDegrees, current.yawDegrees)
+            > maximumReferenceYawDifference
+            || angleDifference(reference.rollDegrees, current.rollDegrees)
+            > maximumReferenceRollDifference {
+            return .faceForward
+        }
         return .good
     }
 
     static func hint(
         position: FacePositionObservation?,
-        referenceHint: Comparability.FramingHint?,
+        referenceHint: FaceCaptureFramingHint?,
         referenceMatchRequired: Bool
+    ) -> FaceCaptureFramingHint {
+        let absolute = absoluteHint(position: position)
+        guard absolute == .good else { return absolute }
+
+        if referenceMatchRequired {
+            guard let referenceHint else { return .improveLighting }
+            return referenceHint
+        }
+        return .good
+    }
+
+    /// Adds focus and hand-held stability to the geometric hint. Geometry is
+    /// reported first so the user can line up before being asked to hold still.
+    static func readinessHint(
+        framing: FaceCaptureFramingHint,
+        quality: FaceCaptureFrameQuality?
+    ) -> FaceCaptureFramingHint {
+        guard framing == .good else { return framing }
+        guard let quality else { return .holdStill }
+        guard quality.isStable else { return .holdStill }
+        guard quality.isSharp else { return .focus }
+        return .good
+    }
+
+    private static func absoluteHint(
+        position: FacePositionObservation?
     ) -> FaceCaptureFramingHint {
         guard let position, position.faceCount > 0 else { return .noFace }
         guard position.faceCount == 1 else { return .multipleFaces }
@@ -83,28 +236,25 @@ enum FaceCaptureFraming {
             return .faceForward
         }
 
-        let edgeMargin = min(box.minX, 1 - box.maxX, box.minY, 1 - box.maxY)
-        if edgeMargin < minimumEdgeMargin || box.width > maximumFaceWidth {
+        let edgeMargin = Double(min(box.minX, 1 - box.maxX, box.minY, 1 - box.maxY))
+        if edgeMargin < minimumEdgeMargin || Double(box.width) > maximumFaceWidth {
             return .back
         }
-        if box.width < minimumFaceWidth {
+        if Double(box.width) < minimumFaceWidth {
             return .closer
         }
 
-        if abs(box.midX - 0.5) > maximumHorizontalOffset
-            || abs(box.midY - 0.5) > maximumVerticalOffset {
+        if Double(abs(box.midX - 0.5)) > maximumHorizontalOffset
+            || Double(abs(box.midY - 0.5)) > maximumVerticalOffset {
             return .center
         }
 
-        if referenceMatchRequired {
-            guard let referenceHint else { return .improveLighting }
-            switch referenceHint {
-            case .closer: return .closer
-            case .back: return .back
-            case .good: break
-            }
-        }
         return .good
+    }
+
+    private static func angleDifference(_ lhs: Double?, _ rhs: Double?) -> Double {
+        guard let lhs, let rhs, lhs.isFinite, rhs.isFinite else { return 0 }
+        return abs(lhs - rhs)
     }
 }
 
@@ -192,12 +342,12 @@ struct FaceAutoCaptureGate: Equatable, Sendable {
     private var lastGoodSampleAt: TimeInterval?
 
     init(
-        requiredGoodSamples: Int = 3,
-        requiredStableDuration: TimeInterval = 1.0,
-        // Live Vision work normally arrives every 0.5s. Allow one delayed
+        requiredGoodSamples: Int = 6,
+        requiredStableDuration: TimeInterval = 1.25,
+        // Live Vision work normally arrives every 0.25s. Allow one delayed
         // sample on a warm/slower phone without turning a continuously green
         // viewfinder into a streak that can never complete.
-        maximumSampleGap: TimeInterval = 1.25
+        maximumSampleGap: TimeInterval = 0.65
     ) {
         precondition(requiredGoodSamples > 0)
         precondition(requiredStableDuration >= 0)
@@ -279,13 +429,16 @@ enum FaceCaptureReviewConfidence: Equatable, Sendable {
 
     init(
         capturedFrameHint: FaceCaptureFramingHint?,
-        readinessWasVisible: Bool
+        readinessWasVisible: Bool,
+        capturedFrameWasSharp: Bool = true
     ) {
         // The warning answers the user's actual question: “Did Axis show me
         // that this was ready when I took it?” The captured frame is checked
         // again as a stale-sample safeguard, but that private recheck must not
         // silently erase the warning if no green confirmation was on screen.
-        if readinessWasVisible, case .some(.good) = capturedFrameHint {
+        if readinessWasVisible,
+           capturedFrameWasSharp,
+           case .some(.good) = capturedFrameHint {
             self = .confirmed
         } else {
             self = .unconfirmed
@@ -298,6 +451,6 @@ enum FaceCaptureReviewConfidence: Equatable, Sendable {
 
     var warningText: String? {
         guard requiresFramingWarning else { return nil }
-        return "Axis couldn't confirm the framing before this photo was taken. Are you sure you want to use it?"
+        return "Axis couldn't confirm the pose, framing, and sharpness before this photo was taken. Are you sure you want to use it?"
     }
 }

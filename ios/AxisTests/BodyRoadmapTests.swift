@@ -363,6 +363,432 @@ final class BodyRoadmapTests: XCTestCase {
         XCTAssertEqual(report.recoveredSessionLossCount, 1)
     }
 
+    func testAutomaticBodyShutterRequiresEveryReadinessSignal() {
+        let ready = BodyLiveFramingAssessment(
+            state: .ready,
+            personCount: 1,
+            confidentJointCount: 14,
+            alignmentScore: 0.9,
+            sharpnessScore: 0.03,
+            stableSampleCount: 4,
+            expectedOrientation: .front,
+            checkedAt: Date()
+        )
+        XCTAssertTrue(BodyAutomaticShutterEligibility.isEligible(
+            assessment: ready,
+            cameraReady: true,
+            trackingIsNormal: true,
+            deviceIsLevel: true,
+            deviceIsStill: true,
+            depthIsRequired: false,
+            depthIsReady: false
+        ))
+
+        let blurry = BodyLiveFramingAssessment(
+            state: .ready,
+            personCount: 1,
+            confidentJointCount: 14,
+            alignmentScore: 0.9,
+            sharpnessScore: 0.005,
+            stableSampleCount: 4,
+            expectedOrientation: .front,
+            checkedAt: Date()
+        )
+        XCTAssertFalse(BodyAutomaticShutterEligibility.isEligible(
+            assessment: blurry,
+            cameraReady: true,
+            trackingIsNormal: true,
+            deviceIsLevel: true,
+            deviceIsStill: true,
+            depthIsRequired: false,
+            depthIsReady: true
+        ))
+        XCTAssertFalse(BodyAutomaticShutterEligibility.isEligible(
+            assessment: ready,
+            cameraReady: true,
+            trackingIsNormal: true,
+            deviceIsLevel: true,
+            deviceIsStill: false,
+            depthIsRequired: false,
+            depthIsReady: true
+        ))
+        XCTAssertFalse(BodyAutomaticShutterEligibility.isEligible(
+            assessment: ready,
+            cameraReady: true,
+            trackingIsNormal: true,
+            deviceIsLevel: true,
+            deviceIsStill: true,
+            depthIsRequired: true,
+            depthIsReady: false
+        ))
+        XCTAssertFalse(BodyAutomaticShutterEligibility.isEligible(
+            assessment: ready,
+            cameraReady: true,
+            trackingIsNormal: false,
+            deviceIsLevel: true,
+            deviceIsStill: true,
+            depthIsRequired: false,
+            depthIsReady: true
+        ))
+    }
+
+    func testBodyPhotoCallbackMustMatchPendingCaptureAndLifecycle() {
+        XCTAssertTrue(BodyPhotoCallbackEligibility.matchesPendingCapture(
+            callbackSettingsID: 42,
+            pendingSettingsID: 42,
+            pendingSessionGeneration: 7,
+            currentSessionGeneration: 7,
+            wantsRunning: true
+        ))
+        XCTAssertFalse(BodyPhotoCallbackEligibility.matchesPendingCapture(
+            callbackSettingsID: 41,
+            pendingSettingsID: 42,
+            pendingSessionGeneration: 7,
+            currentSessionGeneration: 7,
+            wantsRunning: true
+        ))
+        XCTAssertFalse(BodyPhotoCallbackEligibility.matchesPendingCapture(
+            callbackSettingsID: 42,
+            pendingSettingsID: 42,
+            pendingSessionGeneration: 6,
+            currentSessionGeneration: 7,
+            wantsRunning: true
+        ))
+        XCTAssertFalse(BodyPhotoCallbackEligibility.matchesPendingCapture(
+            callbackSettingsID: 42,
+            pendingSettingsID: 42,
+            pendingSessionGeneration: 7,
+            currentSessionGeneration: 7,
+            wantsRunning: false
+        ))
+    }
+
+    func testAutomaticBodyShutterRejectsAStaleReadyAssessment() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let boundaryReady = BodyLiveFramingAssessment(
+            state: .ready,
+            personCount: 1,
+            confidentJointCount: 14,
+            alignmentScore: 0.9,
+            sharpnessScore: 0.03,
+            stableSampleCount: 4,
+            expectedOrientation: .front,
+            checkedAt: now.addingTimeInterval(
+                -BodyAutomaticShutterEligibility.maximumAssessmentAge
+            )
+        )
+        XCTAssertTrue(BodyAutomaticShutterEligibility.isEligible(
+            assessment: boundaryReady,
+            cameraReady: true,
+            trackingIsNormal: true,
+            deviceIsLevel: true,
+            deviceIsStill: true,
+            depthIsRequired: false,
+            depthIsReady: false,
+            now: now
+        ))
+
+        let staleReady = BodyLiveFramingAssessment(
+            state: .ready,
+            personCount: 1,
+            confidentJointCount: 14,
+            alignmentScore: 0.9,
+            sharpnessScore: 0.03,
+            stableSampleCount: 4,
+            expectedOrientation: .front,
+            checkedAt: now.addingTimeInterval(
+                -BodyAutomaticShutterEligibility.maximumAssessmentAge - 0.001
+            )
+        )
+        XCTAssertFalse(BodyAutomaticShutterEligibility.isEligible(
+            assessment: staleReady,
+            cameraReady: true,
+            trackingIsNormal: true,
+            deviceIsLevel: true,
+            deviceIsStill: true,
+            depthIsRequired: false,
+            depthIsReady: true,
+            now: now
+        ))
+    }
+
+    func testLiveAndSavedDepthQualityShareTheSameBoundary() {
+        XCTAssertTrue(BodyDepthCaptureReadinessGate.isReady(
+            finiteDepthFraction: 0.55,
+            mediumOrHighConfidenceFraction: 0.35
+        ))
+        XCTAssertFalse(BodyDepthCaptureReadinessGate.isReady(
+            finiteDepthFraction: 0.549,
+            mediumOrHighConfidenceFraction: 0.9
+        ))
+        XCTAssertFalse(BodyDepthCaptureReadinessGate.isReady(
+            finiteDepthFraction: 0.9,
+            mediumOrHighConfidenceFraction: 0.349
+        ))
+    }
+
+    func testGreenBodyGeometryUsesSameStrictBoundaryAsShutter() {
+        XCTAssertEqual(
+            BodyLiveGeometryGate.state(
+                bodyHeight: 0.78,
+                centerX: 0.5,
+                completenessScore: 0.9,
+                orientationMatches: true
+            ),
+            .holdStill
+        )
+        XCTAssertGreaterThanOrEqual(
+            BodyLiveGeometryGate.score(
+                bodyHeight: 0.78,
+                centerX: 0.5,
+                completenessScore: 0.9,
+                orientationMatches: true
+            ),
+            BodyLiveGeometryGate.minimumAlignmentScore
+        )
+
+        // These values passed the old broad .66-.90 / ±.075 geometry check,
+        // but must not turn the outline green under the strict shutter gate.
+        XCTAssertEqual(
+            BodyLiveGeometryGate.state(
+                bodyHeight: 0.70,
+                centerX: 0.5,
+                completenessScore: 0.9,
+                orientationMatches: true
+            ),
+            .moveCloser
+        )
+        XCTAssertEqual(
+            BodyLiveGeometryGate.state(
+                bodyHeight: 0.78,
+                centerX: 0.54,
+                completenessScore: 0.9,
+                orientationMatches: true
+            ),
+            .centerBody
+        )
+        XCTAssertLessThan(
+            BodyLiveGeometryGate.score(
+                bodyHeight: 0.78,
+                centerX: 0.54,
+                completenessScore: 0.9,
+                orientationMatches: true
+            ),
+            BodyLiveGeometryGate.minimumAlignmentScore
+        )
+    }
+
+    func testFrontAndBackRequireAffirmativeAnatomicalOrdering() {
+        XCTAssertTrue(BodyLiveOrientationGate.matches(
+            requested: .front,
+            axialWidth: 0.22,
+            leftShoulderX: 0.62,
+            rightShoulderX: 0.38,
+            leftHipX: 0.58,
+            rightHipX: 0.42,
+            frontalFaceVisible: true
+        ))
+        XCTAssertTrue(BodyLiveOrientationGate.matches(
+            requested: .back,
+            axialWidth: 0.22,
+            leftShoulderX: 0.38,
+            rightShoulderX: 0.62,
+            leftHipX: 0.42,
+            rightHipX: 0.58,
+            frontalFaceVisible: false
+        ))
+        XCTAssertFalse(BodyLiveOrientationGate.matches(
+            requested: .back,
+            axialWidth: 0.22,
+            leftShoulderX: 0.62,
+            rightShoulderX: 0.38,
+            leftHipX: 0.58,
+            rightHipX: 0.42,
+            frontalFaceVisible: false
+        ))
+    }
+
+    func testWellnessEstimateNeverHidesInputFailureBehindEstimateLabel() {
+        let candidate = BodyMetricCandidateEstimate(
+            value: 82.4,
+            unit: .centimeters,
+            estimateKind: .heightScaledEstimate,
+            methodIdentifier: "test",
+            sourceFrameIDs: [UUID()],
+            inputConfidence: BodyAnalysisConfidence(
+                value: 0.9,
+                basis: .minimumVisionLandmarkConfidence
+            ),
+            uncertaintyLowerBound: 74,
+            uncertaintyUpperBound: 91
+        )
+        let estimate = BodyAnalyzedMetric(
+            metricID: .waistCircumference,
+            metricDefinitionVersion: 2,
+            candidate: candidate,
+            releaseState: .withheld,
+            validationGate: BodyMetricValidationGate(
+                status: .notValidated,
+                evidenceReference: nil,
+                minimumInputConfidence: nil
+            ),
+            withheldReasons: [.algorithmNotValidated]
+        )
+        XCTAssertTrue(estimate.isWellnessEstimatePresentable)
+        XCTAssertFalse(estimate.isEligibleForPresentation)
+
+        let rejected = BodyAnalyzedMetric(
+            metricID: .waistCircumference,
+            metricDefinitionVersion: 2,
+            candidate: candidate,
+            releaseState: .withheld,
+            validationGate: estimate.validationGate,
+            withheldReasons: [.algorithmNotValidated, .captureQualityRejected]
+        )
+        XCTAssertFalse(rejected.isWellnessEstimatePresentable)
+    }
+
+    func testCorruptSourcePayloadBlocksEveryWellnessMetric() async {
+        let capturedAt = Date(timeIntervalSince1970: 100)
+        let frames = [BodyOrientation.front, .back].map { orientation in
+            BodyStoredFrame(
+                id: UUID(),
+                orientation: orientation,
+                imageFileName: "\(orientation.label).jpg",
+                thumbnailFileName: "\(orientation.label)-thumb.jpg",
+                pixelWidth: 48,
+                pixelHeight: 64,
+                nativePixelWidth: nil,
+                nativePixelHeight: nil,
+                displayRotationDegreesClockwise: nil,
+                capturedAt: capturedAt,
+                arTimestamp: nil,
+                trackingState: nil,
+                quality: acceptedQuality(),
+                cameraIntrinsics: nil,
+                cameraTransform: nil,
+                depthFileName: nil,
+                depthConfidenceFileName: nil,
+                depthWidth: nil,
+                depthHeight: nil
+            )
+        }
+        let session = BodyScanSession(
+            id: UUID(),
+            createdAt: capturedAt,
+            kind: .photos,
+            route: .progressPhotos,
+            heightCentimeters: 175,
+            frames: frames,
+            captureDeviceIdentifier: "test",
+            analysis: nil
+        )
+        let payload = BodySavedSessionAnalysisPayload(
+            session: session,
+            frames: [
+                BodySavedFrameAnalysisPayload(
+                    frameID: frames[0].id,
+                    jpegData: Data([0x00, 0x01, 0x02]),
+                    depthData: nil,
+                    depthConfidenceData: nil
+                ),
+                BodySavedFrameAnalysisPayload(
+                    frameID: frames[1].id,
+                    jpegData: fixtureJPEG(),
+                    depthData: nil,
+                    depthConfidenceData: nil
+                )
+            ],
+            captureDeviceIdentifier: "test"
+        )
+
+        let result = await BodyAnalysisEngine.analyze(payload: payload)
+
+        XCTAssertEqual(result.inputQuality.gateState, .rejected)
+        XCTAssertTrue(result.frames.contains { $0.issues.contains(.invalidJPEG) })
+        XCTAssertTrue(result.metrics.allSatisfy {
+            $0.withheldReasons.contains(.sourcePayloadIncomplete)
+        })
+        XCTAssertFalse(result.metrics.contains { $0.isWellnessEstimatePresentable })
+    }
+
+    func testSilhouetteEvidenceIgnoresDisconnectedMaskSpecks() throws {
+        let width = 12
+        let height = 12
+        var mask = [UInt8](repeating: 0, count: width * height)
+
+        // Primary person-like component.
+        for row in 2...9 {
+            for column in 4...7 {
+                mask[row * width + column] = 255
+            }
+        }
+        // Disconnected segmentation noise above and below the body.
+        mask[0] = 255
+        mask[(height - 1) * width + (width - 1)] = 255
+
+        let evidence = try XCTUnwrap(BodyAnalysisEngine.silhouetteEvidence(
+            mask: mask,
+            width: width,
+            height: height
+        ))
+
+        XCTAssertEqual(evidence.personTopRow, 2)
+        XCTAssertEqual(evidence.personBottomRow, 9)
+        XCTAssertEqual(evidence.standingHeightPixels, 8)
+        XCTAssertFalse(evidence.rowSpans.isEmpty)
+        XCTAssertTrue(evidence.rowSpans.flatMap(\.segments).allSatisfy {
+            $0.minimumX == 4 && $0.maximumX == 7
+        })
+    }
+
+    func testDashboardKeepsNewestSessionThatActuallyContainsMetric() {
+        var fullScan = fixtureSession(
+            route: .cameraGuided,
+            createdAt: Date(timeIntervalSince1970: 10)
+        )
+        fullScan.analysis = fixtureWellnessAnalysis(
+            sessionID: fullScan.id,
+            metricID: .waistCircumference,
+            value: 81.2
+        )
+        let newerPhoto = fixtureSession(
+            route: .progressPhotos,
+            createdAt: Date(timeIntervalSince1970: 20)
+        )
+
+        XCTAssertEqual(
+            BodyDashboardMetric.waist.sourceSession(in: [newerPhoto, fullScan])?.id,
+            fullScan.id
+        )
+    }
+
+    func testCurrentBodyAlgorithmForcesLegacySessionReanalysis() {
+        XCTAssertEqual(BodyAnalysisEngine.algorithmVersion, "0.2.0")
+        XCTAssertEqual(BodyAnalysisEngine.resultSchemaVersion, 2)
+    }
+
+    func testLegacyCaptureQualityCannotUnlockCurrentWellnessEstimates() {
+        let legacy = BodyCaptureQualityResult(
+            version: BodyCaptureQualityResult.analyzerVersion - 1,
+            checkedAt: Date(),
+            analysisSucceeded: true,
+            detectedPersonCount: 1,
+            detectedJointCount: 14,
+            meanLuminance: 0.5,
+            issues: [],
+            sharpnessScore: 0.1,
+            shadowClippingFraction: 0,
+            highlightClippingFraction: 0,
+            personMaskCoverage: 0.3,
+            requestedOrientationMatched: true,
+            qualityScore: 1,
+            sensorEvidence: .unavailable
+        )
+        XCTAssertFalse(legacy.isCurrentAnalyzerEvidence)
+        XCTAssertTrue(acceptedQuality().isCurrentAnalyzerEvidence)
+    }
+
     private func fixtureDraft() -> BodyCaptureDraft {
         let image = fixtureJPEG()
         return BodyCaptureDraft(
@@ -390,6 +816,68 @@ final class BodyRoadmapTests: XCTestCase {
             UIColor.black.setFill()
             context.fill(CGRect(x: 17, y: 8, width: 14, height: 48))
         }
+    }
+
+    private func fixtureWellnessAnalysis(
+        sessionID: UUID,
+        metricID: BodyAnalysisMetricID,
+        value: Double
+    ) -> BodySessionAnalysisResult {
+        let candidate = BodyMetricCandidateEstimate(
+            value: value,
+            unit: .centimeters,
+            estimateKind: .heightScaledEstimate,
+            methodIdentifier: "fixture",
+            sourceFrameIDs: [UUID()],
+            inputConfidence: BodyAnalysisConfidence(
+                value: 0.9,
+                basis: .minimumVisionLandmarkConfidence
+            ),
+            uncertaintyLowerBound: value * 0.9,
+            uncertaintyUpperBound: value * 1.1
+        )
+        let metric = BodyAnalyzedMetric(
+            metricID: metricID,
+            metricDefinitionVersion: 2,
+            candidate: candidate,
+            releaseState: .withheld,
+            validationGate: BodyMetricValidationGate(
+                status: .notValidated,
+                evidenceReference: nil,
+                minimumInputConfidence: nil
+            ),
+            withheldReasons: [.algorithmNotValidated]
+        )
+        return BodySessionAnalysisResult(
+            sessionID: sessionID,
+            completionState: .completedWithAllMetricsWithheld,
+            provenance: BodyAnalysisProvenance(
+                resultSchemaVersion: 2,
+                algorithmIdentifier: BodyAnalysisEngine.algorithmIdentifier,
+                algorithmVersion: BodyAnalysisEngine.algorithmVersion,
+                visionRequestRevision: 1,
+                analyzedAt: Date(),
+                analysisOSVersion: "test",
+                sourceSessionID: sessionID,
+                sourceKind: .fullScan,
+                sourceRoute: .cameraGuided,
+                captureDeviceIdentifier: "test",
+                sourceHeightPriorCentimeters: 175,
+                heightPriorWasUsed: true
+            ),
+            inputQuality: BodyAnalysisInputQuality(
+                gateState: .acceptedForCandidateAnalysis,
+                requiredOrientations: [.front, .side, .back],
+                presentOrientations: [.front, .side, .back],
+                missingOrientations: [],
+                frameCount: 3,
+                framesWithAcceptedSavedQuality: 3,
+                framesWithUnavailableSavedQuality: 0,
+                framesWithRejectedSavedQuality: 0
+            ),
+            frames: [],
+            metrics: [metric]
+        )
     }
 
     private func acceptedQuality() -> BodyCaptureQualityResult {

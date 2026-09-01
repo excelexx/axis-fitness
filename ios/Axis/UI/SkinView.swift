@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The skin readout: what was measured, what it means, and what to do.
@@ -32,6 +33,7 @@ struct SkinView: View {
     @State private var loaded = false
     @State private var loadError: String?
     @State private var showingScan = false
+    @State private var showingHarvestAsk = false
 
     var body: some View {
         Screen {
@@ -48,10 +50,15 @@ struct SkinView: View {
             )
             .padding(.bottom, 2)
 
-            PrimaryButton(title: reading?.measured == true ? "New skin scan" : "Scan my skin") {
+            PrimaryButton(title: scanButtonTitle) {
                 showingScan = true
             }
+            .disabled(model.skinAnalysis.phase.isRunning)
             .padding(.bottom, 2)
+
+            if let result = model.skinAnalysis.lastResult, !result.measured {
+                backgroundRefusal(result)
+            }
 
             if !loaded {
                 ProgressView("Opening your skin history…")
@@ -80,11 +87,81 @@ struct SkinView: View {
         .navigationTitle("Skin")
         .navigationBarTitleDisplayMode(.inline)
         .module(.face)
-        .task { await reload() }
-        .refreshable { await reload() }
-        .fullScreenCover(isPresented: $showingScan) {
-            SkinScanView { Task { await reload() } }
+        .task {
+            await reload()
+            presentPendingHarvestAsk()
         }
+        .refreshable { await reload() }
+        // The underlying screen stays alive while its full-screen capture is
+        // presented. The coordinator publishes exactly one revision when the
+        // detached analysis finishes, so history is reloaded once without a
+        // timer or repeated protected-store reads.
+        .onReceive(model.skinAnalysis.$completionRevision.dropFirst()) { _ in
+            presentPendingHarvestAsk()
+            Task { await reload() }
+        }
+        .fullScreenCover(isPresented: $showingScan) {
+            SkinScanView()
+        }
+        .confirmationDialog(
+            NoiseHarvest.askTitle,
+            isPresented: $showingHarvestAsk,
+            titleVisibility: .visible
+        ) {
+            Button("Take a second photo") {
+                showingScan = true
+            }
+            Button(NoiseHarvest.askDecline) {
+                Task { await declineHarvest(forever: false) }
+            }
+            Button(NoiseHarvest.askDeclineForever) {
+                Task { await declineHarvest(forever: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(NoiseHarvest.askBody)
+        }
+    }
+
+    private var scanButtonTitle: String {
+        if model.skinAnalysis.phase.isRunning { return "Measuring in background…" }
+        return reading?.measured == true ? "New skin scan" : "Scan my skin"
+    }
+
+    private func backgroundRefusal(_ result: SkinAnalysisResult) -> some View {
+        Card(style: .tint) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("This scan needs another try")
+                    .font(AxisFont.display(18, .heavy))
+                Text(result.summary)
+                    .font(AxisFont.text(12.5, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(result.reliability.filter(\.blocking).prefix(2)) { finding in
+                    Text(finding.message)
+                        .font(AxisFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textMuted2)
+                }
+                TextButton(title: "Try the scan again") {
+                    showingScan = true
+                }
+            }
+        }
+    }
+
+    private func presentPendingHarvestAsk() {
+        guard model.skinAnalysis.lastResult?.harvestAsk == true else { return }
+        showingHarvestAsk = true
+    }
+
+    private func declineHarvest(forever: Bool) async {
+        guard let vault = model.store else { return }
+        if forever {
+            try? await NoiseStore.optOut(in: vault)
+        } else {
+            try? await NoiseStore.declineAsk(in: vault)
+        }
+        model.skinAnalysis.clearHarvestAsk()
     }
 
     // MARK: - Empty

@@ -171,6 +171,7 @@ enum MeasurementStore {
 final class AppModel: ObservableObject {
     @Published var store: AccountStore?
     var currentUser: AuthenticatedUser?
+    let skinAnalysis = SkinAnalysisCoordinator()
 }
 
 /// From Axis/Auth/Authentication.swift. The backup screen reads only the id,

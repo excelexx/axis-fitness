@@ -12,7 +12,7 @@ for file in Axis/Skin/*.swift; do
   # UIKit and AccountStore are not available against the macOS SDK, and the
   # whole point of the split is that everything else is.
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done

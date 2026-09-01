@@ -10,7 +10,7 @@ SOURCES=(Axis/Control/*.swift Axis/Repeatability/*.swift Axis/Bilateral/*.swift
          Axis/Quality/*.swift Axis/Vault/Json.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done

@@ -102,7 +102,9 @@ see [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
 The comparison and measurement paths are deliberately conservative. Framing
 checks reject or warn about mismatched captures; one result is never labelled a
 trend; unavailable scale or confidence remains unavailable rather than invented.
-Body measurements are validation-gated and are not clinical claims. See the
+Body may show height-scaled silhouette values only as approximate wellness
+estimates. Exact, tape-equivalent, validated, and change claims remain
+validation-gated; none of these values are clinical claims. See the
 [Body plan](docs/BODY-SCAN-PLAN.md) and
 [validation protocol](docs/BODY-VALIDATION-PROTOCOL.md).
 

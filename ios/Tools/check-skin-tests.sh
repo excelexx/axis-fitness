@@ -23,7 +23,7 @@ for file in Axis/Skin/*.swift; do
   # UIKit and AccountStore are not available against the macOS SDK, and the
   # whole point of the split is that everything else is.
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done
@@ -32,6 +32,10 @@ done
 # roll double-conversion and the nose-derived yaw both surfaced. The coupling
 # is real — SkinAnalysis builds a QualityFraming.Input on every frame.
 for file in AxisTests/Skin*.swift AxisTests/QualityFixtures.swift; do
+  # App-lifetime task ownership and UIKit image transfer are exercised by the
+  # real iOS test target. This macOS arithmetic gate intentionally has neither
+  # UIKit nor AccountStore and cannot model that boundary honestly.
+  case "$file" in *"SkinAnalysisCoordinatorTests.swift") continue ;; esac
   out="$WORK/$(basename "$file")"
   # `@testable import Axis` goes: there is no Axis module here, the sources are
   # compiled alongside the tests as one module instead. `import XCTest` goes

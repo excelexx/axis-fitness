@@ -1,10 +1,19 @@
 import XCTest
+import UIKit
 
 @testable import Axis
 
 final class FaceAutoCaptureGateTests: XCTestCase {
+    private func legacyThreeSampleGate() -> FaceAutoCaptureGate {
+        FaceAutoCaptureGate(
+            requiredGoodSamples: 3,
+            requiredStableDuration: 1.0,
+            maximumSampleGap: 1.25
+        )
+    }
+
     func testThreeGoodSamplesSpanningOneSecondCapture() {
-        var gate = FaceAutoCaptureGate()
+        var gate = legacyThreeSampleGate()
 
         XCTAssertEqual(
             gate.sample(.good, at: 10.0),
@@ -19,7 +28,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
     }
 
     func testSampleCountDoesNotReplaceStableDuration() {
-        var gate = FaceAutoCaptureGate()
+        var gate = legacyThreeSampleGate()
 
         _ = gate.sample(.good, at: 20.0)
         _ = gate.sample(.good, at: 20.4)
@@ -36,7 +45,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
             .some(.closer),
             .some(.back),
         ] {
-            var gate = FaceAutoCaptureGate()
+            var gate = legacyThreeSampleGate()
             _ = gate.sample(.good, at: 0.0)
             _ = gate.sample(.good, at: 0.5)
 
@@ -50,7 +59,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
     }
 
     func testGapPastMaximumStartsANewStreak() {
-        var gate = FaceAutoCaptureGate()
+        var gate = legacyThreeSampleGate()
         _ = gate.sample(.good, at: 0.0)
         _ = gate.sample(.good, at: 0.5)
 
@@ -62,7 +71,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
     }
 
     func testGapAtMaximumRemainsContinuous() {
-        var gate = FaceAutoCaptureGate()
+        var gate = legacyThreeSampleGate()
         _ = gate.sample(.good, at: 0.0)
         _ = gate.sample(.good, at: 1.25)
 
@@ -70,7 +79,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
     }
 
     func testNonMonotonicAndNonFiniteTimestampsCannotCapture() {
-        var gate = FaceAutoCaptureGate()
+        var gate = legacyThreeSampleGate()
         _ = gate.sample(.good, at: 5.0)
         _ = gate.sample(.good, at: 5.5)
 
@@ -83,7 +92,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
     }
 
     func testCaptureLatchesUntilExplicitReset() {
-        var gate = FaceAutoCaptureGate()
+        var gate = legacyThreeSampleGate()
         _ = gate.sample(.good, at: 0.0)
         _ = gate.sample(.good, at: 0.5)
         XCTAssertEqual(gate.sample(.good, at: 1.0), .capture)
@@ -147,7 +156,127 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         XCTAssertTrue(FaceCaptureReviewConfidence.unconfirmed.requiresFramingWarning)
         XCTAssertEqual(
             FaceCaptureReviewConfidence.unconfirmed.warningText,
-            "Axis couldn't confirm the framing before this photo was taken. Are you sure you want to use it?"
+            "Axis couldn't confirm the pose, framing, and sharpness before this photo was taken. Are you sure you want to use it?"
+        )
+    }
+
+    func testDefaultGateRequiresSixSharpStableSamplesOverMoreThanASecond() {
+        var gate = FaceAutoCaptureGate()
+        for index in 0..<5 {
+            XCTAssertEqual(
+                gate.sample(.good, at: Double(index) * 0.25),
+                .stabilizing(goodSamples: index + 1, requiredSamples: 6)
+            )
+        }
+        XCTAssertEqual(gate.sample(.good, at: 1.25), .capture)
+    }
+
+    func testReadinessRequiresBothStabilityAndSharpness() {
+        let sharpAndStable = FaceCaptureFrameQuality(
+            laplacianVariance: 120,
+            movementScore: 0.4
+        )
+        let moving = FaceCaptureFrameQuality(
+            laplacianVariance: 120,
+            movementScore: 1.1
+        )
+        let blurry = FaceCaptureFrameQuality(
+            laplacianVariance: 69,
+            movementScore: 0.2
+        )
+
+        XCTAssertEqual(
+            FaceCaptureFraming.readinessHint(framing: .good, quality: sharpAndStable),
+            .good
+        )
+        XCTAssertEqual(
+            FaceCaptureFraming.readinessHint(framing: .good, quality: moving),
+            .holdStill
+        )
+        XCTAssertEqual(
+            FaceCaptureFraming.readinessHint(framing: .good, quality: blurry),
+            .focus
+        )
+        XCTAssertEqual(
+            FaceCaptureFraming.readinessHint(framing: .center, quality: moving),
+            .center,
+            "Position guidance should take priority until the face is lined up"
+        )
+    }
+
+    func testFaceMovementRejectsSmallButVisibleJumps() {
+        let first = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.30, y: 0.24, width: 0.40, height: 0.52),
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+        let still = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.305, y: 0.244, width: 0.404, height: 0.522),
+            yawDegrees: 0,
+            rollDegrees: 1
+        )
+        let moved = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.325, y: 0.24, width: 0.40, height: 0.52),
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+
+        XCTAssertLessThanOrEqual(
+            FaceCaptureFrameQuality.movement(from: first, to: still) ?? .infinity,
+            1
+        )
+        XCTAssertGreaterThan(
+            FaceCaptureFrameQuality.movement(from: first, to: moved) ?? 0,
+            1
+        )
+        XCTAssertNil(FaceCaptureFrameQuality.movement(from: nil, to: first))
+    }
+
+    func testConfirmedReviewAlsoRequiresSharpCapturedPixels() {
+        XCTAssertEqual(
+            FaceCaptureReviewConfidence(
+                capturedFrameHint: .good,
+                readinessWasVisible: true,
+                capturedFrameWasSharp: false
+            ),
+            .unconfirmed
+        )
+    }
+
+    func testPixelFocusMeasureSeparatesSharpDetailFromAFlatFrame() {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 320, height: 480)
+        let sharp = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            for row in 0..<60 {
+                for column in 0..<40 {
+                    ((row + column).isMultiple(of: 2) ? UIColor.white : UIColor.black)
+                        .setFill()
+                    context.fill(CGRect(
+                        x: column * 8,
+                        y: row * 8,
+                        width: 8,
+                        height: 8
+                    ))
+                }
+            }
+        }
+        let flat = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.gray.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let faceBox = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+
+        XCTAssertGreaterThan(
+            FaceImageSharpness.laplacianVariance(in: sharp, faceBox: faceBox),
+            FaceCaptureFrameQuality.minimumLaplacianVariance
+        )
+        XCTAssertLessThan(
+            FaceImageSharpness.laplacianVariance(in: flat, faceBox: faceBox),
+            FaceCaptureFrameQuality.minimumLaplacianVariance
         )
     }
 
@@ -263,6 +392,73 @@ final class FaceAutoCaptureGateTests: XCTestCase {
                 referenceMatchRequired: true
             ),
             .good
+        )
+    }
+
+    func testReferenceMatchRequiresScaleCentreAndPose() {
+        let reference = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.30, y: 0.24, width: 0.40, height: 0.52),
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+        let exact = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.31, y: 0.25, width: 0.40, height: 0.52),
+            yawDegrees: 0,
+            rollDegrees: 1
+        )
+        let shifted = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.35, y: 0.24, width: 0.40, height: 0.52),
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+        let tooLarge = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.284, y: 0.219, width: 0.432, height: 0.562),
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+        let tilted = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.30, y: 0.24, width: 0.40, height: 0.52),
+            yawDegrees: 0,
+            rollDegrees: 5
+        )
+
+        XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: exact), .good)
+        XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: shifted), .center)
+        XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: tooLarge), .back)
+        XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: tilted), .faceForward)
+    }
+
+    func testTighterAbsoluteTargetDoesNotApproveLooseOldFraming() {
+        XCTAssertEqual(
+            FaceCaptureFraming.hint(
+                position: FacePositionObservation(
+                    faceCount: 1,
+                    boundingBox: CGRect(x: 0.22, y: 0.24, width: 0.40, height: 0.52),
+                    yawDegrees: 0,
+                    rollDegrees: 0
+                ),
+                referenceHint: nil,
+                referenceMatchRequired: false
+            ),
+            .center
+        )
+        XCTAssertEqual(
+            FaceCaptureFraming.hint(
+                position: FacePositionObservation(
+                    faceCount: 1,
+                    boundingBox: CGRect(x: 0.285, y: 0.19, width: 0.57, height: 0.62),
+                    yawDegrees: 0,
+                    rollDegrees: 0
+                ),
+                referenceHint: nil,
+                referenceMatchRequired: false
+            ),
+            .back
         )
     }
 

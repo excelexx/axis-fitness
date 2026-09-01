@@ -133,11 +133,10 @@ struct FaceCheckView: View {
             reviewFlow.cancelSubmit()
             camera.stop()
         }
-        // `onReceive` observes every published sample, including equal values.
-        // `onChange` would suppress a stable repeated fraction and the debounce
-        // gate could then wait forever on a perfectly still subject.
-        .onReceive(camera.$liveSkinFraction) { fraction in
-            handleLiveFramingSample(fraction)
+        // `onReceive` observes every analysed frame. The sample identifier also
+        // lets the automatic shutter retrieve these exact approved pixels.
+        .onReceive(camera.$liveFaceCaptureSample) { sample in
+            handleLiveFramingSample(sample)
         }
         .onChange(of: camera.isRunning) { _, running in
             guard running, shouldAnnounceCameraReady else { return }
@@ -241,13 +240,17 @@ struct FaceCheckView: View {
         guard reviewCandidate == nil,
               camera.isRunning else { return nil }
 
-        let match = referenceDistanceMatch(
-            position: camera.liveFacePosition
-        )
-        return FaceCaptureFraming.hint(
-            position: camera.liveFacePosition,
+        let sample = camera.liveFaceCaptureSample
+        let position = sample?.position ?? camera.liveFacePosition
+        let match = referenceDistanceMatch(position: position)
+        let framing = FaceCaptureFraming.hint(
+            position: position,
             referenceHint: match.hint,
             referenceMatchRequired: match.required
+        )
+        return FaceCaptureFraming.readinessHint(
+            framing: framing,
+            quality: sample?.quality
         )
     }
 
@@ -304,7 +307,7 @@ struct FaceCheckView: View {
         )
     }
 
-    @State private var referenceFaceWidth: Double?
+    @State private var referenceFacePosition: FacePositionObservation?
 
     @ViewBuilder
     private func captureCopy(target: FaceTarget) -> some View {
@@ -344,8 +347,8 @@ struct FaceCheckView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(reviewCandidate.confidence == .confirmed
-                         ? "Framing confirmed"
-                         : "Framing wasn’t confirmed")
+                         ? "Photo confirmed"
+                         : "Photo quality wasn’t confirmed")
                         .font(AxisFont.text(14, .bold))
                         .foregroundStyle(Tokens.ink)
                     Text(reviewCandidate.confidence.warningText
@@ -498,7 +501,7 @@ struct FaceCheckView: View {
         }
     }
 
-    private func handleLiveFramingSample(_: Double?) {
+    private func handleLiveFramingSample(_ sample: FaceCaptureFrameSample?) {
         guard reviewCandidate == nil else { return }
 
         guard camera.isRunning else {
@@ -507,13 +510,20 @@ struct FaceCheckView: View {
             return
         }
 
-        let match = referenceDistanceMatch(
-            position: camera.liveFacePosition
-        )
-        let hint = FaceCaptureFraming.hint(
-            position: camera.liveFacePosition,
+        guard let sample else {
+            autoCaptureGate.reset()
+            return
+        }
+
+        let match = referenceDistanceMatch(position: sample.position)
+        let framing = FaceCaptureFraming.hint(
+            position: sample.position,
             referenceHint: match.hint,
             referenceMatchRequired: match.required
+        )
+        let hint = FaceCaptureFraming.readinessHint(
+            framing: framing,
+            quality: sample.quality
         )
 
         let announcement = hint == .good
@@ -532,14 +542,17 @@ struct FaceCheckView: View {
             hint,
             at: ProcessInfo.processInfo.systemUptime
         ) == .capture {
-            if !stageCameraCapture(automatic: true) {
+            if !stageCameraCapture(automatic: true, analysedSampleID: sample.id) {
                 autoCaptureGate.reset()
             }
         }
     }
 
     @discardableResult
-    private func stageCameraCapture(automatic: Bool) -> Bool {
+    private func stageCameraCapture(
+        automatic: Bool,
+        analysedSampleID: Int? = nil
+    ) -> Bool {
         guard reviewCandidate == nil,
               !busy,
               !reviewFlow.isSubmitting,
@@ -548,7 +561,13 @@ struct FaceCheckView: View {
 
         let readinessWasVisible = isFramingReady
         captureBeingStaged = true
-        guard let image = camera.capture() else {
+        let image: UIImage?
+        if let analysedSampleID {
+            image = camera.capture(analysedSampleID: analysedSampleID)
+        } else {
+            image = camera.capture()
+        }
+        guard let image else {
             captureBeingStaged = false
             if automatic {
                 autoCaptureGate.reset()
@@ -586,6 +605,10 @@ struct FaceCheckView: View {
             referenceHint: match.hint,
             referenceMatchRequired: match.required
         )
+        let capturedSharpness = FaceImageSharpness.laplacianVariance(
+            in: image,
+            faceBox: capturedPosition?.boundingBox
+        )
 
         automaticCaptureEnabled = false
         reviewCandidate = FaceCaptureCandidate(
@@ -593,7 +616,9 @@ struct FaceCheckView: View {
             source: source,
             confidence: FaceCaptureReviewConfidence(
                 capturedFrameHint: capturedHint,
-                readinessWasVisible: readinessWasVisible
+                readinessWasVisible: readinessWasVisible,
+                capturedFrameWasSharp: capturedSharpness
+                    >= FaceCaptureFrameQuality.minimumLaplacianVariance
             ),
             capturedAutomatically: automatic
         )
@@ -610,17 +635,17 @@ struct FaceCheckView: View {
         )
     }
 
-    /// Prefer Vision's actual face-box scale for repeat positioning. A saved
+    /// Prefer Vision's complete face geometry for repeat positioning. A saved
     /// photo can be deliberately accepted outside the ready zone, so relative
     /// matching is enforced only when that reference has valid geometry.
     private func referenceDistanceMatch(
         position: FacePositionObservation?
-    ) -> (hint: Comparability.FramingHint?, required: Bool) {
-        if let referenceFaceWidth,
-           let currentFaceWidth = position?.boundingBox?.width,
+    ) -> (hint: FaceCaptureFramingHint?, required: Bool) {
+        if let referenceFacePosition,
+           let position,
            let hint = FaceCaptureFraming.referenceHint(
-               referenceFaceWidth: referenceFaceWidth,
-               currentFaceWidth: Double(currentFaceWidth)
+               reference: referenceFacePosition,
+               current: position
            ) {
             return (hint, true)
         }
@@ -632,11 +657,9 @@ struct FaceCheckView: View {
         return (nil, false)
     }
 
-    private func detectedFaceWidth(in image: UIImage?) -> Double? {
-        guard let image,
-              let observation = FacePositionDetector.observe(in: image),
-              let boundingBox = observation.boundingBox else { return nil }
-        return Double(boundingBox.width)
+    private func detectedFacePosition(in image: UIImage?) -> FacePositionObservation? {
+        guard let image else { return nil }
+        return FacePositionDetector.observe(in: image)
     }
 
     private func retryCapture() {
@@ -854,12 +877,10 @@ struct FaceCheckView: View {
             if let reference = Template.choose(from: checkIns)?.reference,
                let jpeg = try? await vault.getBlob(id: reference.blobId) {
                 referenceImage = UIImage(data: jpeg)
-                // Prefer the value recorded at capture; fall back to measuring
-                // it for records written before the field existed.
-                referenceFaceWidth = detectedFaceWidth(in: referenceImage)
+                referenceFacePosition = detectedFacePosition(in: referenceImage)
             } else {
                 referenceImage = nil
-                referenceFaceWidth = nil
+                referenceFacePosition = nil
             }
         } catch {
             errorText = "Could not load this tracker."
@@ -925,7 +946,7 @@ struct FaceCheckView: View {
                 )
                 checkIns = [created]
                 referenceImage = image
-                referenceFaceWidth = detectedFaceWidth(in: image)
+                referenceFacePosition = detectedFacePosition(in: image)
                 onChanged()
                 return true
             }
@@ -1001,7 +1022,7 @@ struct FaceCheckView: View {
         guard let next = Template.choose(from: checkIns)?.reference else { return }
         guard let jpeg = try? await vault.getBlob(id: next.blobId) else { return }
         referenceImage = UIImage(data: jpeg)
-        referenceFaceWidth = detectedFaceWidth(in: referenceImage)
+        referenceFacePosition = detectedFacePosition(in: referenceImage)
     }
 
     private func changeCadence(_ choice: CadenceChoice) {

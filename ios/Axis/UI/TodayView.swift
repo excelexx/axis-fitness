@@ -52,6 +52,7 @@ enum TrackerScope {
 struct TrackerListView: View {
     let scope: TrackerScope
     @Binding var goalCreationRequested: Bool
+    @Binding var skinAnalysisRequested: Bool
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -62,6 +63,7 @@ struct TrackerListView: View {
     @State private var scanTargetId: String?
     @State private var showingScanTargetPicker = false
     @State private var showingNoGoalAlert = false
+    @State private var showingSkinAnalysis = false
     @State private var latestSkinCode: String?
     @State private var photoThumbnails: [String: UIImage] = [:]
     @State private var photoThumbnailFailures: Set<String> = []
@@ -158,6 +160,9 @@ struct TrackerListView: View {
             .navigationDestination(item: $scanTargetId) { targetId in
                 FaceCheckView(targetId: targetId, onChanged: reload)
             }
+            .navigationDestination(isPresented: $showingSkinAnalysis) {
+                SkinView()
+            }
             .confirmationDialog(
                 "Choose a goal to scan",
                 isPresented: $showingScanTargetPicker,
@@ -184,6 +189,9 @@ struct TrackerListView: View {
         .module(scope.module)
         .onChange(of: goalCreationRequested, initial: true) { _, requested in
             if requested { consumeGoalCreationRequest() }
+        }
+        .onChange(of: skinAnalysisRequested, initial: true) { _, requested in
+            if requested { consumeSkinAnalysisRequest() }
         }
     }
 
@@ -254,6 +262,12 @@ struct TrackerListView: View {
         guard goalCreationRequested else { return }
         goalCreationRequested = false
         showingCreateGoal = true
+    }
+
+    private func consumeSkinAnalysisRequest() {
+        guard skinAnalysisRequested else { return }
+        skinAnalysisRequested = false
+        showingSkinAnalysis = true
     }
 
     private var loadingContent: some View {

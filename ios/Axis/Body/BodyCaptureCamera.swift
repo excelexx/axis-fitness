@@ -46,6 +46,23 @@ enum BodyCameraError: Error, LocalizedError {
     }
 }
 
+/// Pure identity gate for asynchronous still callbacks. AVCapture guarantees
+/// settings IDs are process-unique, so a delayed callback cannot complete a
+/// continuation created by a later camera lifecycle.
+enum BodyPhotoCallbackEligibility {
+    static func matchesPendingCapture(
+        callbackSettingsID: Int64,
+        pendingSettingsID: Int64?,
+        pendingSessionGeneration: UInt64?,
+        currentSessionGeneration: UInt64,
+        wantsRunning: Bool
+    ) -> Bool {
+        wantsRunning
+            && pendingSettingsID == callbackSettingsID
+            && pendingSessionGeneration == currentSessionGeneration
+    }
+}
+
 /// High-resolution rear-camera stills for the Progress Photos route. This is
 /// intentionally separate from Face's mirrored front-camera frame stream.
 @MainActor
@@ -64,29 +81,45 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
     private var isConfigured = false
     private var pendingCapture: CheckedContinuation<BodyCapturedFrame, Error>?
     private var pendingOrientation: BodyOrientation?
+    private var pendingPhotoSettingsID: Int64?
+    private var pendingPhotoSessionGeneration: UInt64?
+    private var expectedOrientation: BodyOrientation = .front
+    private var liveAnalysisGeneration: UInt64 = 0
+    private var sessionGeneration: UInt64 = 0
+    private var wantsRunning = false
 
     func start() {
         guard state != .requestingPermission, state != .starting, state != .ready else { return }
+        wantsRunning = true
+        sessionGeneration &+= 1
+        let generation = sessionGeneration
+        liveAnalysisGeneration = livePoseAnalyzer.setExpectedOrientation(expectedOrientation)
 
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            configureAndRun()
+            configureAndRun(generation: generation)
         case .notDetermined:
             state = .requestingPermission
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor in
-                    guard let self else { return }
-                    granted ? self.configureAndRun() : self.setDenied()
+                    guard let self,
+                          self.wantsRunning,
+                          generation == self.sessionGeneration else { return }
+                    granted
+                        ? self.configureAndRun(generation: generation)
+                        : self.setDenied(generation: generation)
                 }
             }
         case .denied, .restricted:
-            setDenied()
+            setDenied(generation: generation)
         @unknown default:
-            setDenied()
+            setDenied(generation: generation)
         }
     }
 
     func stop() {
+        wantsRunning = false
+        sessionGeneration &+= 1
         sessionQueue.async { [session] in
             if session.isRunning { session.stopRunning() }
         }
@@ -95,13 +128,16 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
             self.pendingCapture = nil
             pendingOrientation = nil
         }
+        pendingPhotoSettingsID = nil
+        pendingPhotoSessionGeneration = nil
         isCapturing = false
+        liveAnalysisGeneration = livePoseAnalyzer.invalidate()
         liveAssessment = .scanning
-        if state == .ready { state = .idle }
+        state = .idle
     }
 
     func capture(orientation: BodyOrientation) async throws -> BodyCapturedFrame {
-        guard state.isReady, !isCapturing, pendingCapture == nil else {
+        guard wantsRunning, state.isReady, !isCapturing, pendingCapture == nil else {
             throw BodyCameraError.notReady
         }
 
@@ -116,7 +152,11 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
             } else {
                 settings = AVCapturePhotoSettings()
             }
-            settings.photoQualityPrioritization = .speed
+            // The live gate has already asked the subject to hold still. Favor
+            // detail and camera stabilization for the actual saved still.
+            settings.photoQualityPrioritization = .quality
+            pendingPhotoSettingsID = settings.uniqueID
+            pendingPhotoSessionGeneration = sessionGeneration
             if let connection = photoOutput.connection(with: .video),
                connection.isVideoRotationAngleSupported(90) {
                 connection.videoRotationAngle = 90
@@ -125,11 +165,14 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
         }
     }
 
-    private func configureAndRun() {
-        guard !session.isRunning else {
-            state = .ready
-            return
-        }
+    func setExpectedOrientation(_ orientation: BodyOrientation) {
+        expectedOrientation = orientation
+        liveAssessment = .scanning
+        liveAnalysisGeneration = livePoseAnalyzer.setExpectedOrientation(orientation)
+    }
+
+    private func configureAndRun(generation: UInt64) {
+        guard wantsRunning, generation == sessionGeneration else { return }
         state = .starting
 
         if !isConfigured {
@@ -149,6 +192,29 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
             }
 
             session.addInput(input)
+            if camera.isFocusModeSupported(.continuousAutoFocus)
+                || camera.isExposureModeSupported(.continuousAutoExposure) {
+                do {
+                    try camera.lockForConfiguration()
+                    if camera.isFocusPointOfInterestSupported {
+                        camera.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                    }
+                    if camera.isFocusModeSupported(.continuousAutoFocus) {
+                        camera.focusMode = .continuousAutoFocus
+                    }
+                    if camera.isExposurePointOfInterestSupported {
+                        camera.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                    }
+                    if camera.isExposureModeSupported(.continuousAutoExposure) {
+                        camera.exposureMode = .continuousAutoExposure
+                    }
+                    camera.isSubjectAreaChangeMonitoringEnabled = true
+                    camera.unlockForConfiguration()
+                } catch {
+                    // The body-region sharpness gate still prevents an
+                    // unfocused frame from reaching the automatic shutter.
+                }
+            }
             session.addOutput(photoOutput)
             videoOutput.alwaysDiscardsLateVideoFrames = true
             videoOutput.videoSettings = [
@@ -157,15 +223,17 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
             ]
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
-            photoOutput.maxPhotoQualityPrioritization = .speed
+            photoOutput.maxPhotoQualityPrioritization = .quality
             session.commitConfiguration()
             isConfigured = true
         }
 
         sessionQueue.async { [weak self, session] in
-            session.startRunning()
+            if !session.isRunning { session.startRunning() }
             Task { @MainActor in
-                guard let self else { return }
+                guard let self,
+                      self.wantsRunning,
+                      generation == self.sessionGeneration else { return }
                 self.state = session.isRunning
                     ? .ready
                     : .failed(BodyCameraError.configurationFailed.localizedDescription)
@@ -173,14 +241,28 @@ final class BodyPhotoCameraController: NSObject, ObservableObject {
         }
     }
 
-    private func setDenied() {
+    private func setDenied(generation: UInt64) {
+        guard wantsRunning, generation == sessionGeneration else { return }
+        wantsRunning = false
         state = .denied
     }
 
-    private func finishCapture(_ result: Result<BodyCapturedFrame, Error>) {
-        guard let continuation = pendingCapture else { return }
+    private func finishCapture(
+        _ result: Result<BodyCapturedFrame, Error>,
+        photoSettingsID: Int64
+    ) {
+        guard let continuation = pendingCapture,
+              BodyPhotoCallbackEligibility.matchesPendingCapture(
+                  callbackSettingsID: photoSettingsID,
+                  pendingSettingsID: pendingPhotoSettingsID,
+                  pendingSessionGeneration: pendingPhotoSessionGeneration,
+                  currentSessionGeneration: sessionGeneration,
+                  wantsRunning: wantsRunning
+              ) else { return }
         pendingCapture = nil
         pendingOrientation = nil
+        pendingPhotoSettingsID = nil
+        pendingPhotoSessionGeneration = nil
         isCapturing = false
         continuation.resume(with: result)
     }
@@ -202,9 +284,13 @@ extension BodyPhotoCameraController: AVCapturePhotoCaptureDelegate {
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
+        let photoSettingsID = photo.resolvedSettings.uniqueID
         if let error {
             Task { @MainActor [weak self] in
-                self?.finishCapture(.failure(error))
+                self?.finishCapture(
+                    .failure(error),
+                    photoSettingsID: photoSettingsID
+                )
             }
             return
         }
@@ -212,19 +298,25 @@ extension BodyPhotoCameraController: AVCapturePhotoCaptureDelegate {
         guard let data = photo.fileDataRepresentation(),
               let size = Self.pixelSize(of: data) else {
             Task { @MainActor [weak self] in
-                self?.finishCapture(.failure(BodyCameraError.captureFailed))
+                self?.finishCapture(
+                    .failure(BodyCameraError.captureFailed),
+                    photoSettingsID: photoSettingsID
+                )
             }
             return
         }
 
         Task { @MainActor [weak self] in
             guard let self, let orientation = self.pendingOrientation else { return }
-            self.finishCapture(.success(BodyCapturedFrame(
-                orientation: orientation,
-                jpegData: data,
-                pixelWidth: size.width,
-                pixelHeight: size.height
-            )))
+            self.finishCapture(
+                .success(BodyCapturedFrame(
+                    orientation: orientation,
+                    jpegData: data,
+                    pixelWidth: size.width,
+                    pixelHeight: size.height
+                )),
+                photoSettingsID: photoSettingsID
+            )
         }
     }
 }
@@ -236,9 +328,12 @@ extension BodyPhotoCameraController: AVCaptureVideoDataOutputSampleBufferDelegat
         from connection: AVCaptureConnection
     ) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        livePoseAnalyzer.submit(pixelBuffer: pixelBuffer) { [weak self] assessment in
+        livePoseAnalyzer.submit(pixelBuffer: pixelBuffer) { [weak self] assessment, generation in
             Task { @MainActor in
-                guard let self, self.state.isReady else { return }
+                guard let self,
+                      self.state.isReady,
+                      generation == self.liveAnalysisGeneration,
+                      assessment.expectedOrientation == self.expectedOrientation else { return }
                 self.liveAssessment = assessment
             }
         }
@@ -269,6 +364,131 @@ struct BodyPhotoCameraPreview: UIViewRepresentable {
     }
 }
 
+/// Samples ARKit depth in-place at a modest cadence. The scan walks the pixel
+/// buffers directly (including row padding) and allocates no per-frame copies;
+/// the full depth payload is copied only after the shutter fires.
+private final class BodyLiveDepthReadinessAnalyzer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastEvaluationTimestamp = -Double.infinity
+    private var cachedResult = false
+    private static let minimumEvaluationInterval = 0.25
+
+    func isCaptureReady(
+        depthData: ARDepthData?,
+        timestamp: TimeInterval
+    ) -> Bool {
+        guard let depthData else {
+            lock.lock()
+            lastEvaluationTimestamp = timestamp
+            cachedResult = false
+            lock.unlock()
+            return false
+        }
+
+        lock.lock()
+        if timestamp >= lastEvaluationTimestamp,
+           timestamp - lastEvaluationTimestamp < Self.minimumEvaluationInterval {
+            let result = cachedResult
+            lock.unlock()
+            return result
+        }
+        lastEvaluationTimestamp = timestamp
+        lock.unlock()
+
+        let finiteFraction = Self.finiteDepthFraction(in: depthData.depthMap)
+        let confidenceFraction = depthData.confidenceMap.flatMap {
+            Self.mediumOrHighConfidenceFraction(in: $0)
+        }
+        let result = BodyDepthCaptureReadinessGate.isReady(
+            finiteDepthFraction: finiteFraction,
+            mediumOrHighConfidenceFraction: confidenceFraction
+        )
+
+        lock.lock()
+        cachedResult = result
+        lock.unlock()
+        return result
+    }
+
+    func reset() {
+        lock.lock()
+        lastEvaluationTimestamp = -Double.infinity
+        cachedResult = false
+        lock.unlock()
+    }
+
+    private static func finiteDepthFraction(in pixelBuffer: CVPixelBuffer) -> Double? {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        guard width > 0, height > 0 else { return nil }
+        let valuesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            / MemoryLayout<Float32>.stride
+        let values = base.assumingMemoryBound(to: Float32.self)
+        var validCount = 0
+        for row in 0..<height {
+            let rowValues = values.advanced(by: row * valuesPerRow)
+            for column in 0..<width {
+                let value = rowValues[column]
+                if value.isFinite, value > 0.2, value < 6 { validCount += 1 }
+            }
+        }
+        return Double(validCount) / Double(width * height)
+    }
+
+    private static func mediumOrHighConfidenceFraction(
+        in pixelBuffer: CVPixelBuffer
+    ) -> Double? {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        guard width > 0, height > 0 else { return nil }
+        let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let values = base.assumingMemoryBound(to: UInt8.self)
+        var acceptedCount = 0
+        for row in 0..<height {
+            let rowValues = values.advanced(by: row * rowBytes)
+            for column in 0..<width where rowValues[column] >= 1 {
+                acceptedCount += 1
+            }
+        }
+        return Double(acceptedCount) / Double(width * height)
+    }
+}
+
+/// ARSession delegates are nonisolated. This small synchronized gate rejects
+/// frames queued before a pause/restart before they can repopulate pose
+/// stability or readiness for the new lifecycle.
+private final class BodyARFrameLifecycleGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isRunning = false
+    private var minimumTimestamp = -Double.infinity
+
+    func begin(after timestamp: TimeInterval) {
+        lock.lock()
+        minimumTimestamp = timestamp
+        isRunning = true
+        lock.unlock()
+    }
+
+    func stop() {
+        lock.lock()
+        isRunning = false
+        lock.unlock()
+    }
+
+    func accepts(timestamp: TimeInterval) -> Bool {
+        lock.lock()
+        let accepted = isRunning && timestamp > minimumTimestamp
+        lock.unlock()
+        return accepted
+    }
+}
+
 /// ARKit supplies a common calibrated RGB capture on every supported iPhone.
 /// LiDAR devices add synchronized scene depth and its confidence map.
 @MainActor
@@ -277,6 +497,8 @@ final class BodyARCaptureController: NSObject, ObservableObject {
 
     @Published private(set) var state: BodyCameraState = .idle
     @Published private(set) var hasDepthFrame = false
+    @Published private(set) var depthIsCaptureReady = false
+    @Published private(set) var trackingIsNormal = false
     @Published private(set) var isCapturing = false
     @Published private(set) var liveAssessment: BodyLiveFramingAssessment = .scanning
     @Published private(set) var usesDepth: Bool
@@ -285,6 +507,13 @@ final class BodyARCaptureController: NSObject, ObservableObject {
 
     private let imageContext = CIContext(options: [.cacheIntermediates: false])
     nonisolated private let livePoseAnalyzer = BodyLivePoseAnalyzer()
+    nonisolated private let liveDepthReadinessAnalyzer = BodyLiveDepthReadinessAnalyzer()
+    nonisolated private let frameLifecycleGate = BodyARFrameLifecycleGate()
+    private var expectedOrientation: BodyOrientation = .front
+    private var liveAnalysisGeneration: UInt64 = 0
+    private var sessionGeneration: UInt64 = 0
+    private var wantsRunning = false
+    private var minimumAcceptedFrameTimestamp = -Double.infinity
 
     override init() {
         let depthSupported = BodyCaptureCapabilities.supportsSceneDepth
@@ -296,44 +525,67 @@ final class BodyARCaptureController: NSObject, ObservableObject {
 
     func start() {
         guard state != .requestingPermission, state != .starting, state != .ready else { return }
+        wantsRunning = true
+        sessionGeneration &+= 1
+        let generation = sessionGeneration
+        liveAnalysisGeneration = livePoseAnalyzer.setExpectedOrientation(expectedOrientation)
 
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            runSession()
+            runSession(generation: generation)
         case .notDetermined:
             state = .requestingPermission
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor in
-                    guard let self else { return }
-                    granted ? self.runSession() : self.setDenied()
+                    guard let self,
+                          self.wantsRunning,
+                          generation == self.sessionGeneration else { return }
+                    granted
+                        ? self.runSession(generation: generation)
+                        : self.setDenied(generation: generation)
                 }
             }
         case .denied, .restricted:
-            setDenied()
+            setDenied(generation: generation)
         @unknown default:
-            setDenied()
+            setDenied(generation: generation)
         }
     }
 
     func stop() {
+        wantsRunning = false
+        sessionGeneration &+= 1
+        frameLifecycleGate.stop()
         session.pause()
         isCapturing = false
         hasDepthFrame = false
+        depthIsCaptureReady = false
+        trackingIsNormal = false
+        liveAnalysisGeneration = livePoseAnalyzer.invalidate()
+        liveDepthReadinessAnalyzer.reset()
         liveAssessment = .scanning
-        if state == .ready { state = .idle }
+        state = .idle
     }
 
     func switchToCameraOnly() {
-        guard supportsDepth, usesDepth else { return }
+        guard wantsRunning, supportsDepth, usesDepth else { return }
+        sessionGeneration &+= 1
+        let generation = sessionGeneration
+        frameLifecycleGate.stop()
         session.pause()
         hasDepthFrame = false
+        depthIsCaptureReady = false
+        trackingIsNormal = false
+        liveAssessment = .scanning
+        liveAnalysisGeneration = livePoseAnalyzer.setExpectedOrientation(expectedOrientation)
+        liveDepthReadinessAnalyzer.reset()
         usesDepth = false
         state = .starting
-        runSession()
+        runSession(generation: generation)
     }
 
     func capture(orientation: BodyOrientation) throws -> BodyCapturedFrame {
-        guard state.isReady, let frame = session.currentFrame else {
+        guard wantsRunning, state.isReady, let frame = session.currentFrame else {
             throw BodyCameraError.notReady
         }
         isCapturing = true
@@ -383,17 +635,34 @@ final class BodyARCaptureController: NSObject, ObservableObject {
         )
     }
 
-    private func runSession() {
+    func setExpectedOrientation(_ orientation: BodyOrientation) {
+        expectedOrientation = orientation
+        liveAssessment = .scanning
+        liveAnalysisGeneration = livePoseAnalyzer.setExpectedOrientation(orientation)
+    }
+
+    private func runSession(generation: UInt64) {
+        guard wantsRunning, generation == sessionGeneration else { return }
         state = .starting
+        hasDepthFrame = false
+        depthIsCaptureReady = false
+        trackingIsNormal = false
+        liveAssessment = .scanning
+        liveDepthReadinessAnalyzer.reset()
         let configuration = ARWorldTrackingConfiguration()
         configuration.worldAlignment = .gravity
+        configuration.isAutoFocusEnabled = true
         if usesDepth {
             configuration.frameSemantics.insert(.sceneDepth)
         }
+        minimumAcceptedFrameTimestamp = session.currentFrame?.timestamp ?? -Double.infinity
+        frameLifecycleGate.begin(after: minimumAcceptedFrameTimestamp)
         session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
     }
 
-    private func setDenied() {
+    private func setDenied(generation: UInt64) {
+        guard wantsRunning, generation == sessionGeneration else { return }
+        wantsRunning = false
         state = .denied
     }
 
@@ -528,23 +797,46 @@ final class BodyARCaptureController: NSObject, ObservableObject {
 
 extension BodyARCaptureController: ARSessionDelegate {
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        let frameTimestamp = frame.timestamp
+        guard frameLifecycleGate.accepts(timestamp: frameTimestamp) else { return }
         let containsDepth = frame.sceneDepth != nil
-        livePoseAnalyzer.submit(pixelBuffer: frame.capturedImage) { [weak self] assessment in
+        let depthIsReady = liveDepthReadinessAnalyzer.isCaptureReady(
+            depthData: frame.sceneDepth,
+            timestamp: frame.timestamp
+        )
+        let trackingIsNormal: Bool
+        if case .normal = frame.camera.trackingState {
+            trackingIsNormal = true
+        } else {
+            trackingIsNormal = false
+        }
+        livePoseAnalyzer.submit(pixelBuffer: frame.capturedImage) { [weak self] assessment, generation in
             Task { @MainActor in
-                guard let self, self.state.isReady else { return }
+                guard let self,
+                      self.wantsRunning,
+                      self.state.isReady,
+                      frameTimestamp > self.minimumAcceptedFrameTimestamp,
+                      generation == self.liveAnalysisGeneration,
+                      assessment.expectedOrientation == self.expectedOrientation else { return }
                 self.liveAssessment = assessment
             }
         }
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self,
+                  self.wantsRunning,
+                  frameTimestamp > self.minimumAcceptedFrameTimestamp,
+                  self.state == .starting || self.state == .ready else { return }
             self.hasDepthFrame = containsDepth
+            self.depthIsCaptureReady = depthIsReady
+            self.trackingIsNormal = trackingIsNormal
             self.state = .ready
         }
     }
 
     nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
         Task { @MainActor [weak self] in
-            self?.state = .failed(error.localizedDescription)
+            guard let self, self.wantsRunning else { return }
+            self.state = .failed(error.localizedDescription)
         }
     }
 }

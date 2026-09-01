@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 SOURCES=()
 for file in Axis/Skin/*.swift; do
   case "$file" in
-    *"+Image.swift"|*"SkinStore.swift") continue ;;
+    *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;
   esac
   SOURCES+=("$file")
 done
@@ -36,6 +36,11 @@ SOURCES+=(Axis/Repeatability/Store/NoiseStore.swift)
 # UIKit import is dropped — the shim supplies the two symbols it provided, so
 # `SkinStore.analyse` is compiled rather than skipped.
 sed -e 's/^import UIKit$//' Axis/Skin/SkinStore.swift > "$WORK/SkinStore.swift"
+# The background coordinator also names UIImage but otherwise belongs in this
+# SwiftUI surface check. UIShim supplies UIImage, as it already does for the
+# capture screen and preprocessed SkinStore.
+sed -e 's/^import UIKit$//' Axis/Skin/SkinAnalysisCoordinator.swift \
+  > "$WORK/SkinAnalysisCoordinator.swift"
 
 # --- SDK-dependent shims -----------------------------------------------------
 #
@@ -93,6 +98,7 @@ SOURCES+=(
   Axis/UI/SkinScanView.swift
   Tools/UIShim.swift
   "$WORK/SkinStore.swift"
+  "$WORK/SkinAnalysisCoordinator.swift"
 )
 
 echo "Compiling ${#SOURCES[@]} files (Skin sources + design system + readout)…"

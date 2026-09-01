@@ -81,8 +81,9 @@ desktop dashboard full of stretched controls.
 
 Body is a capture-quality and visual-history product first. The current foundation
 includes guided capture, account-scoped protected storage, dashboards/history,
-candidate analysis evidence, export, and deletion. Numeric body measurements and
-longitudinal change are gated by the protocol in
+candidate analysis evidence, export, and deletion. Clearly labelled approximate
+wellness estimates may use height plus front/side silhouettes; exact,
+tape-equivalent, validated, and longitudinal-change claims remain gated by the protocol in
 [`docs/BODY-VALIDATION-PROTOCOL.md`](docs/BODY-VALIDATION-PROTOCOL.md).
 
 The next work is capture hardening, candidate-metric research, preregistration,
@@ -117,8 +118,8 @@ exports are plaintext outside Axis's protection boundary.
    accessibility coverage.
 3. Harden Body capture and record recovery before releasing any additional
    analysis claim.
-4. Execute the Body validation plan before enabling numeric measurement/change
-   language.
+4. Execute the Body validation plan before enabling exact, validated, or numeric
+   change language; approximate wellness estimates must stay labelled as such.
 5. Design system notifications separately from in-app reminders.
 6. Reassess cloud sync only with an explicit encrypted-storage, migration,
    account-recovery, and deletion design.
