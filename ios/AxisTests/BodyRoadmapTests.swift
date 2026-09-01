@@ -547,6 +547,27 @@ final class BodyRoadmapTests: XCTestCase {
             BodyLiveGeometryGate.minimumAlignmentScore
         )
 
+        // A small amount of hand-held drift should still turn the outline
+        // green. These values were just outside the old pixel-tight gate.
+        XCTAssertEqual(
+            BodyLiveGeometryGate.state(
+                bodyHeight: 0.736,
+                centerX: 0.527,
+                completenessScore: 0.90,
+                orientationMatches: true
+            ),
+            .holdStill
+        )
+        XCTAssertGreaterThanOrEqual(
+            BodyLiveGeometryGate.score(
+                bodyHeight: 0.736,
+                centerX: 0.527,
+                completenessScore: 0.90,
+                orientationMatches: true
+            ),
+            BodyLiveGeometryGate.minimumAlignmentScore
+        )
+
         // These values passed the old broad .66-.90 / ±.075 geometry check,
         // but must not turn the outline green under the strict shutter gate.
         XCTAssertEqual(

@@ -470,6 +470,7 @@ private struct BodyPreparationView: View {
                         BodySectionLabel("Before you start")
                         BodyChecklistRow(icon: "tshirt", title: "Fitted clothing", detail: "Tie back long hair. Keep arms clear of your torso.")
                         BodyChecklistRow(icon: "lightbulb", title: "Even light", detail: "Use a plain background without hard shadows.")
+                        BodyChecklistRow(icon: "iphone", title: "Phone upright and straight", detail: "Keep it around waist height and aim straight ahead—not up or down.")
                         BodyChecklistRow(icon: "figure.stand", title: "Same routine", detail: "Bare feet, normal exhale, ideally before eating.")
 
                         if kind == .fullScan {
@@ -839,7 +840,7 @@ private struct BodyCaptureView: View {
     }
 
     private func cameraSurface(viewportHeight: CGFloat) -> some View {
-        // Match the live gate's 74–82% nose-to-ankle target. The guide is an
+        // Match the live gate's roughly 74–83% nose-to-ankle target. The guide is an
         // overlay rather than a VStack child so header/control chrome cannot
         // compress it into a misleading half-height figure.
         let guideHeight = min(max(viewportHeight * 0.82, 300), 650)
@@ -872,13 +873,7 @@ private struct BodyCaptureView: View {
 
                 Spacer(minLength: 4)
 
-                Text(
-                    isReviewing
-                        ? "Review your \(orientation.label) view"
-                        : (framingAndSensorReady
-                            ? "Aligned · hold still"
-                            : cue)
-                )
+                Text(primaryCaptureInstruction)
                     .font(BodyFont.display(20, .heavy))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
@@ -1008,7 +1003,7 @@ private struct BodyCaptureView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 7) {
                 CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
-                CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
+                CaptureChip(text: motionMonitor.isLevel ? "horizon level ✓" : "level the horizon")
                 if !motionMonitor.isStill {
                     CaptureChip(text: "hold still")
                 }
@@ -1017,7 +1012,7 @@ private struct BodyCaptureView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 7) {
                     CaptureChip(text: liveAssessment.instruction, accent: liveAssessment.state == .ready)
-                    CaptureChip(text: motionMonitor.isLevel ? "level ✓" : "level phone")
+                    CaptureChip(text: motionMonitor.isLevel ? "horizon level ✓" : "level the horizon")
                 }
                 CaptureChip(text: captureModeLabel, accent: true)
             }
@@ -1213,10 +1208,26 @@ private struct BodyCaptureView: View {
 
     private var cue: String {
         switch orientation {
-        case .front: return "Face forward · arms relaxed"
-        case .side: return "Turn sideways · look ahead"
-        case .back: return "Face away · hold still"
+        case .front:
+            return "Face forward · arms relaxed\nPhone upright · aim straight ahead"
+        case .side:
+            return "Turn sideways · look ahead\nPhone upright · aim straight ahead"
+        case .back:
+            return "Face away · hold still\nPhone upright · aim straight ahead"
         }
+    }
+
+    private var primaryCaptureInstruction: String {
+        if isReviewing {
+            return "Review your \(orientation.label) view"
+        }
+        if !motionMonitor.isLevel {
+            return "Hold phone upright · level the horizon"
+        }
+        if framingAndSensorReady {
+            return "Aligned · hold still"
+        }
+        return cue
     }
 
     private var statusLabel: String {

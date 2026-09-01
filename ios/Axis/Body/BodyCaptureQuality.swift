@@ -45,7 +45,7 @@ enum BodyCaptureQualityIssueCode: String, Codable, Hashable, Sendable {
         case .wrongOrientation:
             "Match the requested front, side, or back guide."
         case .notLevel:
-            "Level the phone before retaking."
+            "Hold the phone upright and level the horizon before retaking."
         case .deviceMoving:
             "Keep the phone still through the countdown."
         case .depthCoverageLow:

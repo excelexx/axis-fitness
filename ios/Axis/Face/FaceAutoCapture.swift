@@ -130,11 +130,15 @@ enum FaceCaptureFraming {
     static let maximumVerticalOffset = 0.075
     static let maximumYawDegrees = 8.0
     static let maximumRollDegrees = 6.0
-    static let maximumReferenceScaleRatio = 1.07
-    static let maximumReferenceHorizontalOffset = 0.035
-    static let maximumReferenceVerticalOffset = 0.045
-    static let maximumReferenceYawDifference = 6.0
-    static let maximumReferenceRollDifference = 4.0
+    // Reference matching should be repeatable without demanding a
+    // pixel-perfect recreation of the baseline. These remain inside the
+    // absolute face-position gate; sharpness and stillness are separate and
+    // intentionally unchanged.
+    static let maximumReferenceScaleRatio = 1.10
+    static let maximumReferenceHorizontalOffset = 0.05
+    static let maximumReferenceVerticalOffset = 0.06
+    static let maximumReferenceYawDifference = 8.0
+    static let maximumReferenceRollDifference = 6.0
 
     static func referenceHint(
         referenceFaceWidth: Double,

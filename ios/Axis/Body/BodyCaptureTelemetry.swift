@@ -149,11 +149,15 @@ enum BodyDepthCaptureReadinessGate {
 /// Geometry thresholds shared by the green outline and the shutter. The state
 /// can never say "ready" for a pose that the shutter policy will reject.
 enum BodyLiveGeometryGate {
+    // Keep the person close to the repeatable guide without requiring
+    // pixel-perfect placement. The wider scales below add a small amount of
+    // hand-held tolerance while this score keeps pose completeness strict.
+    // Blur, motion, orientation, and saved-frame quality remain unchanged.
     static let minimumAlignmentScore = 0.72
     private static let targetBodyHeight = 0.78
-    private static let bodyHeightScale = 0.14
+    private static let bodyHeightScale = 0.16
     private static let targetCenterX = 0.5
-    private static let centerScale = 0.08
+    private static let centerScale = 0.10
 
     static func score(
         bodyHeight: Double?,

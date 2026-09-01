@@ -408,15 +408,21 @@ final class FaceAutoCaptureGateTests: XCTestCase {
             yawDegrees: 0,
             rollDegrees: 1
         )
+        let slightlyDifferent = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.30, y: 0.231, width: 0.432, height: 0.556),
+            yawDegrees: 7,
+            rollDegrees: 5
+        )
         let shifted = FacePositionObservation(
             faceCount: 1,
-            boundingBox: CGRect(x: 0.35, y: 0.24, width: 0.40, height: 0.52),
+            boundingBox: CGRect(x: 0.36, y: 0.24, width: 0.40, height: 0.52),
             yawDegrees: 0,
             rollDegrees: 0
         )
         let tooLarge = FacePositionObservation(
             faceCount: 1,
-            boundingBox: CGRect(x: 0.284, y: 0.219, width: 0.432, height: 0.562),
+            boundingBox: CGRect(x: 0.276, y: 0.209, width: 0.448, height: 0.582),
             yawDegrees: 0,
             rollDegrees: 0
         )
@@ -424,10 +430,15 @@ final class FaceAutoCaptureGateTests: XCTestCase {
             faceCount: 1,
             boundingBox: CGRect(x: 0.30, y: 0.24, width: 0.40, height: 0.52),
             yawDegrees: 0,
-            rollDegrees: 5
+            rollDegrees: 7
         )
 
         XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: exact), .good)
+        XCTAssertEqual(
+            FaceCaptureFraming.referenceHint(reference: reference, current: slightlyDifferent),
+            .good,
+            "Small hand-held differences from the baseline should not block capture"
+        )
         XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: shifted), .center)
         XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: tooLarge), .back)
         XCTAssertEqual(FaceCaptureFraming.referenceHint(reference: reference, current: tilted), .faceForward)

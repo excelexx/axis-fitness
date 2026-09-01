@@ -369,8 +369,8 @@ struct FaceCheckView: View {
             .accessibilityElement(children: .combine)
         } else {
             Text(baseline == nil
-                 ? "Position your face inside the frame. When the outline turns green, hold still — Axis will take your baseline automatically, then ask you to review it."
-                 : "Line up with the faded reference. When the outline turns green, hold still — Axis will take the photo automatically.")
+                 ? "Keep the phone upright and aim straight ahead—not up or down. Position your face inside the frame. When the outline turns green, hold still; Axis will take your baseline automatically, then ask you to review it."
+                 : "Keep the phone upright and aim straight ahead—not up or down. Line up with the faded reference. When the outline turns green, hold still; Axis will take the photo automatically.")
                 .font(AxisFont.text(13.5, .medium))
                 .foregroundStyle(Tokens.textMuted2)
                 .lineSpacing(4)
