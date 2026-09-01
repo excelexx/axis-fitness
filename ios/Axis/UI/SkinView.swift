@@ -83,7 +83,7 @@ struct SkinView: View {
         .task { await reload() }
         .refreshable { await reload() }
         .fullScreenCover(isPresented: $showingScan) {
-            SkinScanView { Task { await reload() } }
+            SkinScanView { _ in Task { await reload() } }
         }
     }
 

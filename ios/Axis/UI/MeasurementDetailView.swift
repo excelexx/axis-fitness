@@ -23,6 +23,15 @@ struct MeasurementDetailView: View {
     let observation: Observation
     let previous: Observation?
     let noise: PersonalNoise.Estimate?
+    /// The history this reading belongs to, when there is one.
+    ///
+    /// Optional and defaulted because a reading is interpretable without it --
+    /// everything above is about this one measurement -- and because a series
+    /// of one is not a trend. `TrendView` refuses below three points, so the
+    /// link is offered rather than the trend inlined: a person who taps through
+    /// to be told there is not enough history has learned something, and a
+    /// chart of two points shown without asking teaches the opposite.
+    var series: Series?
 
     var body: some View {
         Screen {
@@ -34,6 +43,46 @@ struct MeasurementDetailView: View {
             comparabilitySection
             provenanceSection
             stationaritySection
+            trendSection
+        }
+    }
+
+    // MARK: - Over time
+
+    @ViewBuilder
+    private var trendSection: some View {
+        if let series, series.observations.count > 1 {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel("Over time")
+                NavigationLink {
+                    TrendView(series: series)
+                } label: {
+                    Card {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("See the whole history")
+                                    .font(AxisFont.text(15, .semibold))
+                                    .foregroundStyle(Tokens.ink)
+                                Text(
+                                    "\(series.observations.count) readings"
+                                    + (series.observations.count < Series.minimumBaseline
+                                       ? " — fewer than the \(Series.minimumBaseline) a trend needs"
+                                       : ""))
+                                    .font(AxisFont.text(12.5, .medium))
+                                    .foregroundStyle(Tokens.textMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Tokens.textMuted2)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    "See the whole history, \(series.observations.count) readings")
+            }
         }
     }
 

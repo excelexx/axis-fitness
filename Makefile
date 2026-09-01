@@ -35,12 +35,23 @@ test: gen
 	$(XCB) test
 
 # `reachable` is deliberately NOT in this list, and that is a debt, not a
-# decision. It was in this branch's verify and passed; main has no such script,
-# and six screens landed there presented by nothing -- AskView, TrendView,
-# RoadmapView, BilateralResultView, EnrolmentView, MeasurementDetailView. Run
-# `make reachable` to see them. Putting it back is one nav decision per screen,
-# which is why it is written down here rather than dropped quietly: that is
-# exactly how VaultBackupView stayed unreachable for as long as it did.
+# decision. Six screens had landed presented by nothing. Four are now wired --
+# AskView and RoadmapView from the You tab, MeasurementDetailView from the
+# measurement-trust screen, TrendView from the detail. Two remain, and both need
+# a feature rather than a nav decision:
+#
+#   EnrolmentView        needs a capture session that collects three scans and
+#                        persists the resulting estimates. The estimates are
+#                        keyed by skin sign, and MeasurementStore.Record.noise
+#                        is keyed by PlanRunner.noiseKey, so there is nowhere
+#                        correct to put them yet -- see the test named
+#                        testTheHarvestAndRecordNoiseKeySpacesDoNotOverlap.
+#   BilateralResultView  needs a plan run, which needs an analysis, a raster and
+#                        a region map together. Only SkinAnalysis.analyse ever
+#                        holds all three, and it returns none of them.
+#
+# Run `make reachable` to see the two. This is written down rather than dropped
+# quietly because that is exactly how VaultBackupView stayed unreachable.
 verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record build test
 
 # The Skin subsystem, checked without Xcode.

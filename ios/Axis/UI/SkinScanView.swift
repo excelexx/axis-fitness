@@ -57,7 +57,18 @@ struct SkinScanView: View {
     @State private var failure: String?
     @State private var photoPickerItem: PhotosPickerItem?
 
-    let onFinished: () -> Void
+    /// Called when the scan is done, with what it produced.
+    ///
+    /// The result is passed rather than left for the caller to read back out of
+    /// the vault, because the vault cannot answer the question the enrolment
+    /// flow has to ask. A `SkinProfile` is stored whenever the analysis was
+    /// `measured`, but `blocked` is a separate flag — a measured-and-blocked
+    /// scan stores a profile too. Reconstructing "was this capture clean" from
+    /// stored profiles alone would therefore mark blocked captures clean, and
+    /// feed them into a noise floor that everything downstream trusts.
+    ///
+    /// Nil when the scan was abandoned rather than completed.
+    let onFinished: (SkinAnalysisResult?) -> Void
 
     /// Written out rather than left to the memberwise initialiser.
     ///
@@ -65,7 +76,7 @@ struct SkinScanView: View {
     /// property is, and every `@State` here is — so `SkinScanView { … }` from
     /// another file does not compile without this. The diagnostic points at the
     /// call site rather than at the cause, which is a poor way to find out.
-    init(onFinished: @escaping () -> Void) {
+    init(onFinished: @escaping (SkinAnalysisResult?) -> Void) {
         self.onFinished = onFinished
     }
 
@@ -283,7 +294,9 @@ struct SkinScanView: View {
             try? await NoiseStore.declineAsk(in: vault)
         }
         result = nil
-        onFinished()
+        // Declining the harvest ask is not the end of a measurement, so there
+        // is nothing to hand back.
+        onFinished(nil)
         dismiss()
     }
 
@@ -320,7 +333,7 @@ struct SkinScanView: View {
                 }
 
                 PrimaryButton(title: "See the reading") {
-                    onFinished()
+                    onFinished(result)
                     dismiss()
                 }
             } else {
