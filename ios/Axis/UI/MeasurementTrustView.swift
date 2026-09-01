@@ -165,6 +165,40 @@ struct MeasurementTrustView: View {
                 "Until then, Axis will show you what it measured but will not "
                 + "tell you that anything improved or got worse. It cannot know "
                 + "yet, and guessing would be worse than waiting.")
+
+            // The fast route, offered where the slow one is being explained.
+            // Harvesting pairs from ordinary use takes weeks because a repeat
+            // photograph is a lot to ask; three depth scans is forty seconds,
+            // and measures the same thing directly.
+            if ARFaceCaptureSession.isSupported {
+                NavigationLink {
+                    DepthEnrolmentView()
+                } label: {
+                    Card(style: .accent) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Or do it now, in forty seconds")
+                                    .font(AxisFont.text(15, .semibold))
+                                    .foregroundStyle(Tokens.ink)
+                                Text(
+                                    "Three depth scans, one after another. Measures the "
+                                    + "same thing without waiting for repeat photos.")
+                                    .font(AxisFont.text(12.5, .medium))
+                                    .foregroundStyle(Tokens.textMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Tokens.textMuted2)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    "Set up your measurement baseline now with three depth scans, "
+                    + "about forty seconds")
+            }
         }
     }
 

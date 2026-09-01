@@ -75,6 +75,7 @@ SOURCES=(
   Axis/UI/AxisAccessibility.swift
   Axis/UI/Components.swift
   Axis/UI/MeasurementTrustView.swift
+  Axis/UI/DepthEnrolmentView.swift
   Axis/UI/CaptureQualityView.swift
   Axis/UI/VaultBackupView.swift
   Axis/UI/AskView.swift
@@ -96,6 +97,13 @@ SOURCES+=(Axis/Stats/*.swift Axis/Quality/*.swift Axis/Repeatability/*.swift)
 SOURCES+=(Axis/Repeatability/Store/NoiseStore.swift)
 SOURCES+=(Axis/Measurand/*.swift Axis/Questions/*.swift Axis/Bilateral/*.swift Axis/Control/*.swift)
 SOURCES+=(Axis/Record/*.swift)
+# The Depth module, minus the one file that needs ARKit -- UIShim stands in for
+# that. Everything that decides anything is compiled here for real.
+SOURCES+=($(ls Axis/Depth/*.swift | grep -v ARFaceCaptureSession))
+# The sensor handle, in its own shim rather than UIShim: UIShim is also compiled
+# by check-skin-ui.sh, which does not build the Depth module, and a stand-in
+# there referencing FaceMesh broke that gate instead.
+SOURCES+=(Tools/DepthShim.swift)
 for file in Axis/Skin/*.swift; do
   case "$file" in
     *"+Image.swift"|*"SkinStore.swift"|*"SkinAnalysisCoordinator.swift") continue ;;

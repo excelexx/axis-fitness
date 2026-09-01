@@ -19,5 +19,5 @@ for file in Axis/Depth/*.swift; do
   SOURCES+=("$file")
 done
 
-swiftc -O -o "$BIN" Tools/VerifyDepth.swift "${SOURCES[@]}" Axis/Repeatability/PersonalNoise.swift Axis/Repeatability/NoiseHarvest.swift Axis/Stats/*.swift
+swiftc -O -o "$BIN" Tools/VerifyDepth.swift "${SOURCES[@]}" Axis/Repeatability/PersonalNoise.swift Axis/Repeatability/NoiseHarvest.swift Axis/Repeatability/EnrolmentNoiseFloor.swift Axis/Measurand/Measurand.swift Axis/Measurand/TargetIdentity.swift Axis/Measurand/MeasurandUnit.swift Axis/Measurand/Stationarity.swift Axis/Stats/*.swift
 "$BIN"

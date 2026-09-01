@@ -33,6 +33,12 @@ done
 # pulls in QualityCalibration, which needs QualityReport, which needs the whole
 # Quality and Skin raster chain. A fast gate stops being run.
 SOURCES+=(Axis/Repeatability/PersonalNoise.swift Axis/Repeatability/NoiseHarvest.swift)
+SOURCES+=(Axis/Repeatability/EnrolmentNoiseFloor.swift)
+# The measurand schema, minus Observation.swift -- which needs QualityReport and
+# with it the whole Quality and Skin raster chain. DepthEnrolment names a
+# Measurand to file its noise floor under; it does not build Observations.
+SOURCES+=(Axis/Measurand/Measurand.swift Axis/Measurand/TargetIdentity.swift)
+SOURCES+=(Axis/Measurand/MeasurandUnit.swift Axis/Measurand/Stationarity.swift)
 SOURCES+=(Axis/Stats/*.swift)
 
 echo "Compiling ${#SOURCES[@]} files (Depth, plus the Repeatability it cites)…"

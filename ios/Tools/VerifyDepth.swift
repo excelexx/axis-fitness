@@ -669,11 +669,174 @@ struct VerifyDepth {
                       .contains("not telling you"))
         }
 
+        // MARK: - Enrolment
+
+        section("Enrolment — a noise floor measured rather than assumed")
+
+        do {
+            let neutral: [String: Float] = Dictionary(
+                uniqueKeysWithValues: ExpressionGate.weights.keys.map { ($0, Float(0)) })
+            var indices: [Int32] = []
+            for i in 0..<(face.count - 2) {
+                indices.append(Int32(i)); indices.append(Int32(i + 1)); indices.append(Int32(i + 2))
+            }
+            let straight = transform(matrix_identity_float3x3, SIMD3<Float>(0, 0, 0.35))
+
+            var noiseState: UInt64 = 99
+            func gaussian() -> Float {
+                // Box-Muller from the same deterministic source used above, so
+                // this harness has no dependence on system randomness.
+                noiseState = noiseState &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                let u1 = Double((noiseState >> 33) % 1_000_000 + 1) / 1_000_001
+                noiseState = noiseState &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                let u2 = Double((noiseState >> 33) % 1_000_000) / 1_000_000
+                return Float((-2 * log(u1)).squareRoot() * cos(2 * Double.pi * u2))
+            }
+
+            func noisy(_ points: [SIMD3<Float>], sigmaMetres: Float) -> [SIMD3<Float>] {
+                points.map { $0 + SIMD3<Float>(gaussian(), gaussian(), gaussian()) * sigmaMetres }
+            }
+
+            func session(_ clouds: [[SIMD3<Float>]], gap: Double = 15) -> [FaceMesh] {
+                clouds.enumerated().map { index, cloud in
+                    FaceMesh(vertices: cloud, triangleIndices: indices, transform: straight,
+                             blendShapes: neutral,
+                             capturedAt: Date(timeIntervalSince1970: Double(index) * gap))
+                }
+            }
+
+            // Three identical captures: a perfect instrument. The floor must be
+            // essentially zero, and if it is not, the pipeline is inventing
+            // noise that is not there.
+            guard case .success(let perfect) =
+                DepthEnrolment.evaluate(session([face, face, face])) else {
+                check("three identical captures enrol", false)
+                exit(1)
+            }
+            check("a perfect instrument yields an essentially zero floor",
+                  perfect.surface.singleCaptureSigmaMillimetres < 0.001,
+                  "sigma \(perfect.surface.singleCaptureSigmaMillimetres) mm")
+            check("with two pairs from three captures", perfect.surface.pairCount == 2)
+
+            // THE check. Inject per-coordinate noise of a known size and see
+            // whether the floor recovers it. Per-coordinate sigma s gives an
+            // RMS 3D displacement of s*sqrt(3), which is what
+            // `singleCaptureSigmaMillimetres` estimates.
+            let perCoordinateMetres: Float = 0.0002        // 0.2 mm
+            let expectedMillimetres = Double(perCoordinateMetres) * 1000 * 3.0.squareRoot()
+            guard case .success(let measured) = DepthEnrolment.evaluate(session([
+                noisy(face, sigmaMetres: perCoordinateMetres),
+                noisy(face, sigmaMetres: perCoordinateMetres),
+                noisy(face, sigmaMetres: perCoordinateMetres),
+            ])) else {
+                check("a noisy session enrols", false)
+                exit(1)
+            }
+            let recovered = measured.surface.singleCaptureSigmaMillimetres
+            check("an injected 0.2mm per-axis noise is recovered within 15%",
+                  abs(recovered - expectedMillimetres) / expectedMillimetres < 0.15,
+                  "expected \(String(format: "%.4f", expectedMillimetres)) mm, "
+                      + "recovered \(String(format: "%.4f", recovered)) mm")
+
+            // The relationship the whole estimate rests on: SDC = 1.96 x the
+            // observed difference. Weir, doi:10.1519/15184.1.
+            check("the smallest detectable change is 1.96x the observed difference",
+                  abs(measured.surface.smallestDetectableChangeMillimetres
+                      - 1.959_963_985 * measured.surface.meanDifferenceMillimetres) < 1e-9)
+            check("and sigma is the observed difference over root two",
+                  abs(recovered - measured.surface.meanDifferenceMillimetres / 2.0.squareRoot())
+                      < 1e-9)
+
+            check("the estimate is filed under the measurand key, not a bespoke name",
+                  measured.estimate.measurand == "length.wholeFace.M",
+                  measured.estimate.measurand)
+            check("and it is scoped as within-session, which is all it can be",
+                  measured.estimate.scope == .withinSession)
+
+            // A bigger injected noise must produce a bigger floor. A floor that
+            // did not move with the noise would be a constant wearing a number.
+            guard case .success(let louder) = DepthEnrolment.evaluate(session([
+                noisy(face, sigmaMetres: perCoordinateMetres * 3),
+                noisy(face, sigmaMetres: perCoordinateMetres * 3),
+                noisy(face, sigmaMetres: perCoordinateMetres * 3),
+            ])) else {
+                check("a louder session enrols", false)
+                exit(1)
+            }
+            check("three times the noise gives roughly three times the floor",
+                  louder.surface.singleCaptureSigmaMillimetres > recovered * 2.5
+                      && louder.surface.singleCaptureSigmaMillimetres < recovered * 3.5,
+                  "\(String(format: "%.4f", recovered)) -> "
+                      + "\(String(format: "%.4f", louder.surface.singleCaptureSigmaMillimetres))")
+
+            // Session discipline.
+            check("two captures are not enough",
+                  isEnrolmentFailure(DepthEnrolment.evaluate(session([face, face])),
+                                     .tooFewCaptures(have: 2, need: 3)))
+
+            let slow = session([face, face, face], gap: 200)
+            if case .failure(let why) = DepthEnrolment.evaluate(slow) {
+                check("a session spread over too long is refused",
+                      { if case .sessionTooLong = why { return true }; return false }())
+            } else {
+                check("a session spread over too long is refused", false)
+            }
+
+            let rushed = session([face, face, face], gap: 2)
+            if case .failure(let why) = DepthEnrolment.evaluate(rushed) {
+                check("captures taken too quickly are refused",
+                      { if case .capturesTooClose = why { return true }; return false }(),
+                      "consecutive frames share their error and would give a floor "
+                          + "far too small, which is the dangerous direction")
+            } else {
+                check("captures taken too quickly are refused", false)
+            }
+
+            // A session where the person moved or smiled is refused through the
+            // same gate a real comparison uses, not a weaker one.
+            var smiled = neutral
+            smiled["mouthSmileLeft"] = 0.9
+            smiled["mouthSmileRight"] = 0.9
+            let inconsistent = [
+                FaceMesh(vertices: face, triangleIndices: indices, transform: straight,
+                         blendShapes: neutral, capturedAt: Date(timeIntervalSince1970: 0)),
+                FaceMesh(vertices: face, triangleIndices: indices, transform: straight,
+                         blendShapes: smiled, capturedAt: Date(timeIntervalSince1970: 15)),
+                FaceMesh(vertices: face, triangleIndices: indices, transform: straight,
+                         blendShapes: neutral, capturedAt: Date(timeIntervalSince1970: 30)),
+            ]
+            if case .failure(let why) = DepthEnrolment.evaluate(inconsistent) {
+                check("a session where the expression changed is refused",
+                      { if case .incomparable = why { return true }; return false }())
+                check("and the refusal names the expression",
+                      why.message.lowercased().contains("smiling"), why.message)
+            } else {
+                check("a session where the expression changed is refused", false)
+            }
+
+            // The gate stays shut even with this floor in hand.
+            check("an enrolled floor still does not license an established change",
+                  DepthValidation.assess(comparison: nil, personalNoise: measured.estimate)
+                      .claim != DepthValidation.Claim.establishedChange)
+
+            check("the confidence interval on three captures is honest, not narrow",
+                  measured.estimate.semUpperBound / measured.estimate.semLowerBound >= 4,
+                  "three captures buy a wide interval and the estimate should say so")
+        }
+
         print("\n\(checks - failures)/\(checks) checks passed.")
         if failures > 0 { exit(1) }
     }
 
     static func fmt(_ value: Double) -> String { String(format: "%.3f", value) }
+
+    static func isEnrolmentFailure(
+        _ result: Result<DepthEnrolment.Outcome, DepthEnrolment.Failure>,
+        _ expected: DepthEnrolment.Failure
+    ) -> Bool {
+        if case .failure(let why) = result { return why == expected }
+        return false
+    }
 
     static func isFailure(
         _ result: Result<FaceAlignment.Rigid, FaceAlignment.Failure>,

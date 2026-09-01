@@ -932,3 +932,48 @@ browser or npm row describes a shipping dependency.
 
 `make corpus` runs both probes. It is deliberately **not** in `make verify`:
 both talk to the network, and an API being down is not a reason to block a build.
+
+## 2026-09-01 — the noise floor became measurable
+
+`STATE.md` has said since its first entry that the highest-value work left is to
+take a real reading, and that two of the three instruments "need only ordinary
+use over a fortnight". They never got one. Every measurand still carries
+`hasGroundedNoiseModel == false`.
+
+The obstacle was never neglect. A noise floor has to come from repeat captures
+of an unchanged person, and a repeat *photograph* — matched light, matched
+distance, matched expression — is a lot to ask often enough to accumulate pairs.
+`NoiseHarvest` asks rarely and politely for exactly that reason, and rarely times
+a small number is a smaller number.
+
+`Axis/Depth/DepthEnrolment.swift` changes the arithmetic rather than the policy.
+Three TrueDepth scans is a forty-second interaction, clothed, in whatever light
+is there, and the spread between them is the instrument's own error with the
+person held constant. Two captures of an unchanged face differ by measurement
+error alone: if a single capture has SD σ, their difference has SD σ√2, so σ is
+the observed difference over √2 and the smallest detectable change at 95% is
+1.96 times the observed difference — Weir, doi:10.1519/15184.1, a row this
+corpus gained on 2026-08-31 and is now using.
+
+**Verified by injection.** A known per-axis noise of 0.2 mm is recovered to
+within 15%, three times the noise gives roughly three times the floor, and three
+identical captures give a floor of essentially zero rather than an invented one.
+`make depth` runs 98 checks in about two seconds.
+
+**What it does NOT establish, and this is the whole caveat.** It is a
+*within-session* floor. Across forty seconds the light, the room, the distance
+and the hour are all held constant; across a month none of them are, and the
+true floor is larger by a factor nobody has measured.
+`EnrolmentNoiseFloor.betweenDayInflation` names that factor and is an
+assumption. So `DepthValidation` still refuses `establishedChange` **even when
+handed one of these estimates**, and a test asserts it stays refused. The
+cross-day number remains `NOT MEASURED`, and it is still the number this product
+most needs.
+
+**A schema limitation found on the way.** `PlanRunner.noiseKey` is
+`property.anatomy.laterality`, which cannot distinguish two whole-face midline
+lengths. Surface repeatability and symmetry repeatability are both exactly that,
+so only the surface floor is persisted; symmetry's is measured and shown but not
+stored, because the second one written would silently overwrite the first.
+Widening the key is a change to a shared function and was not made as a side
+effect of a depth feature.

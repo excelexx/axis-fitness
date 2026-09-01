@@ -365,3 +365,144 @@ final class DepthGeometryTests: XCTestCase {
                      "a zero-size box is a number, and a number here reads as a very small face")
     }
 }
+
+/// Enrolment: the noise floor, and the one string it shares with `PlanRunner`.
+final class DepthEnrolmentTests: XCTestCase {
+
+    private func enrolmentFace(_ count: Int = 256) -> [SIMD3<Float>] {
+        var state: UInt64 = 11
+        func next() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double((state >> 33) % 1_000_000) / 1_000_000
+        }
+        return (0..<count).map { _ in
+            let u = next() * 2 * Double.pi
+            let v = acos(2 * next() - 1)
+            return SIMD3<Float>(
+                Float(0.075 * sin(v) * cos(u)),
+                Float(0.095 * cos(v)),
+                Float(0.060 * sin(v) * sin(u)))
+        }
+    }
+
+    private func enrolmentSession(
+        _ clouds: [[SIMD3<Float>]], gap: Double = 15
+    ) -> [FaceMesh] {
+        var indices: [Int32] = []
+        for i in 0..<max(0, clouds[0].count - 2) {
+            indices.append(Int32(i)); indices.append(Int32(i + 1)); indices.append(Int32(i + 2))
+        }
+        let shapes = Dictionary(
+            uniqueKeysWithValues: ExpressionGate.weights.keys.map { ($0, Float(0)) })
+        let transform = simd_float4x4(
+            SIMD4<Float>(1, 0, 0, 0), SIMD4<Float>(0, 1, 0, 0),
+            SIMD4<Float>(0, 0, 1, 0), SIMD4<Float>(0, 0, 0.35, 1))
+        return clouds.enumerated().map { index, cloud in
+            FaceMesh(vertices: cloud, triangleIndices: indices, transform: transform,
+                     blendShapes: shapes,
+                     capturedAt: Date(timeIntervalSince1970: Double(index) * gap))
+        }
+    }
+
+    /// The one string this module duplicates, pinned.
+    ///
+    /// `DepthEnrolment.surfaceNoiseKey` is spelled out rather than computed by
+    /// calling `PlanRunner.noiseKey`, because that function reaches the whole
+    /// plan-and-corpus stack and the depth gate compiles in two seconds. Two
+    /// places computing one key is the shape of defect this codebase has
+    /// already been bitten by, so it is asserted here rather than trusted.
+    ///
+    /// If `noiseKey`'s format changes, this fails — instead of every stored
+    /// floor silently orphaning itself under a name nothing reads back.
+    func testTheEnrolmentKeyMatchesPlanRunnersKeyExactly() {
+        XCTAssertEqual(
+            DepthEnrolment.surfaceNoiseKey,
+            PlanRunner.noiseKey(for: DepthEnrolment.surfaceMeasurand),
+            "the depth floor would be filed under a key nothing reads back")
+    }
+
+    func testAPerfectInstrumentYieldsAnEssentiallyZeroFloor() {
+        let face = enrolmentFace()
+        guard case .success(let outcome) =
+            DepthEnrolment.evaluate(enrolmentSession([face, face, face])) else {
+            return XCTFail("three identical captures should enrol")
+        }
+        XCTAssertLessThan(outcome.surface.singleCaptureSigmaMillimetres, 0.001,
+                          "a floor above zero here would be invented noise")
+        XCTAssertEqual(outcome.surface.pairCount, 2)
+    }
+
+    /// Weir's relationship, asserted rather than assumed: the smallest
+    /// detectable change is 1.96 times the observed difference
+    /// (doi:10.1519/15184.1).
+    func testTheSmallestDetectableChangeFollowsTheObservedDifference() throws {
+        let face = enrolmentFace()
+        var state: UInt64 = 5
+        func jitter() -> Float {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Float(Double((state >> 33) % 2_000) - 1_000) / 1_000 * 0.0003
+        }
+        let clouds = (0..<3).map { _ in
+            face.map { $0 + SIMD3<Float>(jitter(), jitter(), jitter()) }
+        }
+        guard case .success(let outcome) = DepthEnrolment.evaluate(enrolmentSession(clouds)) else {
+            return XCTFail("a jittered session should enrol")
+        }
+        XCTAssertEqual(
+            outcome.surface.smallestDetectableChangeMillimetres,
+            1.959_963_985 * outcome.surface.meanDifferenceMillimetres,
+            accuracy: 1e-9)
+        XCTAssertEqual(
+            outcome.surface.singleCaptureSigmaMillimetres,
+            outcome.surface.meanDifferenceMillimetres / 2.0.squareRoot(),
+            accuracy: 1e-9)
+        XCTAssertGreaterThan(outcome.surface.singleCaptureSigmaMillimetres, 0)
+    }
+
+    /// Consecutive frames of one track share their error, so pairing them
+    /// measures the tracker's smoothing and produces a floor far too small —
+    /// the direction that makes every later difference look significant.
+    func testCapturesTakenTooQuicklyAreRefused() {
+        let face = enrolmentFace()
+        guard case .failure(let why) =
+            DepthEnrolment.evaluate(enrolmentSession([face, face, face], gap: 2)) else {
+            return XCTFail("a rushed session must be refused")
+        }
+        guard case .capturesTooClose = why else {
+            return XCTFail("expected capturesTooClose, got \(why)")
+        }
+    }
+
+    func testASessionWhereTheExpressionChangedIsRefused() {
+        let face = enrolmentFace()
+        var session = enrolmentSession([face, face, face])
+        var smiled = session[1].blendShapes
+        smiled["mouthSmileLeft"] = 0.9
+        smiled["mouthSmileRight"] = 0.9
+        session[1] = FaceMesh(
+            vertices: session[1].vertices, triangleIndices: session[1].triangleIndices,
+            transform: session[1].transform, blendShapes: smiled,
+            capturedAt: session[1].capturedAt)
+
+        guard case .failure(let why) = DepthEnrolment.evaluate(session) else {
+            return XCTFail("a session with a changed expression must be refused")
+        }
+        guard case .incomparable = why else {
+            return XCTFail("expected incomparable, got \(why)")
+        }
+        XCTAssertTrue(why.message.lowercased().contains("smiling"))
+    }
+
+    /// The gate stays shut. An enrolled floor is within-session, and a
+    /// within-session floor does not license a between-day claim.
+    func testAnEnrolledFloorStillDoesNotLicenseAnEstablishedChange() {
+        let face = enrolmentFace()
+        guard case .success(let outcome) =
+            DepthEnrolment.evaluate(enrolmentSession([face, face, face])) else {
+            return XCTFail("the session should enrol")
+        }
+        XCTAssertEqual(outcome.estimate.scope, .withinSession)
+        let assessment = DepthValidation.assess(comparison: nil, personalNoise: outcome.estimate)
+        XCTAssertNotEqual(assessment.claim, .establishedChange)
+    }
+}
