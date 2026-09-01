@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 #
-# Compile the Skin screens without Xcode.
+# Compile the Skin capture screen without Xcode.
 #
-# SwiftUI exists on macOS, so the readout and the design system it is built on
-# can be type-checked here. Tools/UIShim.swift stands in for the few iOS-only
-# symbols involved — see that file.
+# SwiftUI exists on macOS, so the capture surface and the design system it is
+# built on can be type-checked here. Tools/UIShim.swift stands in for the few
+# iOS-only symbols involved — see that file. The Face-owned dashboard imports
+# Charts plus protected Face photo storage and is covered by the real Axis build
+# and its extracted pure model tests instead of a growing duplicate shim.
 #
 # What this proves: every call the screens make into SwiftUI, the design system
 # and the Skin API still exists and still type-checks. What it does not: layout,
@@ -94,14 +96,13 @@ SOURCES+=(
   # check fails on a missing member rather than on anything about the skin.
   Axis/UI/AxisAccessibility.swift
   Axis/UI/Components.swift
-  Axis/UI/SkinView.swift
   Axis/UI/SkinScanView.swift
   Tools/UIShim.swift
   "$WORK/SkinStore.swift"
   "$WORK/SkinAnalysisCoordinator.swift"
 )
 
-echo "Compiling ${#SOURCES[@]} files (Skin sources + design system + readout)…"
+echo "Compiling ${#SOURCES[@]} files (Skin sources + design system + capture)…"
 swiftc -c -wmo -module-name AxisSkinUICheck -o "$WORK/ui.o" "${SOURCES[@]}"
-echo "OK — the readout compiles."
+echo "OK — the capture surface compiles."
 echo "Not covered: layout, behaviour, and the camera itself. make verify."

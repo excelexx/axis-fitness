@@ -7,7 +7,7 @@ import SwiftUI
 /// The preview layer mirrors automatically (a selfie preview should behave
 /// like a mirror), but the frames this delivers to `capture()` are the raw
 /// sensor output — matching the web app's rule exactly: the viewfinder and its
-/// ghost are mirrored, what gets stored never is.
+/// guide are mirrored, what gets stored never is.
 @MainActor
 final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
@@ -406,66 +406,26 @@ enum FacePositionDetector {
             )
         }
 
-        let leftEye = imagePoints(landmarks.leftEye)
-        let rightEye = imagePoints(landmarks.rightEye)
-        let leftBrow = imagePoints(landmarks.leftEyebrow)
-        let rightBrow = imagePoints(landmarks.rightEyebrow)
-        let nose = imagePoints(landmarks.nose)
+        let leftEye = centroid(imagePoints(landmarks.leftPupil))
+            ?? centroid(imagePoints(landmarks.leftEye))
+        let rightEye = centroid(imagePoints(landmarks.rightPupil))
+            ?? centroid(imagePoints(landmarks.rightEye))
         let noseCrest = imagePoints(landmarks.noseCrest)
-        let outerLips = imagePoints(landmarks.outerLips)
-        let innerLips = imagePoints(landmarks.innerLips)
-        let contour = imagePoints(landmarks.faceContour)
-        let median = imagePoints(landmarks.medianLine)
+        // Vision's coordinate space rises from the bottom of the image, so the
+        // lowest crest point is the end of the nose nearest the mouth.
+        let nose = noseCrest.min { $0.y < $1.y }
+            ?? centroid(imagePoints(landmarks.nose))
+        let mouth = centroid(imagePoints(landmarks.outerLips))
 
-        var featureLines: [FaceLandmarkOverlay.Polyline] = []
-        func appendFeature(_ points: [CGPoint], closed: Bool = false) {
-            guard points.count >= 2 else { return }
-            featureLines.append(.init(points: points, closesPath: closed))
-        }
-        appendFeature(contour)
-        appendFeature(leftEye, closed: true)
-        appendFeature(rightEye, closed: true)
-        appendFeature(leftBrow)
-        appendFeature(rightBrow)
-        appendFeature(nose)
-        appendFeature(noseCrest)
-        appendFeature(outerLips, closed: true)
-        appendFeature(innerLips, closed: true)
-        appendFeature(median)
-
-        let leftEyeCentre = centroid(leftEye)
-        let rightEyeCentre = centroid(rightEye)
-        let leftBrowCentre = centroid(leftBrow)
-        let rightBrowCentre = centroid(rightBrow)
-        let noseCentre = centroid(nose)
-        let mouthCentre = centroid(outerLips)
-
-        var meshLines: [FaceLandmarkOverlay.Polyline] = []
-        if let leftEyeCentre, let noseCentre, let rightEyeCentre {
-            meshLines.append(.init(
-                points: [leftEyeCentre, noseCentre, rightEyeCentre],
-                closesPath: false
-            ))
-        }
-        if let noseCentre, let mouthCentre {
-            meshLines.append(.init(points: [noseCentre, mouthCentre], closesPath: false))
-        }
-        if let leftBrowCentre, let leftEyeCentre {
-            meshLines.append(.init(points: [leftBrowCentre, leftEyeCentre], closesPath: false))
-        }
-        if let rightBrowCentre, let rightEyeCentre {
-            meshLines.append(.init(points: [rightBrowCentre, rightEyeCentre], closesPath: false))
-        }
-
-        let pupilPoints = imagePoints(landmarks.leftPupil)
-            + imagePoints(landmarks.rightPupil)
-        let keyPoints = pupilPoints + [leftEyeCentre, rightEyeCentre, noseCentre, mouthCentre]
-            .compactMap { $0 }
+        guard let leftEye, let rightEye, let nose, let mouth else { return nil }
 
         return FaceLandmarkOverlay(
-            featureLines: featureLines,
-            meshLines: meshLines,
-            keyPoints: keyPoints,
+            anchors: [
+                .leftEye: leftEye,
+                .rightEye: rightEye,
+                .nose: nose,
+                .mouth: mouth,
+            ],
             boundingBox: face.boundingBox,
             sourceAspectRatio: sourceAspectRatio,
             observationConfidence: Double(face.confidence)

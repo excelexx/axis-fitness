@@ -14,29 +14,38 @@ struct FacePositionObservation: Equatable, Sendable {
     let rollDegrees: Double?
 }
 
-/// Normalized Vision landmarks for the live face "scan" overlay.
+/// The four stable landmarks used by the capture guide.
+///
+/// Semantic keys matter here: Vision can return pupils on one frame and omit
+/// them on the next. A positional array would then compare an eye to a nose and
+/// could approve a visibly misaligned capture.
+enum FaceLandmarkAnchor: String, CaseIterable, Hashable, Sendable {
+    case leftEye
+    case rightEye
+    case nose
+    case mouth
+}
+
+/// Normalized Vision landmarks for the live face capture guide.
 ///
 /// Points remain in Vision's lower-left coordinate system here. Keeping the
 /// detector output independent of SwiftUI lets the preview apply its actual
 /// aspect-fill crop and selfie mirroring in one tested conversion rather than
 /// baking display assumptions into the camera pipeline.
 struct FaceLandmarkOverlay: Equatable, Sendable {
-    struct Polyline: Equatable, Sendable {
-        let points: [CGPoint]
-        let closesPath: Bool
-    }
-
     /// Low-confidence landmarks flicker and can appear attached to the wrong
     /// feature. The face rectangle still drives guidance below this threshold;
     /// only the decorative overlay is suppressed.
     static let minimumObservationConfidence = 0.55
 
-    let featureLines: [Polyline]
-    let meshLines: [Polyline]
-    let keyPoints: [CGPoint]
+    let anchors: [FaceLandmarkAnchor: CGPoint]
     let boundingBox: CGRect
     let sourceAspectRatio: Double
     let observationConfidence: Double
+
+    var keyPoints: [CGPoint] {
+        FaceLandmarkAnchor.allCases.compactMap { anchors[$0] }
+    }
 
     /// Vision landmark regions are normalized inside the detected face box,
     /// while preview projection expects full-image normalized coordinates.
@@ -53,25 +62,20 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
     }
 
     init?(
-        featureLines: [Polyline],
-        meshLines: [Polyline],
-        keyPoints: [CGPoint],
+        anchors: [FaceLandmarkAnchor: CGPoint],
         boundingBox: CGRect,
         sourceAspectRatio: Double,
         observationConfidence: Double
     ) {
-        let featurePointCount = featureLines.reduce(0) { $0 + $1.points.count }
         guard observationConfidence.isFinite,
               observationConfidence >= Self.minimumObservationConfidence,
               sourceAspectRatio.isFinite,
               sourceAspectRatio > 0,
               boundingBox.width > 0,
               boundingBox.height > 0,
-              featurePointCount >= 12 else { return nil }
+              FaceLandmarkAnchor.allCases.allSatisfy({ anchors[$0] != nil }) else { return nil }
 
-        self.featureLines = featureLines
-        self.meshLines = meshLines
-        self.keyPoints = keyPoints
+        self.anchors = anchors
         self.boundingBox = boundingBox
         self.sourceAspectRatio = sourceAspectRatio
         self.observationConfidence = observationConfidence
@@ -82,6 +86,20 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
     /// unmirrored buffer, so x is reflected only at this final display step.
     func previewPoint(
         for visionPoint: CGPoint,
+        in previewSize: CGSize,
+        mirrored: Bool = true
+    ) -> CGPoint {
+        Self.previewPoint(
+            visionPoint,
+            sourceAspectRatio: sourceAspectRatio,
+            in: previewSize,
+            mirrored: mirrored
+        )
+    }
+
+    static func previewPoint(
+        _ visionPoint: CGPoint,
+        sourceAspectRatio: Double,
         in previewSize: CGSize,
         mirrored: Bool = true
     ) -> CGPoint {
@@ -104,6 +122,210 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
         if mirrored { x = Double(previewSize.width) - x }
         let y = (1 - Double(visionPoint.y)) * renderedHeight - verticalCrop
         return CGPoint(x: x, y: y)
+    }
+}
+
+/// Fixed hollow rings shown behind the four live face dots.
+///
+/// A repeat check-in uses landmarks from the saved reference photograph. A
+/// first baseline freezes the person's own facial proportions into an ideal
+/// centered face box, so the guide asks for repeatable positioning without
+/// penalizing natural differences in eye or mouth spacing.
+struct FaceDotTarget: Equatable, Sendable {
+    /// Every live Face check-in is rendered in this fixed 3:4 guide space.
+    /// Reference photographs can be square, landscape, or carry a different
+    /// crop, so their full-image normalized coordinates must not leak into the
+    /// rings shown over the portrait camera preview.
+    static let guideAspectRatio = 3.0 / 4.0
+    static let guideFaceWidth = CGFloat(0.47)
+    static let maximumGuideFaceHeight = CGFloat(0.72)
+
+    let anchors: [FaceLandmarkAnchor: CGPoint]
+    let boundingBox: CGRect
+    let sourceAspectRatio: Double
+
+    init(_ overlay: FaceLandmarkOverlay) {
+        let source = overlay.boundingBox
+
+        // A normalized face-box height/width ratio contains the source image's
+        // aspect ratio. Remove that contribution before expressing the same
+        // physical face proportions in the portrait guide coordinate system.
+        let sourceAspect = CGFloat(overlay.sourceAspectRatio)
+        let guideAspect = CGFloat(Self.guideAspectRatio)
+        let physicalFaceAspect = (source.height / source.width) / sourceAspect
+        let targetHeight = min(
+            Self.maximumGuideFaceHeight,
+            Self.guideFaceWidth * physicalFaceAspect * guideAspect
+        )
+        let targetBox = CGRect(
+            x: 0.5 - Self.guideFaceWidth / 2,
+            y: 0.5 - targetHeight / 2,
+            width: Self.guideFaceWidth,
+            height: targetHeight
+        )
+
+        var mapped: [FaceLandmarkAnchor: CGPoint] = [:]
+        for anchor in FaceLandmarkAnchor.allCases {
+            guard let point = overlay.anchors[anchor] else { continue }
+            let u = (point.x - source.minX) / source.width
+            let v = (point.y - source.minY) / source.height
+            mapped[anchor] = CGPoint(
+                x: targetBox.minX + u * targetBox.width,
+                y: targetBox.minY + v * targetBox.height
+            )
+        }
+
+        anchors = mapped
+        boundingBox = targetBox
+        sourceAspectRatio = Self.guideAspectRatio
+    }
+
+    static func baseline(from overlay: FaceLandmarkOverlay) -> FaceDotTarget? {
+        guard overlay.boundingBox.width > 0,
+              overlay.boundingBox.height > 0 else { return nil }
+        return FaceDotTarget(overlay)
+    }
+
+    /// A first-session guide is frozen only from a repeatable frame. Freezing
+    /// the very first landmark detection can preserve a turned or transitioning
+    /// face shape that a later straight-on capture can never match.
+    static func baselineCandidate(from sample: FaceCaptureFrameSample) -> FaceDotTarget? {
+        guard FaceCaptureFraming.hint(
+            position: sample.position,
+            referenceHint: nil,
+            referenceMatchRequired: false
+        ) == .good,
+        sample.quality.isStable,
+        sample.quality.isSharp,
+        let landmarks = sample.landmarkOverlay else { return nil }
+        return baseline(from: landmarks)
+    }
+
+    /// Uses the same canonical box for the reference distance gate and the dot
+    /// rings. Otherwise a square baseline can ask the live camera to satisfy a
+    /// raw normalized face width from one crop while its dots target a different
+    /// aspect-filled width on screen.
+    func referencePosition(
+        preserving pose: FacePositionObservation
+    ) -> FacePositionObservation {
+        FacePositionObservation(
+            faceCount: pose.faceCount,
+            boundingBox: boundingBox,
+            yawDegrees: pose.yawDegrees,
+            rollDegrees: pose.rollDegrees
+        )
+    }
+
+    func previewPoint(
+        for point: CGPoint,
+        in previewSize: CGSize,
+        mirrored: Bool = true
+    ) -> CGPoint {
+        FaceLandmarkOverlay.previewPoint(
+            point,
+            sourceAspectRatio: sourceAspectRatio,
+            in: previewSize,
+            mirrored: mirrored
+        )
+    }
+}
+
+enum FaceDotAdjustment: Equatable, Sendable {
+    case moveLeft
+    case moveRight
+    case raisePhone
+    case lowerPhone
+    case align
+
+    var framingHint: FaceCaptureFramingHint {
+        switch self {
+        case .moveLeft: return .moveLeft
+        case .moveRight: return .moveRight
+        case .raisePhone: return .raisePhone
+        case .lowerPhone: return .lowerPhone
+        case .align: return .matchDots
+        }
+    }
+}
+
+/// Pure dot-to-ring alignment result. Errors are normalized by inter-eye
+/// distance, which keeps the threshold stable across screen sizes and camera
+/// resolutions.
+struct FaceDotAlignmentAssessment: Equatable, Sendable {
+    // These limits keep every live dot visually inside its 7-point target ring
+    // at the normal 50–70 point inter-eye span of the capture preview. The old
+    // 0.21 per-point allowance could approve a dot more than 12 points away.
+    static let maximumRMSError = 0.075
+    static let maximumPointError = 0.10
+
+    let matches: Bool
+    let rmsError: Double
+    let maximumError: Double
+    let adjustment: FaceDotAdjustment
+
+    static func assess(
+        live: FaceLandmarkOverlay?,
+        target: FaceDotTarget?,
+        previewSize: CGSize = CGSize(width: 300, height: 400)
+    ) -> FaceDotAlignmentAssessment? {
+        guard let live, let target,
+              previewSize.width > 0, previewSize.height > 0,
+              let targetLeft = target.anchors[.leftEye],
+              let targetRight = target.anchors[.rightEye] else { return nil }
+
+        let targetLeftDisplay = target.previewPoint(for: targetLeft, in: previewSize)
+        let targetRightDisplay = target.previewPoint(for: targetRight, in: previewSize)
+        let interEye = hypot(
+            Double(targetRightDisplay.x - targetLeftDisplay.x),
+            Double(targetRightDisplay.y - targetLeftDisplay.y)
+        )
+        guard interEye.isFinite, interEye > 1 else { return nil }
+
+        var squaredErrors: [Double] = []
+        var liveCentroid = CGPoint.zero
+        var targetCentroid = CGPoint.zero
+        for anchor in FaceLandmarkAnchor.allCases {
+            guard let livePoint = live.anchors[anchor],
+                  let targetPoint = target.anchors[anchor] else { return nil }
+            let liveDisplay = live.previewPoint(for: livePoint, in: previewSize)
+            let targetDisplay = target.previewPoint(for: targetPoint, in: previewSize)
+            let dx = Double(liveDisplay.x - targetDisplay.x) / interEye
+            let dy = Double(liveDisplay.y - targetDisplay.y) / interEye
+            squaredErrors.append(dx * dx + dy * dy)
+            liveCentroid.x += liveDisplay.x
+            liveCentroid.y += liveDisplay.y
+            targetCentroid.x += targetDisplay.x
+            targetCentroid.y += targetDisplay.y
+        }
+
+        let count = CGFloat(FaceLandmarkAnchor.allCases.count)
+        liveCentroid.x /= count
+        liveCentroid.y /= count
+        targetCentroid.x /= count
+        targetCentroid.y /= count
+        let rms = sqrt(squaredErrors.reduce(0, +) / Double(squaredErrors.count))
+        let maximum = sqrt(squaredErrors.max() ?? 0)
+        let matches = rms <= maximumRMSError && maximum <= maximumPointError
+
+        let horizontal = Double(liveCentroid.x - targetCentroid.x) / interEye
+        let vertical = Double(liveCentroid.y - targetCentroid.y) / interEye
+        let adjustment: FaceDotAdjustment
+        if abs(horizontal) > 0.10, abs(horizontal) >= abs(vertical) {
+            adjustment = horizontal > 0 ? .moveLeft : .moveRight
+        } else if abs(vertical) > 0.10 {
+            // Display y grows downward. If the face dots sit below their rings,
+            // lowering the phone makes the face rise in frame (and vice versa).
+            adjustment = vertical > 0 ? .lowerPhone : .raisePhone
+        } else {
+            adjustment = .align
+        }
+
+        return FaceDotAlignmentAssessment(
+            matches: matches,
+            rmsError: rms,
+            maximumError: maximum,
+            adjustment: adjustment
+        )
     }
 }
 
@@ -198,13 +420,20 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
 }
 
 /// One user-facing framing instruction. `.good` is the only state that may
-/// turn the viewfinder green or advance the automatic shutter.
+/// advance the automatic shutter. The viewfinder's green alignment state is
+/// deliberately computed before focus/stillness so green means exactly what
+/// its caption says: the dots and camera distance match.
 enum FaceCaptureFramingHint: Equatable, Sendable {
     case noFace
     case multipleFaces
     case center
     case closer
     case back
+    case moveLeft
+    case moveRight
+    case raisePhone
+    case lowerPhone
+    case matchDots
     case faceForward
     case improveLighting
     case holdStill
@@ -218,12 +447,36 @@ enum FaceCaptureFramingHint: Equatable, Sendable {
         case .center: return "Center your face"
         case .closer: return "Move a little closer"
         case .back: return "Move back a little"
+        case .moveLeft: return "Move your face slightly left"
+        case .moveRight: return "Move your face slightly right"
+        case .raisePhone: return "Raise the phone slightly"
+        case .lowerPhone: return "Lower the phone slightly"
+        case .matchDots: return "Tilt or turn until each dot sits in its ring"
         case .faceForward: return "Face the camera straight on"
         case .improveLighting: return "Use clear, even light on your face"
         case .holdStill: return "Hold still"
         case .focus: return "Hold still — letting the camera focus"
-        case .good: return "Position confirmed"
+        case .good: return "Dots aligned — hold still"
         }
+    }
+}
+
+/// Composes the two conditions represented by the sparse green overlay:
+/// repeatable framing/distance and all four live dots inside their target
+/// rings. Focus and hand-held stability are intentionally handled afterwards
+/// by `FaceCaptureFraming.readinessHint` and never change what green means.
+enum FaceOverlayReadiness {
+    static func alignmentHint(
+        framing: FaceCaptureFramingHint,
+        dots: FaceDotAlignmentAssessment?
+    ) -> FaceCaptureFramingHint {
+        guard framing == .good else { return framing }
+        guard let dots else { return .improveLighting }
+        return dots.matches ? .good : dots.adjustment.framingHint
+    }
+
+    static func isGreen(alignmentHint: FaceCaptureFramingHint) -> Bool {
+        alignmentHint == .good
     }
 }
 
@@ -248,6 +501,30 @@ enum FaceCaptureFraming {
     static let maximumReferenceYawDifference = 8.0
     static let maximumReferenceRollDifference = 6.0
 
+    /// Position and camera distance without requiring a straight-on head pose.
+    /// Skin's left and right captures intentionally turn the face, but still
+    /// need the same repeatable scale and centering as a front capture.
+    static func distanceHint(
+        position: FacePositionObservation?
+    ) -> FaceCaptureFramingHint {
+        guard let position, position.faceCount > 0 else { return .noFace }
+        guard position.faceCount == 1 else { return .multipleFaces }
+        guard let box = position.boundingBox,
+              box.width.isFinite, box.height.isFinite,
+              box.minX.isFinite, box.minY.isFinite else { return .noFace }
+
+        let edgeMargin = Double(min(box.minX, 1 - box.maxX, box.minY, 1 - box.maxY))
+        if edgeMargin < minimumEdgeMargin || Double(box.width) > maximumFaceWidth {
+            return .back
+        }
+        if Double(box.width) < minimumFaceWidth { return .closer }
+        if Double(abs(box.midX - 0.5)) > maximumHorizontalOffset
+            || Double(abs(box.midY - 0.5)) > maximumVerticalOffset {
+            return .center
+        }
+        return .good
+    }
+
     static func referenceHint(
         referenceFaceWidth: Double,
         currentFaceWidth: Double
@@ -265,7 +542,7 @@ enum FaceCaptureFraming {
 
     /// Matches the complete live face geometry to a saved reference. The old
     /// gate compared width alone, so a face could be far above, below, or to
-    /// one side of the ghost and still auto-capture. Scale, centre, and pose
+    /// one side of the guide and still auto-capture. Scale, centre, and pose
     /// now all have to reproduce the baseline closely.
     static func referenceHint(
         reference: FacePositionObservation,
@@ -348,20 +625,7 @@ enum FaceCaptureFraming {
             return .faceForward
         }
 
-        let edgeMargin = Double(min(box.minX, 1 - box.maxX, box.minY, 1 - box.maxY))
-        if edgeMargin < minimumEdgeMargin || Double(box.width) > maximumFaceWidth {
-            return .back
-        }
-        if Double(box.width) < minimumFaceWidth {
-            return .closer
-        }
-
-        if Double(abs(box.midX - 0.5)) > maximumHorizontalOffset
-            || Double(abs(box.midY - 0.5)) > maximumVerticalOffset {
-            return .center
-        }
-
-        return .good
+        return distanceHint(position: position)
     }
 
     private static func angleDifference(_ lhs: Double?, _ rhs: Double?) -> Double {

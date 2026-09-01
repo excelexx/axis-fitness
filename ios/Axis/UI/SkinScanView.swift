@@ -24,61 +24,96 @@ struct SkinScanView: View {
         var title: String {
             switch self {
             case .front: return "Face the camera"
-            case .left: return "Turn slightly left"
-            case .right: return "Turn slightly right"
+            case .left: return "Turn to either side"
+            case .right: return "Turn the other way"
             }
         }
 
         var hint: String {
             switch self {
             case .front: return "Straight on, eyes level with the lens."
-            case .left: return "About a quarter turn. This is the frame that sees your right cheek."
-            case .right: return "The same the other way, for the left cheek."
+            case .left: return "About a quarter turn. Hold that side when the dots appear."
+            case .right: return "Cross center and make the same quarter turn on the opposite side."
             }
         }
 
         var label: String {
             switch self {
             case .front: return "front"
-            case .left: return "left 45°"
-            case .right: return "right 45°"
+            case .left: return "side one"
+            case .right: return "opposite side"
             }
         }
     }
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @StateObject private var camera = CameraController()
     @State private var captured: [Pose: UIImage] = [:]
     @State private var pose: Pose = .front
     @State private var failure: String?
     @State private var photoPickerItem: PhotosPickerItem?
+    @State private var importTask: Task<Void, Never>?
+    @State private var importToken: UUID?
+    @State private var importingPose: Pose?
+    @State private var dotTargets: [Pose: FaceDotTarget] = [:]
+    @State private var capturedYaw: [Pose: Double] = [:]
+
+    struct CaptureLayoutMetrics: Equatable {
+        let minimumPreviewHeight: CGFloat
+        let panelHeight: CGFloat
+    }
 
     private var liveLandmarks: FaceLandmarkOverlay? {
         camera.liveFaceCaptureSample?.landmarkOverlay
     }
 
-    /// The three-angle scan intentionally accepts turned faces, so the
-    /// straight-on Face check-in gate is not appropriate here. Green means the
-    /// current facial landmarks are stable and sharp enough to follow; saved
-    /// images still pass through the authoritative analysis quality checks.
+    private var liveDotTarget: FaceDotTarget? { dotTargets[pose] }
+
+    private var isImporting: Bool { importToken != nil }
+
+    /// The shutter waits for a stable, sharp frame. Green is kept separate so
+    /// it means only that the four dots and camera distance are aligned.
     private var liveTrackingIsStable: Bool {
-        guard let sample = camera.liveFaceCaptureSample,
-              sample.position?.faceCount == 1,
-              sample.landmarkOverlay != nil else { return false }
-        return sample.quality.isStable && sample.quality.isSharp
+        liveTrackingHint == .good
+    }
+
+    private var liveOverlayIsAligned: Bool {
+        FaceOverlayReadiness.isGreen(alignmentHint: liveAlignmentHint)
+    }
+
+    private var liveAlignmentHint: FaceCaptureFramingHint {
+        guard let sample = camera.liveFaceCaptureSample else { return .noFace }
+        let distance = FaceCaptureFraming.distanceHint(position: sample.position)
+        guard distance == .good else { return distance }
+        guard poseIsReady(sample.position) else { return .faceForward }
+        let dots = FaceDotAlignmentAssessment.assess(
+            live: sample.landmarkOverlay,
+            target: liveDotTarget
+        )
+        return FaceOverlayReadiness.alignmentHint(framing: .good, dots: dots)
+    }
+
+    private var liveTrackingHint: FaceCaptureFramingHint {
+        return FaceCaptureFraming.readinessHint(
+            framing: liveAlignmentHint,
+            quality: camera.liveFaceCaptureSample?.quality
+        )
     }
 
     private var liveTrackingInstruction: String {
+        if let importingPose {
+            return "Checking the \(importingPose.label) photo…"
+        }
         guard camera.isRunning else { return "Starting camera…" }
         guard liveLandmarks != nil else { return "Finding facial landmarks…" }
-        guard let quality = camera.liveFaceCaptureSample?.quality else {
-            return "Hold still"
-        }
-        if !quality.isStable { return "Hold still" }
-        if !quality.isSharp { return "Hold still · focusing" }
-        return "Face mapped ✓"
+        guard poseIsReady(camera.liveFaceCaptureSample?.position) else { return pose.hint }
+        guard liveDotTarget != nil else { return "Setting the four target dots…" }
+        return liveTrackingHint == .good
+            ? "Dots aligned and distance confirmed"
+            : liveTrackingHint.instruction
     }
 
     var body: some View {
@@ -97,14 +132,52 @@ struct SkinScanView: View {
         }
         .module(.face)
         .onAppear { camera.start() }
-        .onDisappear { camera.stop() }
+        .onDisappear {
+            cancelImport()
+            camera.stop()
+        }
+        .onReceive(camera.$liveFaceCaptureSample) { sample in
+            guard dotTargets[pose] == nil,
+                  let sample,
+                  poseIsReady(sample.position),
+                  FaceCaptureFraming.distanceHint(position: sample.position) == .good,
+                  sample.quality.isStable,
+                  sample.quality.isSharp,
+                  let landmarks = sample.landmarkOverlay else { return }
+            dotTargets[pose] = FaceDotTarget.baseline(from: landmarks)
+        }
     }
 
     // MARK: - Capture
 
     private var capture: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .bottom) {
+        GeometryReader { geometry in
+            let metrics = Self.captureLayoutMetrics(
+                availableHeight: geometry.size.height,
+                accessibilitySize: dynamicTypeSize.isAccessibilitySize
+            )
+
+            VStack(spacing: 0) {
+                cameraStage
+                    .frame(minHeight: metrics.minimumPreviewHeight, maxHeight: .infinity)
+
+                ScrollView {
+                    captureControls
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: metrics.panelHeight)
+                .background(Tokens.bg)
+            }
+        }
+        .background(Tokens.bg)
+        .onChange(of: photoPickerItem) { _, item in
+            guard let item else { return }
+            beginImport(item)
+        }
+    }
+
+    private var cameraStage: some View {
+        ZStack(alignment: .bottom) {
                 Tokens.cameraBg
                 if camera.isUnavailable {
                     VStack(spacing: 10) {
@@ -122,10 +195,11 @@ struct SkinScanView: View {
                 } else {
                     CameraPreviewView(session: camera.session)
 
-                    if let liveLandmarks {
+                    if liveLandmarks != nil || liveDotTarget != nil {
                         FaceLandmarkScanOverlay(
                             landmarks: liveLandmarks,
-                            isReady: liveTrackingIsStable,
+                            target: liveDotTarget,
+                            isReady: liveOverlayIsAligned,
                             readyColor: Color(hex: 0x34C759)
                         )
                         .allowsHitTesting(false)
@@ -144,12 +218,15 @@ struct SkinScanView: View {
                         .accessibilityValue(liveTrackingInstruction)
                 }
             }
-            // Apply the same safe-area expansion to preview and landmarks so
-            // their coordinate systems stay locked behind the navigation bar.
-            .ignoresSafeArea(edges: .top)
-            .frame(maxHeight: .infinity)
+        // Apply the same safe-area expansion to preview and landmarks so their
+        // coordinate systems stay locked behind the navigation bar. Its height
+        // is owned by the outer layout, so scrolling instructions cannot resize
+        // the camera.
+        .ignoresSafeArea(edges: .top)
+    }
 
-            VStack(alignment: .leading, spacing: 12) {
+    private var captureControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                     ForEach(Pose.allCases) { step in
                         Capsule()
@@ -164,6 +241,11 @@ struct SkinScanView: View {
                     .font(AxisFont.text(13, .medium))
                     .foregroundStyle(Tokens.textMuted2)
 
+                Text("Match each solid dot to its ring. Green confirms the dots and distance; keep still until Capture activates.")
+                    .font(AxisFont.text(11.5, .medium))
+                    .foregroundStyle(Tokens.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Text("Bare skin, no makeup, and the same light every time. Anything on the surface is measured instead of your skin, and the scan will say so rather than guess.")
                     .font(AxisFont.text(12, .medium))
                     .foregroundStyle(Tokens.textFaint)
@@ -171,15 +253,44 @@ struct SkinScanView: View {
                 PrimaryButton(title: captured.count == Pose.allCases.count - 1 ? "Capture and measure" : "Capture") {
                     take()
                 }
-                .disabled(camera.isUnavailable || !camera.isRunning)
+                .disabled(
+                    camera.isUnavailable
+                        || !camera.isRunning
+                        || !liveTrackingIsStable
+                        || isImporting
+                )
+                .frame(maxWidth: Tokens.actionMaxWidth)
+                .frame(maxWidth: .infinity, alignment: .center)
 
                 PhotosPicker(selection: $photoPickerItem, matching: .images) {
-                    Text("Import a photograph instead")
-                        .font(AxisFont.text(13, .bold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Group {
+                        if let importingPose {
+                            ProgressView("Checking \(importingPose.label) photo…")
+                        } else {
+                            Text("Import a photograph instead")
+                        }
+                    }
+                    .font(AxisFont.text(13, .bold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Module.face.accent.accent)
+                .disabled(isImporting)
+
+                if let previousPose = previousCapturedPose {
+                    Button {
+                        retake(previousPose)
+                    } label: {
+                        Label("Retake \(previousPose.label)", systemImage: "arrow.counterclockwise")
+                            .font(AxisFont.text(12.5, .bold))
+                            .frame(minHeight: 40)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Module.face.accent.deep)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(isImporting)
+                    .accessibilityHint("Removes that angle and returns to its camera guide")
+                }
 
                 if let failure {
                     Text(failure)
@@ -192,35 +303,233 @@ struct SkinScanView: View {
             .frame(maxWidth: Tokens.readableMaxWidth)
             .frame(maxWidth: .infinity)
             .background(Tokens.bg)
-        }
-        .background(Tokens.bg)
-        .onChange(of: photoPickerItem) { _, item in
-            guard let item else { return }
-            Task { await importPhoto(item) }
-        }
     }
 
     private func take() {
-        guard let image = camera.capture() else {
+        let capturedPose = pose
+        guard !isImporting,
+              liveTrackingIsStable,
+              let sample = camera.liveFaceCaptureSample,
+              let image = camera.capture(analysedSampleID: sample.id) else {
             failure = "That frame could not be read. Try again."
             return
         }
-        record(image)
+        record(image, for: capturedPose, yawDegrees: sample.position?.yawDegrees)
     }
 
-    private func importPhoto(_ item: PhotosPickerItem) async {
-        defer { photoPickerItem = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data) else {
+    private func poseIsReady(_ position: FacePositionObservation?) -> Bool {
+        Self.poseIsReady(
+            position,
+            for: pose,
+            firstSideYaw: capturedYaw[.left]
+        )
+    }
+
+    static func poseIsReady(
+        _ position: FacePositionObservation?,
+        for pose: Pose,
+        firstSideYaw: Double?
+    ) -> Bool {
+        guard let position,
+              position.faceCount == 1 else { return false }
+        guard let yaw = position.yawDegrees,
+              let roll = position.rollDegrees else { return false }
+        guard yaw.isFinite, roll.isFinite, abs(roll) <= 8 else { return false }
+        switch pose {
+        case .front:
+            return abs(yaw) <= 10
+        case .left:
+            return abs(yaw) >= 10 && abs(yaw) <= 32
+        case .right:
+            guard abs(yaw) >= 10, abs(yaw) <= 32,
+                  let firstSideYaw,
+                  firstSideYaw.isFinite,
+                  abs(firstSideYaw) >= 10 else { return false }
+            return yaw * firstSideYaw < 0
+        }
+    }
+
+    static func importValidationError(
+        _ position: FacePositionObservation?,
+        for pose: Pose,
+        firstSideYaw: Double?
+    ) -> String? {
+        guard let position, position.faceCount > 0 else {
+            return "No face was found in that photograph. Choose a clear photo with your full face visible."
+        }
+        guard position.faceCount == 1 else {
+            return "Choose a photograph with only one face."
+        }
+        guard let yaw = position.yawDegrees,
+              let roll = position.rollDegrees,
+              yaw.isFinite,
+              roll.isFinite else {
+            return "Axis could not read the head angle in that photograph. Choose a clearer photo."
+        }
+        guard abs(roll) <= 8 else {
+            return "Choose a photograph with your eyes level and the phone upright."
+        }
+        guard poseIsReady(position, for: pose, firstSideYaw: firstSideYaw) else {
+            switch pose {
+            case .front:
+                return "Choose a straight-on photograph for the front angle."
+            case .left:
+                return "Choose a quarter-turn photograph from either side."
+            case .right:
+                guard let firstSideYaw,
+                      firstSideYaw.isFinite,
+                      abs(firstSideYaw) >= 10 else {
+                    return "Retake side one before adding the opposite side."
+                }
+                if abs(yaw) < 10 || abs(yaw) > 32 {
+                    return "Choose a similar quarter turn for the opposite side."
+                }
+                return "Choose the opposite side from side one."
+            }
+        }
+        return nil
+    }
+
+    static func captureLayoutMetrics(
+        availableHeight: CGFloat,
+        accessibilitySize: Bool
+    ) -> CaptureLayoutMetrics {
+        let height = max(0, availableHeight)
+        guard height > 0 else {
+            return CaptureLayoutMetrics(minimumPreviewHeight: 0, panelHeight: 0)
+        }
+
+        // On short screens the preview keeps nearly half the available height.
+        // Larger accessibility text gets a taller, independently scrolling
+        // instruction panel without ever resizing the live camera while it
+        // scrolls.
+        let minimumPreview = min(accessibilitySize ? 180 : 220, height * 0.48)
+        let preferredPanel = min(
+            height * (accessibilitySize ? 0.56 : 0.44),
+            accessibilitySize ? 520 : 420
+        )
+        let maximumPanel = max(0, height - minimumPreview)
+        let minimumPanel = min(220, height * 0.52)
+        let panel = min(max(preferredPanel, minimumPanel), maximumPanel)
+        return CaptureLayoutMetrics(
+            minimumPreviewHeight: minimumPreview,
+            panelHeight: panel
+        )
+    }
+
+    private var previousCapturedPose: Pose? {
+        guard let currentIndex = Pose.allCases.firstIndex(of: pose),
+              currentIndex > 0 else { return nil }
+        return Pose.allCases.prefix(currentIndex).reversed().first {
+            captured[$0] != nil
+        }
+    }
+
+    private func beginImport(_ item: PhotosPickerItem) {
+        guard importTask == nil, importToken == nil else {
+            photoPickerItem = nil
+            return
+        }
+
+        let requestedPose = pose
+        let token = UUID()
+        failure = nil
+        importingPose = requestedPose
+        importToken = token
+        importTask = Task { @MainActor in
+            await importPhoto(item, for: requestedPose, token: token)
+        }
+    }
+
+    @MainActor
+    private func importPhoto(
+        _ item: PhotosPickerItem,
+        for requestedPose: Pose,
+        token: UUID
+    ) async {
+        defer { finishImport(token: token) }
+
+        let data: Data
+        do {
+            guard let loaded = try await item.loadTransferable(type: Data.self) else {
+                guard importToken == token else { return }
+                failure = "That photograph could not be read."
+                return
+            }
+            data = loaded
+        } catch is CancellationError {
+            return
+        } catch {
+            guard importToken == token else { return }
             failure = "That photograph could not be read."
             return
         }
-        record(image)
+
+        guard !Task.isCancelled,
+              importToken == token,
+              importingPose == requestedPose,
+              pose == requestedPose else { return }
+        guard let image = UIImage(data: data) else {
+            failure = "That photograph could not be read."
+            return
+        }
+
+        let position = FacePositionDetector.observe(in: image)
+        if let validationError = Self.importValidationError(
+            position,
+            for: requestedPose,
+            firstSideYaw: capturedYaw[.left]
+        ) {
+            failure = validationError
+            return
+        }
+
+        record(image, for: requestedPose, yawDegrees: position?.yawDegrees)
     }
 
-    private func record(_ image: UIImage) {
+    @MainActor
+    private func finishImport(token: UUID) {
+        guard importToken == token else { return }
+        importToken = nil
+        importingPose = nil
+        importTask = nil
+        photoPickerItem = nil
+    }
+
+    private func cancelImport() {
+        importTask?.cancel()
+        importTask = nil
+        importToken = nil
+        importingPose = nil
+        photoPickerItem = nil
+    }
+
+    private func retake(_ retakePose: Pose) {
+        guard !isImporting,
+              let index = Pose.allCases.firstIndex(of: retakePose) else { return }
+        for affectedPose in Pose.allCases.dropFirst(index) {
+            captured.removeValue(forKey: affectedPose)
+            capturedYaw.removeValue(forKey: affectedPose)
+            dotTargets.removeValue(forKey: affectedPose)
+        }
         failure = nil
-        captured[pose] = image
+        pose = retakePose
+    }
+
+    private func record(
+        _ image: UIImage,
+        for recordedPose: Pose,
+        yawDegrees: Double?
+    ) {
+        guard recordedPose == pose, captured[recordedPose] == nil else {
+            failure = "That angle changed before the photograph finished loading. Try again."
+            return
+        }
+        failure = nil
+        captured[recordedPose] = image
+        if let yawDegrees, yawDegrees.isFinite {
+            capturedYaw[recordedPose] = yawDegrees
+        }
 
         if let next = Pose.allCases.first(where: { captured[$0] == nil }) {
             pose = next

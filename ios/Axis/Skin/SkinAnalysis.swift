@@ -133,6 +133,13 @@ struct SkinProfile: Codable, Equatable, Sendable {
     /// The extractor's output, in `SkinFeature` order.
     var features: [Double]
     var measuredAt: Date
+    /// The signs the capture-quality gate allowed this scan to report.
+    ///
+    /// `nil` is deliberately different from an empty array. A missing key means
+    /// the profile predates reportability persistence, so every stored severity
+    /// retains its legacy behaviour. An empty array is a newer scan that could
+    /// not support any sign.
+    var reportableSignKeys: [String]?
 
     /// Every field decodes from an older build's vault: `Codable` maps a missing
     /// key to nil, and this type is only ever read through an optional.
@@ -142,7 +149,8 @@ struct SkinProfile: Codable, Equatable, Sendable {
         confidence: Double,
         severities: [String: Int],
         features: [Double],
-        measuredAt: Date
+        measuredAt: Date,
+        reportableSignKeys: [String]? = nil
     ) {
         self.code = code
         self.primary = primary
@@ -150,6 +158,19 @@ struct SkinProfile: Codable, Equatable, Sendable {
         self.severities = severities
         self.features = features
         self.measuredAt = measuredAt
+        self.reportableSignKeys = reportableSignKeys
+    }
+
+    /// `nil` preserves profiles recorded before this metadata existed; a
+    /// present allow-list is authoritative even when it is empty.
+    var persistedReportableSigns: Set<SkinSign>? {
+        guard let reportableSignKeys else { return nil }
+        return Set(reportableSignKeys.compactMap(SkinSign.init(rawValue:)))
+    }
+
+    func wasReportable(_ sign: SkinSign) -> Bool {
+        guard let reportableSignKeys else { return true }
+        return reportableSignKeys.contains(sign.rawValue)
     }
 }
 
@@ -214,6 +235,10 @@ struct SkinAnalysisResult: Sendable {
     /// still compiles. See `NoiseHarvest`.
     var harvestAsk = false
 
+    /// Reportability restored from a persisted profile. Live analyses leave
+    /// this nil and derive suppression from their quality reports instead.
+    var persistedReportableSigns: Set<SkinSign>? = nil
+
     /// Signs no frame in this capture set could support.
     ///
     /// Empty when no frame was assessed — an unassessed capture asserts
@@ -233,6 +258,9 @@ struct SkinAnalysisResult: Sendable {
     /// gate, and STATE.md records what happens when a rule is available but not
     /// the obvious thing to call.
     var reportableSigns: [SkinSignScore] {
+        if let persistedReportableSigns {
+            return signs.filter { persistedReportableSigns.contains($0.sign) }
+        }
         let blocked = qualityBlockedSigns
         guard !blocked.isEmpty else { return signs }
         return signs.filter { !blocked.contains($0.sign) }
@@ -242,13 +270,18 @@ struct SkinAnalysisResult: Sendable {
         guard measured, let skinType else { return nil }
         var severities: [String: Int] = [:]
         for score in signs { severities[score.sign.rawValue] = score.severity }
+        let reportable = Set(reportableSigns.map(\.sign))
+        let reportableSignKeys = SkinSign.allCases
+            .filter { reportable.contains($0) }
+            .map(\.rawValue)
         return SkinProfile(
             code: skinType.code,
             primary: skinType.primary,
             confidence: skinType.primaryConfidence,
             severities: severities,
             features: vector.values.map { ($0 * 10_000).rounded() / 10_000 },
-            measuredAt: Date()
+            measuredAt: Date(),
+            reportableSignKeys: reportableSignKeys
         )
     }
 }
@@ -513,7 +546,7 @@ enum SkinAnalysis {
         let routine = SkinRoutines.build(type: skinType, signs: signs, preferences: preferences)
         let priorities = SkinSigns.ranked(signs, limit: 5)
 
-        return SkinAnalysisResult(
+        var rebuilt = SkinAnalysisResult(
             measured: true, blocked: false, reliability: [], frames: [],
             vector: vector, prediction: prediction, skinType: skinType,
             signs: signs, priorities: priorities, routine: routine,
@@ -523,6 +556,8 @@ enum SkinAnalysis {
             summary: summary(type: skinType, priorities: priorities, signs: signs, routine: routine),
             confidence: profile.confidence
         )
+        rebuilt.persistedReportableSigns = profile.persistedReportableSigns
+        return rebuilt
     }
 
     // MARK: - Merging

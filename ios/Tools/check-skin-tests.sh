@@ -38,9 +38,10 @@ for file in AxisTests/Skin*.swift AxisTests/QualityFixtures.swift; do
   case "$file" in *"SkinAnalysisCoordinatorTests.swift") continue ;; esac
   out="$WORK/$(basename "$file")"
   # `@testable import Axis` goes: there is no Axis module here, the sources are
-  # compiled alongside the tests as one module instead. `import XCTest` goes
-  # too, and Tools/XCTestShim.swift stands in for it — see that file for why.
-  sed -e 's/^@testable import Axis$//' -e 's/^import XCTest$//' "$file" > "$out"
+  # compiled alongside the tests as one module instead. Tools/XCTestShim.swift
+  # stands in for XCTest, but Foundation must remain visible in each processed
+  # test file because XCTest normally re-exports `Date`, `Data`, and friends.
+  sed -e 's/^@testable import Axis$//' -e 's/^import XCTest$/import Foundation/' "$file" > "$out"
   SOURCES+=("$out")
 done
 # SkinAnalysis attaches a QualityReport to every reading. NoiseStore is left

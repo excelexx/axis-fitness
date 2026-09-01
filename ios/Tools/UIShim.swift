@@ -1,8 +1,8 @@
 // A minimal stand-in for the iOS-only surface the Skin screens touch, used only
 // by Tools/check-skin-ui.sh.
 //
-// The design system and the readout are SwiftUI, and SwiftUI exists on macOS —
-// so almost all of that code can be compiled on a machine with no Xcode. What
+// The design system and capture surface are SwiftUI, and SwiftUI exists on
+// macOS — so almost all of that code can be compiled on a machine with no Xcode. What
 // stands in the way is a handful of symbols: `UIFont`, which `AxisFont` uses
 // only to ask whether a face is registered; two navigation modifiers that are
 // iOS-only; and the account plumbing the screen reads its data through.
@@ -94,27 +94,143 @@ struct FacePositionObservation: Equatable, Sendable {
     let rollDegrees: Double?
 }
 
+enum FaceLandmarkAnchor: String, CaseIterable, Hashable, Sendable {
+    case leftEye
+    case rightEye
+    case nose
+    case mouth
+}
+
 /// Mirrors Axis/Face/FaceAutoCapture.swift
 ///
-/// Added when `main` published live landmark overlays: `SkinScanView` reads
-/// `camera.liveFaceCaptureSample?.landmarkOverlay`, and without these three
-/// types the skin-UI gate could not compile it. `make skin` was red on `main`
-/// for exactly this reason — the shim is a second copy of a declaration, and a
-/// copy that nothing compares to its original drifts.
+/// The capture guide deliberately exposes only four semantic anchors. The
+/// earlier polyline and mesh shim could let SkinScanView compile against an API
+/// that no longer existed in the app.
 struct FaceLandmarkOverlay: Equatable, Sendable {
-    struct Polyline: Equatable, Sendable {
-        let points: [CGPoint]
-        let closesPath: Bool
-    }
-
     static let minimumObservationConfidence = 0.55
 
-    let featureLines: [Polyline]
-    let meshLines: [Polyline]
-    let keyPoints: [CGPoint]
+    let anchors: [FaceLandmarkAnchor: CGPoint]
     let boundingBox: CGRect
     let sourceAspectRatio: Double
     let observationConfidence: Double
+
+    var keyPoints: [CGPoint] {
+        FaceLandmarkAnchor.allCases.compactMap { anchors[$0] }
+    }
+}
+
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+struct FaceDotTarget: Equatable, Sendable {
+    let anchors: [FaceLandmarkAnchor: CGPoint]
+    let boundingBox: CGRect
+    let sourceAspectRatio: Double
+
+    init(_ overlay: FaceLandmarkOverlay) {
+        anchors = overlay.anchors
+        boundingBox = overlay.boundingBox
+        sourceAspectRatio = overlay.sourceAspectRatio
+    }
+
+    static func baseline(from overlay: FaceLandmarkOverlay) -> FaceDotTarget? {
+        FaceDotTarget(overlay)
+    }
+}
+
+enum FaceDotAdjustment: Equatable, Sendable {
+    case moveLeft
+    case moveRight
+    case raisePhone
+    case lowerPhone
+    case align
+
+    var framingHint: FaceCaptureFramingHint {
+        switch self {
+        case .moveLeft: return .moveLeft
+        case .moveRight: return .moveRight
+        case .raisePhone: return .raisePhone
+        case .lowerPhone: return .lowerPhone
+        case .align: return .matchDots
+        }
+    }
+}
+
+/// Mirrors Axis/Face/FaceAutoCapture.swift
+struct FaceDotAlignmentAssessment: Equatable, Sendable {
+    static let maximumRMSError = 0.075
+    static let maximumPointError = 0.10
+
+    let matches: Bool
+    let rmsError: Double
+    let maximumError: Double
+    let adjustment: FaceDotAdjustment
+
+    static func assess(
+        live: FaceLandmarkOverlay?,
+        target: FaceDotTarget?,
+        previewSize: CGSize = CGSize(width: 300, height: 400)
+    ) -> FaceDotAlignmentAssessment? {
+        guard live != nil, target != nil,
+              previewSize.width > 0, previewSize.height > 0 else { return nil }
+        return FaceDotAlignmentAssessment(
+            matches: true,
+            rmsError: 0,
+            maximumError: 0,
+            adjustment: .align
+        )
+    }
+}
+
+enum FaceCaptureFramingHint: Equatable, Sendable {
+    case noFace
+    case multipleFaces
+    case center
+    case closer
+    case back
+    case moveLeft
+    case moveRight
+    case raisePhone
+    case lowerPhone
+    case matchDots
+    case faceForward
+    case improveLighting
+    case holdStill
+    case focus
+    case good
+
+    var instruction: String {
+        switch self {
+        case .noFace: return "Place your face in the frame"
+        case .multipleFaces: return "Only one face in the frame"
+        case .center: return "Center your face"
+        case .closer: return "Move a little closer"
+        case .back: return "Move back a little"
+        case .moveLeft: return "Move slightly left"
+        case .moveRight: return "Move slightly right"
+        case .raisePhone: return "Raise the phone slightly"
+        case .lowerPhone: return "Lower the phone slightly"
+        case .matchDots: return "Tilt or turn until each dot sits in its ring"
+        case .faceForward: return "Face the camera straight on"
+        case .improveLighting: return "Use clear, even light on your face"
+        case .holdStill: return "Hold still"
+        case .focus: return "Hold still — letting the camera focus"
+        case .good: return "Dots aligned — hold still"
+        }
+    }
+}
+
+enum FaceOverlayReadiness {
+    static func alignmentHint(
+        framing: FaceCaptureFramingHint,
+        dots: FaceDotAlignmentAssessment?
+    ) -> FaceCaptureFramingHint {
+        guard framing == .good else { return framing }
+        guard let dots else { return .improveLighting }
+        return dots.matches ? .good : dots.adjustment.framingHint
+    }
+
+    static func isGreen(alignmentHint: FaceCaptureFramingHint) -> Bool {
+        alignmentHint == .good
+    }
 }
 
 /// Mirrors Axis/Face/FaceAutoCapture.swift
@@ -135,6 +251,24 @@ struct FaceCaptureFrameQuality: Equatable, Sendable {
     }
 }
 
+enum FaceCaptureFraming {
+    static func distanceHint(
+        position: FacePositionObservation?
+    ) -> FaceCaptureFramingHint {
+        guard let position, position.faceCount > 0 else { return .noFace }
+        return position.faceCount == 1 ? .good : .multipleFaces
+    }
+
+    static func readinessHint(
+        framing: FaceCaptureFramingHint,
+        quality: FaceCaptureFrameQuality?
+    ) -> FaceCaptureFramingHint {
+        guard framing == .good else { return framing }
+        guard let quality, quality.isStable else { return .holdStill }
+        return quality.isSharp ? .good : .focus
+    }
+}
+
 /// Mirrors Axis/Face/FaceAutoCapture.swift
 struct FaceCaptureFrameSample: Equatable, Sendable {
     let id: Int
@@ -148,11 +282,16 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
 /// not compile. No `Mirrors` marker: it is a view, and only its call shape
 /// matters here.
 struct FaceLandmarkScanOverlay: View {
-    let landmarks: FaceLandmarkOverlay
+    let landmarks: FaceLandmarkOverlay?
+    let target: FaceDotTarget?
     let isReady: Bool
     let readyColor: Color
 
     var body: some View { Color.clear }
+}
+
+enum FacePositionDetector {
+    static func observe(in image: UIImage) -> FacePositionObservation? { nil }
 }
 
 /// Mirrors `CameraController`'s public surface exactly. If the real one gains a
@@ -176,6 +315,7 @@ final class CameraController: NSObject, ObservableObject {
     func start() {}
     func stop() {}
     func capture() -> UIImage? { nil }
+    func capture(analysedSampleID: Int) -> UIImage? { nil }
 }
 
 struct CameraPreviewView: View {
@@ -185,7 +325,7 @@ struct CameraPreviewView: View {
 
 // MARK: - Account plumbing
 
-/// Only what `SkinView` and `SkinStore` actually reach for.
+/// Only what `SkinStore` and the repeatability helpers actually reach for.
 final class AccountStore {
     private var data = AccountStoreData()
 

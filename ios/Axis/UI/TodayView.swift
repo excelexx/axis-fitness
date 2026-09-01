@@ -62,9 +62,19 @@ struct TrackerListView: View {
     @State private var showingCreateGoal = false
     @State private var scanTargetId: String?
     @State private var showingScanTargetPicker = false
-    @State private var showingNoGoalAlert = false
-    @State private var showingSkinAnalysis = false
-    @State private var latestSkinCode: String?
+    @State private var showingSkinScan = false
+    @State private var showingHarvestAsk = false
+    @State private var showingHarvestWriteError = false
+    @State private var harvestWriteError: String?
+    @State private var harvestRetryForever: Bool?
+    @State private var faceScreenVisible = false
+    @State private var pendingSkinScroll = false
+    @State private var dashboardPanel: FaceDashboardPanel = .stats
+    @State private var skinReading: SkinAnalysisResult?
+    @State private var latestSkinProfile: SkinProfile?
+    @State private var skinHistory: [SkinProfile] = []
+    @State private var skinLoaded = false
+    @State private var skinLoadError: String?
     @State private var photoThumbnails: [String: UIImage] = [:]
     @State private var photoThumbnailFailures: Set<String> = []
     @State private var loadingPhotoThumbnailIDs: Set<String> = []
@@ -107,7 +117,8 @@ struct TrackerListView: View {
     // module tabs does not read as crossing between two apps.
     var body: some View {
         NavigationStack {
-            ScrollView {
+            ScrollViewReader { proxy in
+                ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(scope.title)
                         .font(AxisFont.display(31, .heavy))
@@ -124,22 +135,6 @@ struct TrackerListView: View {
                     }
 
                     dashboardContent
-
-                    // Skin analysis answers a different question from a goal:
-                    // what the skin is like, rather than whether one focus
-                    // changed. Keep it distinct, but inside the same dashboard
-                    // hierarchy as Body's secondary destinations.
-                    if scope == .all {
-                        SectionLabel("Skin")
-                        NavigationLink {
-                            SkinView()
-                        } label: {
-                            skinCard
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Skin analysis, \(skinSubtitle)")
-                        .accessibilityHint("Opens your skin type, readings and routine")
-                    }
                 }
                 .padding(.horizontal, Tokens.screenPad)
                 .padding(.top, 18)
@@ -147,56 +142,156 @@ struct TrackerListView: View {
                 .frame(maxWidth: Tokens.readableMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .background(Tokens.bg)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationBarHidden(true)
-            .fullScreenCover(isPresented: $showingCreateGoal) {
-                CreateFaceGoalView { _ in
-                    reload()
-                }
-            }
-            .navigationDestination(item: $scanTargetId) { targetId in
-                FaceCheckView(targetId: targetId, onChanged: reload)
-            }
-            .navigationDestination(isPresented: $showingSkinAnalysis) {
-                SkinView()
-            }
-            .confirmationDialog(
-                "Choose a goal to scan",
-                isPresented: $showingScanTargetPicker,
-                titleVisibility: .visible
-            ) {
-                ForEach(rows) { row in
-                    Button(row.target.label) {
-                        scanTargetId = row.target.id
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .background(Tokens.bg)
+                .scrollDismissesKeyboard(.interactively)
+                .navigationBarHidden(true)
+                .fullScreenCover(isPresented: $showingCreateGoal) {
+                    CreateFaceGoalView { _ in
+                        reload()
                     }
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Your new photo will be added to the goal you choose.")
+                .navigationDestination(item: $scanTargetId) { targetId in
+                    FaceCheckView(targetId: targetId, onChanged: reload)
+                }
+                .confirmationDialog(
+                    "Start a new scan",
+                    isPresented: $showingScanTargetPicker,
+                    titleVisibility: .visible
+                ) {
+                    Button("Skin analysis · 3 angles") {
+                        showingSkinScan = true
+                    }
+                    .disabled(model.skinAnalysis.phase.isRunning)
+                    ForEach(rows) { row in
+                        Button("Face · \(row.target.label)") {
+                            scanTargetId = row.target.id
+                        }
+                    }
+                    if rows.isEmpty {
+                        Button("Set a Face goal") {
+                            showingCreateGoal = true
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Choose a three-angle skin reading or add a photo to one Face goal.")
+                }
+                .fullScreenCover(isPresented: $showingSkinScan) {
+                    SkinScanView()
+                }
+                .confirmationDialog(
+                    NoiseHarvest.askTitle,
+                    isPresented: $showingHarvestAsk,
+                    titleVisibility: .visible
+                ) {
+                    Button("Take a second photo") {
+                        guard !model.skinAnalysis.phase.isRunning else { return }
+                        showingSkinScan = true
+                    }
+                    Button(NoiseHarvest.askDecline) {
+                        Task { await declineHarvest(forever: false) }
+                    }
+                    Button(NoiseHarvest.askDeclineForever) {
+                        Task { await declineHarvest(forever: true) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(NoiseHarvest.askBody)
+                }
+                .alert("Couldn’t save that choice", isPresented: $showingHarvestWriteError) {
+                    Button("Try again") {
+                        guard let forever = harvestRetryForever else { return }
+                        Task { await declineHarvest(forever: forever) }
+                    }
+                    Button("Not now", role: .cancel) {}
+                } message: {
+                    Text(harvestWriteError ?? "Your local record could not be updated. Try again.")
+                }
+                .task {
+                    await reload()
+                    presentPendingHarvestAsk()
+                }
+                .refreshable { await reload() }
+                .onReceive(model.skinAnalysis.$completionRevision.dropFirst()) { _ in
+                    if faceScreenVisible { presentPendingHarvestAsk() }
+                    Task { await reloadSkin() }
+                }
+                .onAppear {
+                    faceScreenVisible = true
+                    presentPendingHarvestAsk()
+                }
+                .onDisappear { faceScreenVisible = false }
+                .onChange(of: skinAnalysisRequested, initial: true) { _, requested in
+                    guard requested else { return }
+                    consumeSkinAnalysisRequest()
+                    scrollToSkinDashboard(using: proxy)
+                }
+                .onChange(of: loaded) { _, nowLoaded in
+                    guard nowLoaded, pendingSkinScroll else { return }
+                    scrollToSkinDashboard(using: proxy)
+                }
             }
-            .alert("Set a goal first", isPresented: $showingNoGoalAlert) {
-                Button("Set a goal") { showingCreateGoal = true }
-                Button("Not now", role: .cancel) {}
-            } message: {
-                Text("A scan needs a goal so Axis knows which progress history it belongs to.")
-            }
-            .task { await reload() }
-            .refreshable { await reload() }
         }
         .module(scope.module)
         .onChange(of: goalCreationRequested, initial: true) { _, requested in
             if requested { consumeGoalCreationRequest() }
         }
-        .onChange(of: skinAnalysisRequested, initial: true) { _, requested in
-            if requested { consumeSkinAnalysisRequest() }
-        }
     }
 
     @ViewBuilder
     private var dashboardContent: some View {
+        if scope == .all {
+            faceDashboardContent
+        } else {
+            todayContent
+        }
+    }
+
+    @ViewBuilder
+    private var faceDashboardContent: some View {
+        if !loaded {
+            loadingContent
+        } else {
+            if let loadError {
+                LocalHistoryFailure(message: loadError) {
+                    Task { await reload() }
+                }
+            } else if rows.isEmpty {
+                SectionLabel("Active goals")
+                FaceDashboardNoDataCard(
+                    title: "No goals yet",
+                    detail: "Set a specific Face goal to start a photo progress history.",
+                    systemImage: "scope"
+                )
+            } else {
+                goalSummary
+            }
+
+            FaceSkinDashboard(
+                panel: $dashboardPanel,
+                reading: skinReading,
+                latestScanResult: model.skinAnalysis.lastResult,
+                profile: latestSkinProfile,
+                history: skinHistory,
+                loaded: skinLoaded,
+                loadError: skinLoadError,
+                photoCollections: photoCollections,
+                vault: model.store,
+                skinScanEnabled: !model.skinAnalysis.phase.isRunning,
+                onSkinScan: {
+                    guard !model.skinAnalysis.phase.isRunning else { return }
+                    showingSkinScan = true
+                },
+                onSkinDataChanged: reload
+            )
+            .id("face-skin-dashboard")
+        }
+    }
+
+    @ViewBuilder
+    private var todayContent: some View {
         if !loaded {
             loadingContent
         } else if let loadError {
@@ -213,49 +308,19 @@ struct TrackerListView: View {
             )
         } else {
             goalSummary
-
             SectionLabel("Photos")
             photoSummary
         }
     }
 
-    private var skinCard: some View {
-        Card(style: .tint) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Skin analysis")
-                        .font(AxisFont.display(20, .heavy))
-                    Text(skinSubtitle)
-                        .font(AxisFont.text(13, .medium))
-                        .foregroundStyle(Tokens.textMuted2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Module.face.accent.deep)
-                    .accessibilityHidden(true)
-            }
+    private var photoCollections: [FacePhotoCollection] {
+        rows.map {
+            FacePhotoCollection(target: $0.target, checkIns: $0.checkIns)
         }
-    }
-
-    private var skinSubtitle: String {
-        if !loaded { return "Opening your protected skin history…" }
-        guard let code = latestSkinCode else {
-            return "No reading yet — scan on bare skin to build one"
-        }
-        return "\(code) · type, fourteen readings and a plan"
     }
 
     private func startScan() {
-        switch rows.count {
-        case 0:
-            showingNoGoalAlert = true
-        case 1:
-            scanTargetId = rows[0].target.id
-        default:
-            showingScanTargetPicker = true
-        }
+        showingScanTargetPicker = true
     }
 
     private func consumeGoalCreationRequest() {
@@ -267,7 +332,52 @@ struct TrackerListView: View {
     private func consumeSkinAnalysisRequest() {
         guard skinAnalysisRequested else { return }
         skinAnalysisRequested = false
-        showingSkinAnalysis = true
+        dashboardPanel = .stats
+        pendingSkinScroll = true
+        presentPendingHarvestAsk()
+    }
+
+    private func scrollToSkinDashboard(using proxy: ScrollViewProxy) {
+        guard scope == .all, loaded else {
+            pendingSkinScroll = true
+            return
+        }
+        pendingSkinScroll = false
+        Task { @MainActor in
+            await Task.yield()
+            withAnimation(.easeOut(duration: 0.25)) {
+                proxy.scrollTo("face-skin-dashboard", anchor: .top)
+            }
+        }
+    }
+
+    private func presentPendingHarvestAsk() {
+        guard faceScreenVisible,
+              model.skinAnalysis.lastResult?.harvestAsk == true else { return }
+        showingHarvestAsk = true
+    }
+
+    private func declineHarvest(forever: Bool) async {
+        guard let vault = model.store else {
+            harvestRetryForever = forever
+            harvestWriteError = "This account’s local record is unavailable right now."
+            showingHarvestWriteError = true
+            return
+        }
+        do {
+            if forever {
+                try await NoiseStore.optOut(in: vault)
+            } else {
+                try await NoiseStore.declineAsk(in: vault)
+            }
+            harvestRetryForever = nil
+            harvestWriteError = nil
+            model.skinAnalysis.clearHarvestAsk()
+        } catch {
+            harvestRetryForever = forever
+            harvestWriteError = "Axis could not save that choice to your local record."
+            showingHarvestWriteError = true
+        }
     }
 
     private var loadingContent: some View {
@@ -299,7 +409,7 @@ struct TrackerListView: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Active goal, \(row.target.label)")
-                .accessibilityValue("\(row.target.category?.displayName ?? "Custom"), \(row.cadenceInfo.label)")
+                .accessibilityValue(row.headlineText)
                 .accessibilityHint("Opens the scan history and check-in camera")
             }
         }
@@ -408,6 +518,8 @@ struct TrackerListView: View {
         guard let vault = model.store else {
             loadError = "This account's local record is unavailable."
             loaded = true
+            skinLoadError = "This account's local skin history is unavailable."
+            skinLoaded = true
             return
         }
         loaded = false
@@ -431,13 +543,42 @@ struct TrackerListView: View {
             let recentBlobIDs = Set(photoItems.map { $0.checkIn.blobId })
             photoThumbnails = photoThumbnails.filter { recentBlobIDs.contains($0.key) }
             photoThumbnailFailures.formIntersection(recentBlobIDs)
-            latestSkinCode = try await SkinStore.latest(in: vault)?.code
             loadError = nil
             loaded = true
         } catch {
             loadError = error.localizedDescription
             loaded = true
         }
+        await reloadSkin()
+    }
+
+    @MainActor
+    private func reloadSkin() async {
+        guard let vault = model.store else {
+            skinLoadError = "This account's local skin history is unavailable."
+            skinLoaded = true
+            return
+        }
+
+        skinLoaded = false
+        skinLoadError = nil
+        do {
+            let history = try await SkinStore.history(in: vault)
+            let preferences = try await SkinStore.preferences(in: vault)
+            let tunedModel = try await SkinStore.model(in: vault)
+            skinHistory = history
+            latestSkinProfile = history.last
+            skinReading = history.last.map {
+                SkinAnalysis.rebuild(
+                    from: $0,
+                    preferences: preferences,
+                    model: tunedModel
+                )
+            }
+        } catch {
+            skinLoadError = error.localizedDescription
+        }
+        skinLoaded = true
     }
 
     private func reload() {
@@ -473,8 +614,8 @@ private struct FaceDashboardActions: View {
                 systemImage: "plus",
                 action: onNewScan
             )
-            .accessibilityLabel("New Face scan")
-            .accessibilityHint("Choose the goal this scan should update")
+            .accessibilityLabel("Start a new scan")
+            .accessibilityHint("Choose a three-angle skin scan or a Face goal")
             .accessibilityIdentifier("face.new-scan")
 
             FaceDashboardActionButton(
@@ -550,40 +691,22 @@ private struct FaceDashboardGoalCard: View {
     let row: TrackerRow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 10) {
-                    activeGoalBadge
-                    Spacer(minLength: 8)
-                    cadenceChip
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    activeGoalBadge
-                    cadenceChip
-                }
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(row.target.label)
+                    .font(AxisFont.display(18, .heavy))
+                    .foregroundStyle(Tokens.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(row.headlineText)
+                    .font(AxisFont.text(13, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            Text(row.target.label)
-                .font(AxisFont.display(18, .heavy))
-                .foregroundStyle(Tokens.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(goalDetails)
-                .font(AxisFont.text(12.5, .semibold))
-                .foregroundStyle(Tokens.textMuted2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(row.headlineText)
-                .font(AxisFont.text(13.5, .medium))
-                .foregroundStyle(Tokens.textMuted2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(row.cadenceInfo.label)
-                .font(AxisFont.text(12.5, .medium))
-                .foregroundStyle(Tokens.textMuted2)
-                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Module.face.accent.deep)
+                .accessibilityHidden(true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -591,35 +714,6 @@ private struct FaceDashboardGoalCard: View {
             Module.face.accent.tint,
             in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous)
         )
-    }
-
-    private var activeGoalBadge: some View {
-        Label {
-            Text("ACTIVE GOAL")
-                .foregroundStyle(Tokens.ink)
-        } icon: {
-            Image(systemName: "scope")
-                .foregroundStyle(Module.face.accent.deep)
-        }
-        .font(AxisFont.text(11, .bold))
-        .tracking(0.65)
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var cadenceChip: some View {
-        Text(choiceForDays(row.target.cadenceDays).rawValue)
-            .font(AxisFont.text(11.5, .bold))
-            .foregroundStyle(Tokens.ink)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .background(Tokens.bg.opacity(0.8), in: Capsule())
-            .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var goalDetails: String {
-        let category = row.target.category?.displayName ?? "Custom"
-        let count = row.checkIns.count
-        return "\(category) · \(count) \(count == 1 ? "check-in" : "check-ins")"
     }
 }
 
@@ -707,7 +801,7 @@ private struct FacePhotoUnavailablePlaceholder: View {
 /// Face check-ins predate the dedicated thumbnail files used by Body. Decode a
 /// small dashboard image from the protected original rather than retaining a
 /// full-resolution selfie just to draw a 148-point card.
-private func faceDashboardThumbnail(from data: Data) -> UIImage? {
+func faceDashboardThumbnail(from data: Data) -> UIImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
         return nil
     }

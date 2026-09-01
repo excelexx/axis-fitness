@@ -11,7 +11,7 @@
 # What it does NOT cover, and what `make verify` is still required for:
 #   - SkinRaster+Image.swift  (UIKit)
 #   - SkinStore.swift         (UIKit, AccountStore)
-#   - SkinView.swift          (SwiftUI)
+#   - FaceSkinDashboard.swift (SwiftUI, Charts, protected Face photos)
 #   - the tests, which run against the simulator
 set -euo pipefail
 

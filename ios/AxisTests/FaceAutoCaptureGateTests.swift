@@ -15,21 +15,52 @@ final class FaceAutoCaptureGateTests: XCTestCase {
     private func landmarkOverlay(
         confidence: Double = 0.9,
         sourceAspectRatio: Double = 0.75,
-        pointCount: Int = 12
+        missingAnchor: FaceLandmarkAnchor? = nil,
+        offset: CGPoint = .zero
     ) -> FaceLandmarkOverlay? {
-        let points = (0..<pointCount).map { index in
-            CGPoint(
-                x: 0.2 + CGFloat(index) * 0.01,
-                y: 0.25 + CGFloat(index) * 0.01
-            )
+        var anchors: [FaceLandmarkAnchor: CGPoint] = [
+            .leftEye: CGPoint(x: 0.40, y: 0.62),
+            .rightEye: CGPoint(x: 0.60, y: 0.62),
+            .nose: CGPoint(x: 0.50, y: 0.49),
+            .mouth: CGPoint(x: 0.50, y: 0.37),
+        ]
+        if let missingAnchor {
+            anchors.removeValue(forKey: missingAnchor)
+        }
+        anchors = anchors.mapValues {
+            CGPoint(x: $0.x + offset.x, y: $0.y + offset.y)
         }
         return FaceLandmarkOverlay(
-            featureLines: [.init(points: points, closesPath: false)],
-            meshLines: [],
-            keyPoints: [],
-            boundingBox: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.65),
+            anchors: anchors,
+            // The default fixture already occupies the canonical 3:4 guide so
+            // tests that ask for an exact match remain exact after targets are
+            // normalized away from their source photograph's crop.
+            boundingBox: CGRect(x: 0.265, y: 0.20, width: 0.47, height: 0.60),
             sourceAspectRatio: sourceAspectRatio,
             observationConfidence: confidence
+        )
+    }
+
+    private func faceLocalLandmarkOverlay(
+        sourceAspectRatio: Double,
+        boundingBox: CGRect
+    ) -> FaceLandmarkOverlay? {
+        let localAnchors: [FaceLandmarkAnchor: CGPoint] = [
+            .leftEye: CGPoint(x: 0.28, y: 0.69),
+            .rightEye: CGPoint(x: 0.72, y: 0.69),
+            .nose: CGPoint(x: 0.50, y: 0.46),
+            .mouth: CGPoint(x: 0.50, y: 0.25),
+        ]
+        return FaceLandmarkOverlay(
+            anchors: localAnchors.mapValues {
+                FaceLandmarkOverlay.imagePoint(
+                    fromFaceLocalPoint: $0,
+                    boundingBox: boundingBox
+                )
+            },
+            boundingBox: boundingBox,
+            sourceAspectRatio: sourceAspectRatio,
+            observationConfidence: 0.9
         )
     }
 
@@ -37,10 +68,453 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         XCTAssertNil(landmarkOverlay(
             confidence: FaceLandmarkOverlay.minimumObservationConfidence - 0.01
         ))
-        XCTAssertNil(landmarkOverlay(pointCount: 11))
+        XCTAssertNil(landmarkOverlay(missingAnchor: .mouth))
         XCTAssertNotNil(landmarkOverlay(
             confidence: FaceLandmarkOverlay.minimumObservationConfidence
         ))
+    }
+
+    func testDotAlignmentRequiresAllFourSemanticDotsToMatchTheirRings() throws {
+        let reference = try XCTUnwrap(landmarkOverlay())
+        let target = FaceDotTarget(reference)
+        let exact = try XCTUnwrap(FaceDotAlignmentAssessment.assess(
+            live: reference,
+            target: target
+        ))
+        XCTAssertTrue(exact.matches)
+        XCTAssertEqual(exact.rmsError, 0, accuracy: 0.0001)
+
+        let shifted = try XCTUnwrap(landmarkOverlay(offset: CGPoint(x: 0.08, y: 0)))
+        let mismatch = try XCTUnwrap(FaceDotAlignmentAssessment.assess(
+            live: shifted,
+            target: target
+        ))
+        XCTAssertFalse(mismatch.matches)
+        // Vision remains unmirrored until preview projection, so a positive
+        // source-space x offset appears left in the selfie preview. Guidance
+        // must describe the user's visible correction, which is to move right.
+        XCTAssertEqual(mismatch.adjustment, .moveRight)
+    }
+
+    func testDotGuidanceUsesDisplayDirectionForVerticalPhoneMovement() throws {
+        let reference = try XCTUnwrap(landmarkOverlay())
+        let target = FaceDotTarget(reference)
+
+        // Positive Vision y renders above the target in the selfie preview.
+        let above = try XCTUnwrap(landmarkOverlay(offset: CGPoint(x: 0, y: 0.08)))
+        XCTAssertEqual(
+            FaceDotAlignmentAssessment.assess(live: above, target: target)?.adjustment,
+            .raisePhone
+        )
+
+        // Negative Vision y renders below; lowering the phone lifts the face.
+        let below = try XCTUnwrap(landmarkOverlay(offset: CGPoint(x: 0, y: -0.08)))
+        XCTAssertEqual(
+            FaceDotAlignmentAssessment.assess(live: below, target: target)?.adjustment,
+            .lowerPhone
+        )
+    }
+
+    func testOneVisiblyOutsideDotCannotTurnTheOverlayGreen() throws {
+        let reference = try XCTUnwrap(landmarkOverlay())
+        let target = FaceDotTarget(reference)
+        var anchors = reference.anchors
+        let mouth = try XCTUnwrap(anchors[.mouth])
+        anchors[.mouth] = CGPoint(x: mouth.x + 0.03, y: mouth.y)
+        let outlier = try XCTUnwrap(FaceLandmarkOverlay(
+            anchors: anchors,
+            boundingBox: reference.boundingBox,
+            sourceAspectRatio: reference.sourceAspectRatio,
+            observationConfidence: reference.observationConfidence
+        ))
+
+        let assessment = try XCTUnwrap(
+            FaceDotAlignmentAssessment.assess(live: outlier, target: target)
+        )
+        XCTAssertFalse(assessment.matches)
+        XCTAssertGreaterThan(assessment.maximumError, FaceDotAlignmentAssessment.maximumPointError)
+    }
+
+    func testGreenMeansExactlyGoodDistanceAndMatchingDots() throws {
+        let reference = try XCTUnwrap(landmarkOverlay())
+        let target = FaceDotTarget(reference)
+        let exact = try XCTUnwrap(
+            FaceDotAlignmentAssessment.assess(live: reference, target: target)
+        )
+        let shifted = try XCTUnwrap(landmarkOverlay(offset: CGPoint(x: 0.08, y: 0)))
+        let mismatch = try XCTUnwrap(
+            FaceDotAlignmentAssessment.assess(live: shifted, target: target)
+        )
+
+        let aligned = FaceOverlayReadiness.alignmentHint(framing: .good, dots: exact)
+        XCTAssertTrue(FaceOverlayReadiness.isGreen(alignmentHint: aligned))
+        XCTAssertFalse(FaceOverlayReadiness.isGreen(alignmentHint:
+            FaceOverlayReadiness.alignmentHint(framing: .closer, dots: exact)
+        ))
+        XCTAssertFalse(FaceOverlayReadiness.isGreen(alignmentHint:
+            FaceOverlayReadiness.alignmentHint(framing: .good, dots: mismatch)
+        ))
+
+        // Motion can delay the shutter without changing the meaning of green.
+        let moving = FaceCaptureFrameQuality(laplacianVariance: 120, movementScore: 2)
+        XCTAssertEqual(
+            FaceCaptureFraming.readinessHint(framing: aligned, quality: moving),
+            .holdStill
+        )
+        XCTAssertTrue(FaceOverlayReadiness.isGreen(alignmentHint: aligned))
+    }
+
+    func testSkinSidePosesMustComeFromOppositeTurns() {
+        func position(yaw: Double, roll: Double = 0) -> FacePositionObservation {
+            FacePositionObservation(
+                faceCount: 1,
+                boundingBox: CGRect(x: 0.27, y: 0.22, width: 0.46, height: 0.58),
+                yawDegrees: yaw,
+                rollDegrees: roll
+            )
+        }
+
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 0), for: .front, firstSideYaw: nil))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 18), for: .front, firstSideYaw: nil))
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 18), for: .left, firstSideYaw: nil))
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: -18), for: .left, firstSideYaw: nil))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 18), for: .right, firstSideYaw: 18))
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: -18), for: .right, firstSideYaw: 18))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -18), for: .right, firstSideYaw: -18))
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 18), for: .right, firstSideYaw: -18))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -18, roll: 10), for: .right, firstSideYaw: 18))
+    }
+
+    func testImportedSkinPhotosRequireOneReadableFaceAtTheRequestedAngle() {
+        func position(
+            faceCount: Int = 1,
+            yaw: Double? = 0,
+            roll: Double? = 0
+        ) -> FacePositionObservation {
+            FacePositionObservation(
+                faceCount: faceCount,
+                boundingBox: faceCount == 1
+                    ? CGRect(x: 0.27, y: 0.22, width: 0.46, height: 0.58)
+                    : nil,
+                yawDegrees: yaw,
+                rollDegrees: roll
+            )
+        }
+
+        XCTAssertNotNil(SkinScanView.importValidationError(nil, for: .front, firstSideYaw: nil))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(faceCount: 0),
+            for: .front,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(faceCount: 2),
+            for: .front,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: nil),
+            for: .front,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(roll: nil),
+            for: .front,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(roll: 9),
+            for: .front,
+            firstSideYaw: nil
+        ))
+
+        XCTAssertNil(SkinScanView.importValidationError(
+            position(yaw: 0),
+            for: .front,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: 18),
+            for: .front,
+            firstSideYaw: nil
+        ))
+        XCTAssertNil(SkinScanView.importValidationError(
+            position(yaw: 18),
+            for: .left,
+            firstSideYaw: nil
+        ))
+        XCTAssertNil(SkinScanView.importValidationError(
+            position(yaw: -18),
+            for: .left,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: 0),
+            for: .left,
+            firstSideYaw: nil
+        ))
+    }
+
+    func testImportedFinalSideMustOpposeTheFirstImportedSide() {
+        func position(yaw: Double) -> FacePositionObservation {
+            FacePositionObservation(
+                faceCount: 1,
+                boundingBox: CGRect(x: 0.27, y: 0.22, width: 0.46, height: 0.58),
+                yawDegrees: yaw,
+                rollDegrees: 0
+            )
+        }
+
+        XCTAssertNil(SkinScanView.importValidationError(
+            position(yaw: -18),
+            for: .right,
+            firstSideYaw: 18
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: 18),
+            for: .right,
+            firstSideYaw: 18
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: -18),
+            for: .right,
+            firstSideYaw: nil
+        ))
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: -4),
+            for: .right,
+            firstSideYaw: 18
+        ))
+    }
+
+    func testSkinCaptureLayoutPreservesPreviewAndScrollsControlsOnShortScreens() {
+        let shortHeight = CGFloat(375)
+        let compact = SkinScanView.captureLayoutMetrics(
+            availableHeight: shortHeight,
+            accessibilitySize: false
+        )
+        let compactPreview = shortHeight - compact.panelHeight
+
+        XCTAssertGreaterThanOrEqual(compactPreview, compact.minimumPreviewHeight)
+        XCTAssertGreaterThanOrEqual(compactPreview, 180)
+
+        let regular = SkinScanView.captureLayoutMetrics(
+            availableHeight: 800,
+            accessibilitySize: false
+        )
+        let accessibility = SkinScanView.captureLayoutMetrics(
+            availableHeight: 800,
+            accessibilitySize: true
+        )
+
+        XCTAssertGreaterThan(accessibility.panelHeight, regular.panelHeight)
+        XCTAssertGreaterThanOrEqual(
+            800 - accessibility.panelHeight,
+            accessibility.minimumPreviewHeight
+        )
+        XCTAssertGreaterThanOrEqual(
+            800 - regular.panelHeight,
+            regular.minimumPreviewHeight
+        )
+    }
+
+    func testBaselineDotTargetKeepsFacialProportionsButMovesThemIntoIdealBox() throws {
+        let live = try XCTUnwrap(landmarkOverlay(offset: CGPoint(x: -0.08, y: 0.06)))
+        let target = try XCTUnwrap(FaceDotTarget.baseline(from: live))
+
+        XCTAssertEqual(target.boundingBox.midX, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(target.boundingBox.midY, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(target.boundingBox.width, 0.47, accuracy: 0.0001)
+    }
+
+    func testSquareAndLandscapeReferencesAlignWithThePortraitLiveGuide() throws {
+        let physicalFaceAspect = CGFloat(1.28)
+        func box(
+            sourceAspect: Double,
+            width: CGFloat,
+            origin: CGPoint
+        ) -> CGRect {
+            CGRect(
+                origin: origin,
+                size: CGSize(
+                    width: width,
+                    height: width * physicalFaceAspect * CGFloat(sourceAspect)
+                )
+            )
+        }
+
+        let liveBox = box(
+            sourceAspect: FaceDotTarget.guideAspectRatio,
+            width: FaceDotTarget.guideFaceWidth,
+            origin: CGPoint(
+                x: 0.5 - FaceDotTarget.guideFaceWidth / 2,
+                y: 0.5 - (
+                    FaceDotTarget.guideFaceWidth
+                        * physicalFaceAspect
+                        * CGFloat(FaceDotTarget.guideAspectRatio)
+                ) / 2
+            )
+        )
+        let live = try XCTUnwrap(faceLocalLandmarkOverlay(
+            sourceAspectRatio: FaceDotTarget.guideAspectRatio,
+            boundingBox: liveBox
+        ))
+        let livePosition = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: liveBox,
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+
+        let references: [(aspect: Double, box: CGRect)] = [
+            (1.0, box(
+                sourceAspect: 1.0,
+                width: 0.36,
+                origin: CGPoint(x: 0.08, y: 0.18)
+            )),
+            (16.0 / 9.0, box(
+                sourceAspect: 16.0 / 9.0,
+                width: 0.24,
+                origin: CGPoint(x: 0.62, y: 0.12)
+            )),
+        ]
+
+        for reference in references {
+            let overlay = try XCTUnwrap(faceLocalLandmarkOverlay(
+                sourceAspectRatio: reference.aspect,
+                boundingBox: reference.box
+            ))
+            let target = FaceDotTarget(overlay)
+            let assessment = try XCTUnwrap(FaceDotAlignmentAssessment.assess(
+                live: live,
+                target: target
+            ))
+            XCTAssertTrue(assessment.matches)
+            XCTAssertEqual(assessment.rmsError, 0, accuracy: 0.0001)
+            XCTAssertEqual(assessment.maximumError, 0, accuracy: 0.0001)
+
+            let rawReferencePosition = FacePositionObservation(
+                faceCount: 1,
+                boundingBox: reference.box,
+                yawDegrees: 0,
+                rollDegrees: 0
+            )
+            XCTAssertEqual(
+                FaceCaptureFraming.referenceHint(
+                    reference: target.referencePosition(preserving: rawReferencePosition),
+                    current: livePosition
+                ),
+                .good,
+                "The canonical distance gate must agree with its canonical dot rings"
+            )
+        }
+    }
+
+    func testCanonicalTargetDotsProjectIdenticallyRegardlessOfReferenceAspect() throws {
+        let physicalFaceAspect = CGFloat(1.28)
+        func overlay(aspect: Double, width: CGFloat, origin: CGPoint) throws -> FaceLandmarkOverlay {
+            let box = CGRect(
+                origin: origin,
+                size: CGSize(
+                    width: width,
+                    height: width * physicalFaceAspect * CGFloat(aspect)
+                )
+            )
+            return try XCTUnwrap(faceLocalLandmarkOverlay(
+                sourceAspectRatio: aspect,
+                boundingBox: box
+            ))
+        }
+
+        let targets = [
+            FaceDotTarget(try overlay(
+                aspect: FaceDotTarget.guideAspectRatio,
+                width: FaceDotTarget.guideFaceWidth,
+                origin: CGPoint(x: 0.265, y: 0.2744)
+            )),
+            FaceDotTarget(try overlay(
+                aspect: 1,
+                width: 0.36,
+                origin: CGPoint(x: 0.08, y: 0.18)
+            )),
+            FaceDotTarget(try overlay(
+                aspect: 16.0 / 9.0,
+                width: 0.24,
+                origin: CGPoint(x: 0.62, y: 0.12)
+            )),
+        ]
+        let preview = CGSize(width: 300, height: 400)
+        let doublePreview = CGSize(width: 600, height: 800)
+        let expected = targets[0]
+
+        for target in targets {
+            XCTAssertEqual(
+                target.sourceAspectRatio,
+                FaceDotTarget.guideAspectRatio,
+                accuracy: 0.0001
+            )
+            XCTAssertEqual(target.boundingBox.minX, expected.boundingBox.minX, accuracy: 0.0001)
+            XCTAssertEqual(target.boundingBox.minY, expected.boundingBox.minY, accuracy: 0.0001)
+            XCTAssertEqual(target.boundingBox.width, expected.boundingBox.width, accuracy: 0.0001)
+            XCTAssertEqual(target.boundingBox.height, expected.boundingBox.height, accuracy: 0.0001)
+
+            for anchor in FaceLandmarkAnchor.allCases {
+                let point = try XCTUnwrap(target.anchors[anchor])
+                let expectedPoint = try XCTUnwrap(expected.anchors[anchor])
+                let projected = target.previewPoint(for: point, in: preview)
+                let expectedProjection = expected.previewPoint(for: expectedPoint, in: preview)
+                XCTAssertEqual(projected.x, expectedProjection.x, accuracy: 0.001)
+                XCTAssertEqual(projected.y, expectedProjection.y, accuracy: 0.001)
+
+                let doubled = target.previewPoint(for: point, in: doublePreview)
+                XCTAssertEqual(doubled.x, projected.x * 2, accuracy: 0.001)
+                XCTAssertEqual(doubled.y, projected.y * 2, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testBaselineDotsFreezeOnlyFromRepeatableSharpStableFraming() throws {
+        let overlay = try XCTUnwrap(landmarkOverlay())
+        let goodPosition = FacePositionObservation(
+            faceCount: 1,
+            boundingBox: CGRect(x: 0.27, y: 0.22, width: 0.46, height: 0.58),
+            yawDegrees: 0,
+            rollDegrees: 0
+        )
+        func sample(
+            position: FacePositionObservation,
+            sharpness: Double = 120,
+            movement: Double = 0.2
+        ) -> FaceCaptureFrameSample {
+            FaceCaptureFrameSample(
+                id: 1,
+                position: position,
+                skinFraction: 0.5,
+                quality: FaceCaptureFrameQuality(
+                    laplacianVariance: sharpness,
+                    movementScore: movement
+                ),
+                landmarkOverlay: overlay
+            )
+        }
+
+        var turned = goodPosition
+        turned = FacePositionObservation(
+            faceCount: turned.faceCount,
+            boundingBox: turned.boundingBox,
+            yawDegrees: 18,
+            rollDegrees: turned.rollDegrees
+        )
+        XCTAssertNil(FaceDotTarget.baselineCandidate(from: sample(position: turned)))
+        XCTAssertNil(FaceDotTarget.baselineCandidate(from: sample(
+            position: goodPosition,
+            movement: 2
+        )))
+        XCTAssertNil(FaceDotTarget.baselineCandidate(from: sample(
+            position: goodPosition,
+            sharpness: 20
+        )))
+        XCTAssertNotNil(FaceDotTarget.baselineCandidate(from: sample(position: goodPosition)))
     }
 
     func testLiveLandmarkOverlayMirrorsOnlyAtPreviewConversion() throws {

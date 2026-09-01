@@ -9,7 +9,7 @@ import UIKit
 /// The web build was verified end-to-end through the photo-import path only;
 /// neither a browser preview pane nor the iOS Simulator has camera hardware.
 /// On a real device this finally exercises `getUserMedia`'s native analogue —
-/// live preview, ghost overlay, and the live framing hint — for real.
+/// live preview, four-point alignment guide, and the framing hint — for real.
 struct FaceCheckView: View {
     let targetId: String
     var onChanged: () -> Void
@@ -22,7 +22,8 @@ struct FaceCheckView: View {
 
     @State private var target: FaceTarget?
     @State private var checkIns: [FaceCheckIn] = []
-    @State private var referenceImage: UIImage?
+    @State private var referenceDotTarget: FaceDotTarget?
+    @State private var baselineDotTarget: FaceDotTarget?
     @State private var busy = false
     @State private var deleting = false
     @State private var errorText: String?
@@ -166,79 +167,91 @@ struct FaceCheckView: View {
     // MARK: - Viewfinder
 
     @ViewBuilder private var viewfinder: some View {
-        ZStack(alignment: .bottom) {
-            RoundedRectangle(cornerRadius: 8).fill(Color.black)
-            if let reviewCandidate {
-                Image(uiImage: reviewCandidate.image)
-                    .resizable()
-                    .scaledToFill()
-                    .scaleEffect(x: reviewCandidate.source == .camera ? -1 : 1, y: 1)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityHidden(true)
-            } else if camera.isUnavailable {
-                Text("No camera available here — either this device has none, or permission was refused.")
-                    .foregroundStyle(.white).padding().multilineTextAlignment(.center)
-            } else {
-                CameraPreviewView(session: camera.session)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                if let referenceImage {
-                    Image(uiImage: referenceImage)
-                        .resizable().scaledToFill()
-                        // The live selfie preview is a mirror. Flip the saved,
-                        // unmirrored pixels for display only so asymmetrical
-                        // features line up without changing stored evidence.
-                        .scaleEffect(x: -1, y: 1)
-                        .opacity(0.4)
+        VStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(Color.black)
+                if let reviewCandidate {
+                    Image(uiImage: reviewCandidate.image)
+                        .resizable()
+                        .scaledToFill()
+                        .scaleEffect(x: reviewCandidate.source == .camera ? -1 : 1, y: 1)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                } else if camera.isUnavailable {
+                    Text("No camera available here — either this device has none, or permission was refused.")
+                        .foregroundStyle(.white).padding().multilineTextAlignment(.center)
+                } else {
+                    CameraPreviewView(session: camera.session)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    if activeDotTarget != nil
+                        || camera.liveFaceCaptureSample?.landmarkOverlay != nil {
+                        FaceLandmarkScanOverlay(
+                            landmarks: camera.liveFaceCaptureSample?.landmarkOverlay,
+                            target: activeDotTarget,
+                            isReady: isFramingReady,
+                            readyColor: faceReadyGreen
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    }
                 }
-                if let landmarkOverlay = camera.liveFaceCaptureSample?.landmarkOverlay {
-                    FaceLandmarkScanOverlay(
-                        landmarks: landmarkOverlay,
-                        isReady: isFramingReady,
-                        readyColor: faceReadyGreen
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(isFramingReady ? faceReadyGreen : .clear, lineWidth: 4)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .transition(.opacity)
-                }
-                if let hintText = liveHintText {
-                    Text(hintText)
-                        .font(.caption.bold())
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(.black.opacity(0.55), in: Capsule())
+            }
+            .overlay(alignment: .topTrailing) {
+                if isFramingReady {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 16, weight: .heavy))
                         .foregroundStyle(.white)
-                        .padding(.bottom, 14)
+                        .frame(width: 40, height: 40)
+                        .axisGlass(
+                            .regular.tint(faceReadyGreen.opacity(0.72)),
+                            in: Circle(),
+                            fallback: faceReadyGreen
+                        )
+                        .padding(12)
                         .accessibilityHidden(true)
+                        .transition(.opacity)
                 }
             }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isFramingReady ? faceReadyGreen : .clear, lineWidth: 4)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .overlay(alignment: .topTrailing) {
-            if isFramingReady {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 16, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .axisGlass(
-                        .regular.tint(faceReadyGreen.opacity(0.72)),
-                        in: Circle(),
-                        fallback: faceReadyGreen
-                    )
-                    .padding(12)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .frame(maxWidth: 300)
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            if reviewCandidate == nil, !camera.isUnavailable {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: isFramingReady ? "checkmark.circle.fill" : "scope")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(isFramingReady ? faceReadyGreen : Module.face.accent.deep)
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Match the solid dots to the rings")
+                            .font(AxisFont.text(12.5, .bold))
+                            .foregroundStyle(Tokens.ink)
+                        Text(liveHintText ?? "Finding your face dots…")
+                            .font(AxisFont.text(12.5, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                        Text("Green means alignment and distance are right.")
+                            .font(AxisFont.text(11.5, .medium))
+                            .foregroundStyle(Tokens.textFaint)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Face alignment")
+                .accessibilityValue(liveHintText ?? "Finding your face dots")
             }
         }
-        .aspectRatio(3.0 / 4.0, contentMode: .fit)
-        .frame(maxWidth: 300)
-        .frame(maxWidth: .infinity, alignment: .center)
         .axisAnimation(.easeInOut(duration: 0.18), value: isFramingReady)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Face scan camera")
@@ -247,37 +260,71 @@ struct FaceCheckView: View {
 
     private var faceReadyGreen: Color { Color(hex: 0x34C759) }
 
+    private var activeDotTarget: FaceDotTarget? {
+        referenceDotTarget ?? baselineDotTarget
+    }
+
     private var liveFramingHint: FaceCaptureFramingHint? {
         guard reviewCandidate == nil,
               camera.isRunning else { return nil }
 
+        return captureHint(for: camera.liveFaceCaptureSample)
+    }
+
+    private var liveAlignmentHint: FaceCaptureFramingHint? {
+        guard reviewCandidate == nil,
+              camera.isRunning else { return nil }
         let sample = camera.liveFaceCaptureSample
+        return captureAlignmentHint(
+            position: sample?.position ?? camera.liveFacePosition,
+            landmarks: sample?.landmarkOverlay
+        )
+    }
+
+    private var isFramingReady: Bool {
+        guard let liveAlignmentHint else { return false }
+        return FaceOverlayReadiness.isGreen(alignmentHint: liveAlignmentHint)
+    }
+
+    private var liveHintText: String? {
+        guard let hint = liveFramingHint else { return nil }
+        if activeDotTarget == nil, hint == .holdStill {
+            return "Hold still while Axis sets your four target dots"
+        }
+        return hint.instruction
+    }
+
+    private func captureHint(
+        for sample: FaceCaptureFrameSample?
+    ) -> FaceCaptureFramingHint {
         let position = sample?.position ?? camera.liveFacePosition
+        let alignment = captureAlignmentHint(
+            position: position,
+            landmarks: sample?.landmarkOverlay
+        )
+        return FaceCaptureFraming.readinessHint(
+            framing: alignment,
+            quality: sample?.quality
+        )
+    }
+
+    private func captureAlignmentHint(
+        position: FacePositionObservation?,
+        landmarks: FaceLandmarkOverlay?
+    ) -> FaceCaptureFramingHint {
         let match = referenceDistanceMatch(position: position)
         let framing = FaceCaptureFraming.hint(
             position: position,
             referenceHint: match.hint,
             referenceMatchRequired: match.required
         )
-        return FaceCaptureFraming.readinessHint(
-            framing: framing,
-            quality: sample?.quality
+        guard framing == .good else { return framing }
+        guard let activeDotTarget else { return .holdStill }
+        let assessment = FaceDotAlignmentAssessment.assess(
+            live: landmarks,
+            target: activeDotTarget
         )
-    }
-
-    private var isFramingReady: Bool {
-        guard reviewCandidate == nil,
-              case .some(.good) = liveFramingHint else { return false }
-        return true
-    }
-
-    private var liveHintText: String? {
-        guard let hint = liveFramingHint else { return nil }
-        // A confirmed frame is communicated by the green outline and check.
-        // Keeping the old “hold it” pill at the same time made the moment of
-        // automatic capture feel ambiguous.
-        if case .good = hint { return nil }
-        return hint.instruction
+        return FaceOverlayReadiness.alignmentHint(framing: framing, dots: assessment)
     }
 
     private var viewfinderAccessibilityValue: String {
@@ -296,17 +343,12 @@ struct FaceCheckView: View {
             return "Camera unavailable or permission denied"
         }
         if isFramingReady {
-            return "Framing confirmed. Hold still for automatic capture"
+            return "Dots aligned and distance confirmed. \(liveHintText ?? "Hold still for automatic capture")"
         }
         if let liveHintText {
-            return referenceImage == nil
-                ? "Framing guidance: \(liveHintText)"
-                : "Reference photo overlay active. Framing guidance: \(liveHintText)"
+            return "Dot alignment guidance: \(liveHintText)"
         }
-        if referenceImage != nil {
-            return "Live preview with reference photo overlay"
-        }
-        return "Live camera preview"
+        return "Live camera preview with four-point face guide"
     }
 
     private func announceFramingHint(_ hint: String) {
@@ -379,13 +421,7 @@ struct FaceCheckView: View {
             )
             .accessibilityElement(children: .combine)
         } else {
-            Text(baseline == nil
-                 ? "Keep the phone upright and aim straight ahead—not up or down. Position your face inside the frame. When the outline turns green, hold still; Axis will take your baseline automatically, then ask you to review it."
-                 : "Keep the phone upright and aim straight ahead—not up or down. Line up with the faded reference. When the outline turns green, hold still; Axis will take the photo automatically.")
-                .font(AxisFont.text(13.5, .medium))
-                .foregroundStyle(Tokens.textMuted2)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
+            EmptyView()
         }
     }
 
@@ -526,19 +562,16 @@ struct FaceCheckView: View {
             return
         }
 
-        let match = referenceDistanceMatch(position: sample.position)
-        let framing = FaceCaptureFraming.hint(
-            position: sample.position,
-            referenceHint: match.hint,
-            referenceMatchRequired: match.required
-        )
-        let hint = FaceCaptureFraming.readinessHint(
-            framing: framing,
-            quality: sample.quality
-        )
+        if referenceDotTarget == nil,
+           baselineDotTarget == nil,
+           let candidate = FaceDotTarget.baselineCandidate(from: sample) {
+            baselineDotTarget = candidate
+        }
+
+        let hint = captureHint(for: sample)
 
         let announcement = hint == .good
-            ? "Position confirmed. Hold still for automatic capture"
+            ? "Dots aligned and distance confirmed. Hold still for automatic capture"
             : hint.instruction
         announceFramingHint(announcement)
 
@@ -607,14 +640,11 @@ struct FaceCheckView: View {
             return
         }
 
-        let capturedPosition = FacePositionDetector.observe(in: image)
-        let match = referenceDistanceMatch(
-            position: capturedPosition
-        )
-        let capturedHint = FaceCaptureFraming.hint(
+        let capturedDetection = FacePositionDetector.detect(in: image)
+        let capturedPosition = capturedDetection?.position
+        let capturedHint = captureAlignmentHint(
             position: capturedPosition,
-            referenceHint: match.hint,
-            referenceMatchRequired: match.required
+            landmarks: capturedDetection?.landmarkOverlay
         )
         let capturedSharpness = FaceImageSharpness.laplacianVariance(
             in: image,
@@ -668,9 +698,33 @@ struct FaceCheckView: View {
         return (nil, false)
     }
 
-    private func detectedFacePosition(in image: UIImage?) -> FacePositionObservation? {
-        guard let image else { return nil }
-        return FacePositionDetector.observe(in: image)
+    private func setReferenceGuide(from image: UIImage?) {
+        guard let image, let detection = FacePositionDetector.detect(in: image) else {
+            referenceFacePosition = nil
+            referenceDotTarget = nil
+            return
+        }
+        referenceFacePosition = detection.position
+
+        guard let landmarks = detection.landmarkOverlay else {
+            referenceDotTarget = nil
+            return
+        }
+        let dotTarget = FaceDotTarget(landmarks)
+        let canonicalReferencePosition = dotTarget.referencePosition(
+            preserving: detection.position
+        )
+        let referenceCanBeRepeated = FaceCaptureFraming.referenceHint(
+            reference: canonicalReferencePosition,
+            current: canonicalReferencePosition
+        ) != nil
+        referenceDotTarget = referenceCanBeRepeated ? dotTarget : nil
+        if referenceDotTarget != nil {
+            // Dot rings and the relative distance gate must describe the same
+            // fixed 3:4 guide, regardless of the stored photograph's crop.
+            referenceFacePosition = canonicalReferencePosition
+            baselineDotTarget = nil
+        }
     }
 
     private func retryCapture() {
@@ -887,11 +941,10 @@ struct FaceCheckView: View {
             confirmRemove = false
             if let reference = Template.choose(from: checkIns)?.reference,
                let jpeg = try? await vault.getBlob(id: reference.blobId) {
-                referenceImage = UIImage(data: jpeg)
-                referenceFacePosition = detectedFacePosition(in: referenceImage)
+                setReferenceGuide(from: UIImage(data: jpeg))
             } else {
-                referenceImage = nil
                 referenceFacePosition = nil
+                referenceDotTarget = nil
             }
         } catch {
             errorText = "Could not load this tracker."
@@ -956,8 +1009,7 @@ struct FaceCheckView: View {
                     in: vault
                 )
                 checkIns = [created]
-                referenceImage = image
-                referenceFacePosition = detectedFacePosition(in: image)
+                setReferenceGuide(from: image)
                 onChanged()
                 return true
             }
@@ -1015,8 +1067,8 @@ struct FaceCheckView: View {
             )
             checkIns.append(created)
             if let judgeError { errorText = judgeError }
-            // The reference can move as the series fills out; keep the ghost
-            // showing whatever the next check-in will actually be judged on.
+            // The reference can move as the series fills out; keep the target
+            // rings tied to whatever the next check-in will be judged on.
             await refreshReference(in: vault)
             onChanged()
             return true
@@ -1032,8 +1084,7 @@ struct FaceCheckView: View {
     private func refreshReference(in vault: AccountStore) async {
         guard let next = Template.choose(from: checkIns)?.reference else { return }
         guard let jpeg = try? await vault.getBlob(id: next.blobId) else { return }
-        referenceImage = UIImage(data: jpeg)
-        referenceFacePosition = detectedFacePosition(in: referenceImage)
+        setReferenceGuide(from: UIImage(data: jpeg))
     }
 
     private func changeCadence(_ choice: CadenceChoice) {
@@ -1066,132 +1117,62 @@ struct FaceCheckView: View {
     }
 }
 
-/// Draws Vision's current feature geometry over the mirrored selfie preview.
-/// The moving sweep is deliberately contained to the detected face, while the
-/// lines themselves move only when a fresh analysed camera sample arrives.
-/// That makes it feel alive without pretending to infer points between frames.
-/// Shared by quick Face check-ins and the three-angle Skin scan so every live
-/// face-capture route shows the same on-device landmark tracking.
+/// Draws four live facial dots and, when available, four fixed target rings
+/// over the mirrored selfie preview.
+///
+/// The previous overlay traced brows, lips, contour and a decorative mesh. It
+/// looked technical but gave no actionable target. The sparse guide makes the
+/// interaction literal: move until every solid dot sits inside its ring.
 struct FaceLandmarkScanOverlay: View {
-    let landmarks: FaceLandmarkOverlay
+    let landmarks: FaceLandmarkOverlay?
+    let target: FaceDotTarget?
     let isReady: Bool
     let readyColor: Color
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        TimelineView(.animation(
-            minimumInterval: 1.0 / 24.0,
-            paused: reduceMotion
-        )) { timeline in
-            Canvas { context, size in
-                let tint = isReady ? readyColor : Color.white.opacity(0.88)
+        Canvas { context, size in
+            let liveTint = isReady ? readyColor : Color.white
+            let ringTint = isReady ? readyColor : Color.white.opacity(0.78)
 
-                for line in landmarks.meshLines {
-                    let path = displayPath(for: line, in: size)
+            if let target {
+                for anchor in FaceLandmarkAnchor.allCases {
+                    guard let point = target.anchors[anchor] else { continue }
+                    let centre = target.previewPoint(for: point, in: size)
+                    let ring = CGRect(
+                        x: centre.x - 7,
+                        y: centre.y - 7,
+                        width: 14,
+                        height: 14
+                    )
                     context.stroke(
-                        path,
-                        with: .color(tint.opacity(0.34)),
-                        style: StrokeStyle(
-                            lineWidth: 0.8,
-                            lineCap: .round,
-                            lineJoin: .round
-                        )
+                        Path(ellipseIn: ring),
+                        with: .color(ringTint),
+                        lineWidth: isReady ? 3 : 2
                     )
                 }
+            }
 
-                for line in landmarks.featureLines {
-                    let path = displayPath(for: line, in: size)
-                    context.stroke(
-                        path,
-                        with: .color(tint),
-                        style: StrokeStyle(
-                            lineWidth: isReady ? 1.55 : 1.25,
-                            lineCap: .round,
-                            lineJoin: .round
-                        )
-                    )
-                }
-
-                for point in landmarks.keyPoints {
+            if let landmarks {
+                for anchor in FaceLandmarkAnchor.allCases {
+                    guard let point = landmarks.anchors[anchor] else { continue }
                     let centre = landmarks.previewPoint(for: point, in: size)
-                    let diameter = isReady ? 4.6 : 3.6
-                    context.fill(
-                        Path(ellipseIn: CGRect(
-                            x: centre.x - diameter / 2,
-                            y: centre.y - diameter / 2,
-                            width: diameter,
-                            height: diameter
-                        )),
-                        with: .color(tint)
+                    let halo = CGRect(
+                        x: centre.x - 5.5,
+                        y: centre.y - 5.5,
+                        width: 11,
+                        height: 11
                     )
+                    context.fill(Path(ellipseIn: halo), with: .color(.black.opacity(0.38)))
+                    let dot = CGRect(
+                        x: centre.x - 3.5,
+                        y: centre.y - 3.5,
+                        width: 7,
+                        height: 7
+                    )
+                    context.fill(Path(ellipseIn: dot), with: .color(liveTint))
                 }
-
-                drawSweep(
-                    in: &context,
-                    size: size,
-                    tint: tint,
-                    date: reduceMotion ? nil : timeline.date
-                )
             }
         }
-    }
-
-    private func displayPath(
-        for line: FaceLandmarkOverlay.Polyline,
-        in size: CGSize
-    ) -> Path {
-        var path = Path()
-        guard let first = line.points.first else { return path }
-        path.move(to: landmarks.previewPoint(for: first, in: size))
-        for point in line.points.dropFirst() {
-            path.addLine(to: landmarks.previewPoint(for: point, in: size))
-        }
-        if line.closesPath { path.closeSubpath() }
-        return path
-    }
-
-    private func drawSweep(
-        in context: inout GraphicsContext,
-        size: CGSize,
-        tint: Color,
-        date: Date?
-    ) {
-        let box = landmarks.boundingBox
-        let firstCorner = landmarks.previewPoint(
-            for: CGPoint(x: box.minX, y: box.maxY),
-            in: size
-        )
-        let secondCorner = landmarks.previewPoint(
-            for: CGPoint(x: box.maxX, y: box.minY),
-            in: size
-        )
-        let minX = min(firstCorner.x, secondCorner.x)
-        let maxX = max(firstCorner.x, secondCorner.x)
-        let minY = min(firstCorner.y, secondCorner.y)
-        let maxY = max(firstCorner.y, secondCorner.y)
-        guard maxX > minX, maxY > minY else { return }
-
-        let phase: Double
-        if let date {
-            let seconds = date.timeIntervalSinceReferenceDate
-            phase = seconds.truncatingRemainder(dividingBy: 1.7) / 1.7
-        } else {
-            phase = 0.5
-        }
-        let y = minY + (maxY - minY) * CGFloat(phase)
-        var sweep = Path()
-        sweep.move(to: CGPoint(x: minX, y: y))
-        sweep.addLine(to: CGPoint(x: maxX, y: y))
-        context.stroke(
-            sweep,
-            with: .linearGradient(
-                Gradient(colors: [.clear, tint.opacity(0.78), .clear]),
-                startPoint: CGPoint(x: minX, y: y),
-                endPoint: CGPoint(x: maxX, y: y)
-            ),
-            lineWidth: isReady ? 1.4 : 1
-        )
     }
 }
 
