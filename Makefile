@@ -20,7 +20,7 @@ XCB = xcodebuild -project ios/Axis.xcodeproj -scheme Axis \
         DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- \
         CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
 
-.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record report train-skin landmarks photos corpus
+.PHONY: gen build test verify app clean smoke experiments skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record report train-skin landmarks photos corpus depth
 
 # project.pbxproj is generated and gitignored, so a pull that brings in someone
 # else's new source file leaves your project stale until this runs. Every other
@@ -52,7 +52,7 @@ test: gen
 #
 # Run `make reachable` to see the two. This is written down rather than dropped
 # quietly because that is exactly how VaultBackupView stayed unreachable.
-verify: skin quality stats repeatability vault surfaces tests measurand questions bilateral control presentation record build test
+verify: skin quality depth stats repeatability vault surfaces tests measurand questions bilateral control presentation record build test
 
 # The Skin subsystem, checked without Xcode.
 #
@@ -188,6 +188,24 @@ report:
 record:
 	./ios/Tools/typecheck-record.sh
 	./ios/Tools/verify-record.sh
+
+# The Depth module: face geometry from the TrueDepth camera.
+#
+# Its own target for the same reason `skin` has one, and more so. ARKit does not
+# compile outside Xcode and does not run in the simulator at all, so a module
+# that reached for ARFaceAnchor directly could only be checked by hand on a
+# phone. Everything below the sensor is arithmetic on a point cloud and is
+# checked here in about two seconds.
+#
+# The checks that earn this target are the negative ones. An alignment routine
+# that drives every residual to zero looks excellent and measures nothing,
+# because the residual IS the measurement -- so there are checks that a scaled
+# face does NOT align away, that a mirrored one is not fitted with a reflection,
+# and that `DepthValidation` cannot reach `establishedChange` even when handed a
+# noise floor. That last one is the whole product contract as an assertion.
+depth:
+	./ios/Tools/typecheck-depth.sh
+	./ios/Tools/verify-depth.sh
 
 # The screens for the three surfaces above.
 surfaces:

@@ -242,6 +242,7 @@ enum YouDestination: Hashable {
     case refusals
     case ask
     case roadmap
+    case depthScan
     case settings
     case security
     case linkedAccounts
@@ -524,6 +525,13 @@ struct ProfileView: View {
                     subtitle: "Answerable now, and what will never be",
                     action: { path.append(.roadmap) }
                 )
+                YouDivider()
+                YouRowButton(
+                    symbol: "faceid",
+                    title: "Depth scan",
+                    subtitle: "Measure your face in millimetres, using the depth camera",
+                    action: { path.append(.depthScan) }
+                )
             }
         }
     }
@@ -559,6 +567,12 @@ struct ProfileView: View {
             AskView()
         case .roadmap:
             RoadmapView()
+        case .depthScan:
+            // Reached from You for now. Its permanent home is the Face tab, and
+            // it is not put there yet because that surface is being actively
+            // restructured; a row here is reachable, honest, and does not
+            // collide. See the Depth module's own note on the pivot.
+            FaceDepthScanView()
         case .backup:
             // Was BackupSettingsView, which exported face history only. See
             // VaultBackupContainer for why there is now one door rather than
@@ -1303,6 +1317,10 @@ struct YouSettingsView: View {
                 YouDivider()
                 YouRowButton(symbol: "map", title: "What Axis can measure") {
                     path.append(.roadmap)
+                }
+                YouDivider()
+                YouRowButton(symbol: "faceid", title: "Depth scan") {
+                    path.append(.depthScan)
                 }
             }
 
