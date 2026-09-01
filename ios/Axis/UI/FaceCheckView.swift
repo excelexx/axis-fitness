@@ -192,6 +192,17 @@ struct FaceCheckView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .allowsHitTesting(false)
                 }
+                if let landmarkOverlay = camera.liveFaceCaptureSample?.landmarkOverlay {
+                    FaceLandmarkScanOverlay(
+                        landmarks: landmarkOverlay,
+                        isReady: isFramingReady,
+                        readyColor: faceReadyGreen
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                }
                 if let hintText = liveHintText {
                     Text(hintText)
                         .font(.caption.bold())
@@ -1052,6 +1063,135 @@ struct FaceCheckView: View {
                 deleting = false
             }
         }
+    }
+}
+
+/// Draws Vision's current feature geometry over the mirrored selfie preview.
+/// The moving sweep is deliberately contained to the detected face, while the
+/// lines themselves move only when a fresh analysed camera sample arrives.
+/// That makes it feel alive without pretending to infer points between frames.
+/// Shared by quick Face check-ins and the three-angle Skin scan so every live
+/// face-capture route shows the same on-device landmark tracking.
+struct FaceLandmarkScanOverlay: View {
+    let landmarks: FaceLandmarkOverlay
+    let isReady: Bool
+    let readyColor: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(
+            minimumInterval: 1.0 / 24.0,
+            paused: reduceMotion
+        )) { timeline in
+            Canvas { context, size in
+                let tint = isReady ? readyColor : Color.white.opacity(0.88)
+
+                for line in landmarks.meshLines {
+                    let path = displayPath(for: line, in: size)
+                    context.stroke(
+                        path,
+                        with: .color(tint.opacity(0.34)),
+                        style: StrokeStyle(
+                            lineWidth: 0.8,
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
+                    )
+                }
+
+                for line in landmarks.featureLines {
+                    let path = displayPath(for: line, in: size)
+                    context.stroke(
+                        path,
+                        with: .color(tint),
+                        style: StrokeStyle(
+                            lineWidth: isReady ? 1.55 : 1.25,
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
+                    )
+                }
+
+                for point in landmarks.keyPoints {
+                    let centre = landmarks.previewPoint(for: point, in: size)
+                    let diameter = isReady ? 4.6 : 3.6
+                    context.fill(
+                        Path(ellipseIn: CGRect(
+                            x: centre.x - diameter / 2,
+                            y: centre.y - diameter / 2,
+                            width: diameter,
+                            height: diameter
+                        )),
+                        with: .color(tint)
+                    )
+                }
+
+                drawSweep(
+                    in: &context,
+                    size: size,
+                    tint: tint,
+                    date: reduceMotion ? nil : timeline.date
+                )
+            }
+        }
+    }
+
+    private func displayPath(
+        for line: FaceLandmarkOverlay.Polyline,
+        in size: CGSize
+    ) -> Path {
+        var path = Path()
+        guard let first = line.points.first else { return path }
+        path.move(to: landmarks.previewPoint(for: first, in: size))
+        for point in line.points.dropFirst() {
+            path.addLine(to: landmarks.previewPoint(for: point, in: size))
+        }
+        if line.closesPath { path.closeSubpath() }
+        return path
+    }
+
+    private func drawSweep(
+        in context: inout GraphicsContext,
+        size: CGSize,
+        tint: Color,
+        date: Date?
+    ) {
+        let box = landmarks.boundingBox
+        let firstCorner = landmarks.previewPoint(
+            for: CGPoint(x: box.minX, y: box.maxY),
+            in: size
+        )
+        let secondCorner = landmarks.previewPoint(
+            for: CGPoint(x: box.maxX, y: box.minY),
+            in: size
+        )
+        let minX = min(firstCorner.x, secondCorner.x)
+        let maxX = max(firstCorner.x, secondCorner.x)
+        let minY = min(firstCorner.y, secondCorner.y)
+        let maxY = max(firstCorner.y, secondCorner.y)
+        guard maxX > minX, maxY > minY else { return }
+
+        let phase: Double
+        if let date {
+            let seconds = date.timeIntervalSinceReferenceDate
+            phase = seconds.truncatingRemainder(dividingBy: 1.7) / 1.7
+        } else {
+            phase = 0.5
+        }
+        let y = minY + (maxY - minY) * CGFloat(phase)
+        var sweep = Path()
+        sweep.move(to: CGPoint(x: minX, y: y))
+        sweep.addLine(to: CGPoint(x: maxX, y: y))
+        context.stroke(
+            sweep,
+            with: .linearGradient(
+                Gradient(colors: [.clear, tint.opacity(0.78), .clear]),
+                startPoint: CGPoint(x: minX, y: y),
+                endPoint: CGPoint(x: maxX, y: y)
+            ),
+            lineWidth: isReady ? 1.4 : 1
+        )
     }
 }
 

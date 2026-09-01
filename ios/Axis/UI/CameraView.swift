@@ -238,7 +238,11 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
 
         if let image = Self.image(from: pixelBuffer, context: hintContext) {
             let fraction = Comparability.liveSkinFraction(of: image)
-            let position = FacePositionDetector.observe(in: image)
+            // One Vision landmarks request supplies both the geometry gate and
+            // the live scan overlay. Running a second detector here would add
+            // latency and could make the drawing disagree with auto-capture.
+            let detection = FacePositionDetector.detect(in: image)
+            let position = detection?.position
             let movement = FaceCaptureFrameQuality.movement(
                 from: previousFacePosition,
                 to: position
@@ -256,7 +260,8 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
                 quality: FaceCaptureFrameQuality(
                     laplacianVariance: sharpness,
                     movementScore: movement
-                )
+                ),
+                landmarkOverlay: detection?.landmarkOverlay
             )
             // Retaining a short rolling window of CVPixelBuffers keeps these
             // immutable camera-pool frames alive if the main thread is briefly
@@ -324,12 +329,21 @@ enum FaceImageSharpness {
 }
 
 /// The Vision adapter for the pure framing decision in `FaceAutoCapture.swift`.
-/// Face rectangles are intentionally used instead of the skin-colour heuristic:
-/// a hand or a warm background must never turn the viewfinder green.
+/// Face landmarks are intentionally used instead of the skin-colour heuristic:
+/// a hand or a warm background must never turn the viewfinder green, and the
+/// same observation can animate the live scan overlay at no extra Vision pass.
 enum FacePositionDetector {
-    static func observe(in image: UIImage) -> FacePositionObservation? {
+    struct Detection {
+        let position: FacePositionObservation
+        let landmarkOverlay: FaceLandmarkOverlay?
+    }
+
+    /// Runs the single face request used by both capture guidance and the live
+    /// feature overlay. Callers that only need framing can keep using
+    /// `observe(in:)`; live camera frames use the complete result directly.
+    static func detect(in image: UIImage) -> Detection? {
         guard let cgImage = image.cgImage else { return nil }
-        let request = VNDetectFaceRectanglesRequest()
+        let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(
             cgImage: cgImage,
             orientation: image.imageOrientation.visionOrientation,
@@ -343,11 +357,118 @@ enum FacePositionDetector {
 
         let faces = request.results ?? []
         let subject = faces.count == 1 ? faces[0] : nil
-        return FacePositionObservation(
+        let position = FacePositionObservation(
             faceCount: faces.count,
             boundingBox: subject?.boundingBox,
             yawDegrees: subject?.yaw.map { $0.doubleValue * 180 / .pi },
             rollDegrees: subject?.roll.map { $0.doubleValue * 180 / .pi }
+        )
+        let overlay = subject.flatMap {
+            landmarkOverlay(
+                from: $0,
+                sourceAspectRatio: Double(image.size.width / image.size.height)
+            )
+        }
+        return Detection(position: position, landmarkOverlay: overlay)
+    }
+
+    static func observe(in image: UIImage) -> FacePositionObservation? {
+        detect(in: image)?.position
+    }
+
+    private static func landmarkOverlay(
+        from face: VNFaceObservation,
+        sourceAspectRatio: Double
+    ) -> FaceLandmarkOverlay? {
+        guard let landmarks = face.landmarks else { return nil }
+
+        func imagePoints(_ region: VNFaceLandmarkRegion2D?) -> [CGPoint] {
+            guard let region else { return [] }
+            return region.normalizedPoints.map { point in
+                FaceLandmarkOverlay.imagePoint(
+                    fromFaceLocalPoint: CGPoint(
+                        x: CGFloat(point.x),
+                        y: CGFloat(point.y)
+                    ),
+                    boundingBox: face.boundingBox
+                )
+            }
+        }
+
+        func centroid(_ points: [CGPoint]) -> CGPoint? {
+            guard !points.isEmpty else { return nil }
+            let totals = points.reduce(CGPoint.zero) {
+                CGPoint(x: $0.x + $1.x, y: $0.y + $1.y)
+            }
+            return CGPoint(
+                x: totals.x / CGFloat(points.count),
+                y: totals.y / CGFloat(points.count)
+            )
+        }
+
+        let leftEye = imagePoints(landmarks.leftEye)
+        let rightEye = imagePoints(landmarks.rightEye)
+        let leftBrow = imagePoints(landmarks.leftEyebrow)
+        let rightBrow = imagePoints(landmarks.rightEyebrow)
+        let nose = imagePoints(landmarks.nose)
+        let noseCrest = imagePoints(landmarks.noseCrest)
+        let outerLips = imagePoints(landmarks.outerLips)
+        let innerLips = imagePoints(landmarks.innerLips)
+        let contour = imagePoints(landmarks.faceContour)
+        let median = imagePoints(landmarks.medianLine)
+
+        var featureLines: [FaceLandmarkOverlay.Polyline] = []
+        func appendFeature(_ points: [CGPoint], closed: Bool = false) {
+            guard points.count >= 2 else { return }
+            featureLines.append(.init(points: points, closesPath: closed))
+        }
+        appendFeature(contour)
+        appendFeature(leftEye, closed: true)
+        appendFeature(rightEye, closed: true)
+        appendFeature(leftBrow)
+        appendFeature(rightBrow)
+        appendFeature(nose)
+        appendFeature(noseCrest)
+        appendFeature(outerLips, closed: true)
+        appendFeature(innerLips, closed: true)
+        appendFeature(median)
+
+        let leftEyeCentre = centroid(leftEye)
+        let rightEyeCentre = centroid(rightEye)
+        let leftBrowCentre = centroid(leftBrow)
+        let rightBrowCentre = centroid(rightBrow)
+        let noseCentre = centroid(nose)
+        let mouthCentre = centroid(outerLips)
+
+        var meshLines: [FaceLandmarkOverlay.Polyline] = []
+        if let leftEyeCentre, let noseCentre, let rightEyeCentre {
+            meshLines.append(.init(
+                points: [leftEyeCentre, noseCentre, rightEyeCentre],
+                closesPath: false
+            ))
+        }
+        if let noseCentre, let mouthCentre {
+            meshLines.append(.init(points: [noseCentre, mouthCentre], closesPath: false))
+        }
+        if let leftBrowCentre, let leftEyeCentre {
+            meshLines.append(.init(points: [leftBrowCentre, leftEyeCentre], closesPath: false))
+        }
+        if let rightBrowCentre, let rightEyeCentre {
+            meshLines.append(.init(points: [rightBrowCentre, rightEyeCentre], closesPath: false))
+        }
+
+        let pupilPoints = imagePoints(landmarks.leftPupil)
+            + imagePoints(landmarks.rightPupil)
+        let keyPoints = pupilPoints + [leftEyeCentre, rightEyeCentre, noseCentre, mouthCentre]
+            .compactMap { $0 }
+
+        return FaceLandmarkOverlay(
+            featureLines: featureLines,
+            meshLines: meshLines,
+            keyPoints: keyPoints,
+            boundingBox: face.boundingBox,
+            sourceAspectRatio: sourceAspectRatio,
+            observationConfidence: Double(face.confidence)
         )
     }
 }

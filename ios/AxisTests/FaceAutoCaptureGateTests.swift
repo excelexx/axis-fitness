@@ -12,6 +12,89 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         )
     }
 
+    private func landmarkOverlay(
+        confidence: Double = 0.9,
+        sourceAspectRatio: Double = 0.75,
+        pointCount: Int = 12
+    ) -> FaceLandmarkOverlay? {
+        let points = (0..<pointCount).map { index in
+            CGPoint(
+                x: 0.2 + CGFloat(index) * 0.01,
+                y: 0.25 + CGFloat(index) * 0.01
+            )
+        }
+        return FaceLandmarkOverlay(
+            featureLines: [.init(points: points, closesPath: false)],
+            meshLines: [],
+            keyPoints: [],
+            boundingBox: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.65),
+            sourceAspectRatio: sourceAspectRatio,
+            observationConfidence: confidence
+        )
+    }
+
+    func testLiveLandmarkOverlayFiltersUncertainOrIncompleteDetections() {
+        XCTAssertNil(landmarkOverlay(
+            confidence: FaceLandmarkOverlay.minimumObservationConfidence - 0.01
+        ))
+        XCTAssertNil(landmarkOverlay(pointCount: 11))
+        XCTAssertNotNil(landmarkOverlay(
+            confidence: FaceLandmarkOverlay.minimumObservationConfidence
+        ))
+    }
+
+    func testLiveLandmarkOverlayMirrorsOnlyAtPreviewConversion() throws {
+        let overlay = try XCTUnwrap(landmarkOverlay())
+        let visionPoint = CGPoint(x: 0.2, y: 0.75)
+        let unmirrored = overlay.previewPoint(
+            for: visionPoint,
+            in: CGSize(width: 300, height: 400),
+            mirrored: false
+        )
+        let mirrored = overlay.previewPoint(
+            for: visionPoint,
+            in: CGSize(width: 300, height: 400),
+            mirrored: true
+        )
+
+        XCTAssertEqual(unmirrored.x, 60, accuracy: 0.001)
+        XCTAssertEqual(unmirrored.y, 100, accuracy: 0.001)
+        XCTAssertEqual(mirrored.x, 240, accuracy: 0.001)
+        XCTAssertEqual(mirrored.y, 100, accuracy: 0.001)
+    }
+
+    func testLiveLandmarkOverlayMatchesAspectFillCrop() throws {
+        let overlay = try XCTUnwrap(landmarkOverlay(sourceAspectRatio: 1))
+        let unmirrored = overlay.previewPoint(
+            for: CGPoint(x: 0.25, y: 0.75),
+            in: CGSize(width: 300, height: 400),
+            mirrored: false
+        )
+
+        // A square frame aspect-filled into 3:4 renders at 400 x 400 and is
+        // cropped by 50 points on each horizontal edge.
+        XCTAssertEqual(unmirrored.x, 50, accuracy: 0.001)
+        XCTAssertEqual(unmirrored.y, 100, accuracy: 0.001)
+    }
+
+    func testFaceLocalLandmarkProjectsThroughBoundingBoxBeforePreview() throws {
+        let imagePoint = FaceLandmarkOverlay.imagePoint(
+            fromFaceLocalPoint: CGPoint(x: 0.25, y: 0.8),
+            boundingBox: CGRect(x: 0.2, y: 0.3, width: 0.4, height: 0.5)
+        )
+        XCTAssertEqual(imagePoint.x, 0.3, accuracy: 0.0001)
+        XCTAssertEqual(imagePoint.y, 0.7, accuracy: 0.0001)
+
+        let overlay = try XCTUnwrap(landmarkOverlay())
+        let mirrored = overlay.previewPoint(
+            for: imagePoint,
+            in: CGSize(width: 300, height: 400),
+            mirrored: true
+        )
+        XCTAssertEqual(mirrored.x, 210, accuracy: 0.001)
+        XCTAssertEqual(mirrored.y, 120, accuracy: 0.001)
+    }
+
     func testThreeGoodSamplesSpanningOneSecondCapture() {
         var gate = legacyThreeSampleGate()
 

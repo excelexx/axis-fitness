@@ -14,6 +14,99 @@ struct FacePositionObservation: Equatable, Sendable {
     let rollDegrees: Double?
 }
 
+/// Normalized Vision landmarks for the live face "scan" overlay.
+///
+/// Points remain in Vision's lower-left coordinate system here. Keeping the
+/// detector output independent of SwiftUI lets the preview apply its actual
+/// aspect-fill crop and selfie mirroring in one tested conversion rather than
+/// baking display assumptions into the camera pipeline.
+struct FaceLandmarkOverlay: Equatable, Sendable {
+    struct Polyline: Equatable, Sendable {
+        let points: [CGPoint]
+        let closesPath: Bool
+    }
+
+    /// Low-confidence landmarks flicker and can appear attached to the wrong
+    /// feature. The face rectangle still drives guidance below this threshold;
+    /// only the decorative overlay is suppressed.
+    static let minimumObservationConfidence = 0.55
+
+    let featureLines: [Polyline]
+    let meshLines: [Polyline]
+    let keyPoints: [CGPoint]
+    let boundingBox: CGRect
+    let sourceAspectRatio: Double
+    let observationConfidence: Double
+
+    /// Vision landmark regions are normalized inside the detected face box,
+    /// while preview projection expects full-image normalized coordinates.
+    /// Keeping this conversion pure makes the riskiest part of overlay
+    /// alignment directly testable.
+    static func imagePoint(
+        fromFaceLocalPoint point: CGPoint,
+        boundingBox: CGRect
+    ) -> CGPoint {
+        CGPoint(
+            x: boundingBox.minX + point.x * boundingBox.width,
+            y: boundingBox.minY + point.y * boundingBox.height
+        )
+    }
+
+    init?(
+        featureLines: [Polyline],
+        meshLines: [Polyline],
+        keyPoints: [CGPoint],
+        boundingBox: CGRect,
+        sourceAspectRatio: Double,
+        observationConfidence: Double
+    ) {
+        let featurePointCount = featureLines.reduce(0) { $0 + $1.points.count }
+        guard observationConfidence.isFinite,
+              observationConfidence >= Self.minimumObservationConfidence,
+              sourceAspectRatio.isFinite,
+              sourceAspectRatio > 0,
+              boundingBox.width > 0,
+              boundingBox.height > 0,
+              featurePointCount >= 12 else { return nil }
+
+        self.featureLines = featureLines
+        self.meshLines = meshLines
+        self.keyPoints = keyPoints
+        self.boundingBox = boundingBox
+        self.sourceAspectRatio = sourceAspectRatio
+        self.observationConfidence = observationConfidence
+    }
+
+    /// Converts one full-image Vision point into an aspect-filled preview.
+    /// The live front-camera preview is mirrored, while Vision analyses the
+    /// unmirrored buffer, so x is reflected only at this final display step.
+    func previewPoint(
+        for visionPoint: CGPoint,
+        in previewSize: CGSize,
+        mirrored: Bool = true
+    ) -> CGPoint {
+        guard previewSize.width > 0, previewSize.height > 0 else { return .zero }
+
+        let previewAspect = Double(previewSize.width / previewSize.height)
+        let renderedWidth: Double
+        let renderedHeight: Double
+        if sourceAspectRatio > previewAspect {
+            renderedHeight = Double(previewSize.height)
+            renderedWidth = renderedHeight * sourceAspectRatio
+        } else {
+            renderedWidth = Double(previewSize.width)
+            renderedHeight = renderedWidth / sourceAspectRatio
+        }
+
+        let horizontalCrop = (renderedWidth - Double(previewSize.width)) / 2
+        let verticalCrop = (renderedHeight - Double(previewSize.height)) / 2
+        var x = Double(visionPoint.x) * renderedWidth - horizontalCrop
+        if mirrored { x = Double(previewSize.width) - x }
+        let y = (1 - Double(visionPoint.y)) * renderedHeight - verticalCrop
+        return CGPoint(x: x, y: y)
+    }
+}
+
 /// Pixel and inter-frame evidence used by the automatic shutter.
 ///
 /// A correct face rectangle is not enough to approve a photograph: a moving
@@ -87,6 +180,21 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
     let position: FacePositionObservation?
     let skinFraction: Double
     let quality: FaceCaptureFrameQuality
+    let landmarkOverlay: FaceLandmarkOverlay?
+
+    init(
+        id: Int,
+        position: FacePositionObservation?,
+        skinFraction: Double,
+        quality: FaceCaptureFrameQuality,
+        landmarkOverlay: FaceLandmarkOverlay? = nil
+    ) {
+        self.id = id
+        self.position = position
+        self.skinFraction = skinFraction
+        self.quality = quality
+        self.landmarkOverlay = landmarkOverlay
+    }
 }
 
 /// One user-facing framing instruction. `.good` is the only state that may

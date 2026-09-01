@@ -18,6 +18,123 @@ enum BodyLiveFramingState: String, Codable, Hashable, Sendable {
     case keepOnePerson
 }
 
+/// A confidence-filtered Vision joint in the upright preview coordinate space.
+/// Vision's origin is at the lower-left; projection into SwiftUI happens at
+/// render time so the same pose follows both aspect-fit and aspect-fill camera
+/// previews without carrying view dimensions through the analysis pipeline.
+struct BodyLivePosePoint: Equatable, Sendable {
+    let landmark: BodyPoseLandmarkID
+    let normalizedX: Double
+    let normalizedY: Double
+    let confidence: Double
+
+    var normalizedLocation: CGPoint {
+        CGPoint(x: normalizedX, y: normalizedY)
+    }
+}
+
+struct BodyLivePoseSnapshot: Equatable, Sendable {
+    static let minimumDisplayConfidence = 0.30
+
+    let points: [BodyLivePosePoint]
+    /// Width divided by height after applying the Vision image orientation.
+    let orientedImageAspectRatio: Double
+
+    func point(
+        for landmark: BodyPoseLandmarkID,
+        minimumConfidence: Double = minimumDisplayConfidence
+    ) -> BodyLivePosePoint? {
+        points.first {
+            $0.landmark == landmark && $0.confidence >= minimumConfidence
+        }
+    }
+
+    /// Whether the overlay has a complete top-to-bottom chain. A handful of
+    /// upper-body joints is enough to draw useful feedback, but not enough to
+    /// fade the full-body positioning target away.
+    func hasCompleteDisplayPose(for orientation: BodyOrientation) -> Bool {
+        let visible = Set(points.lazy.filter {
+            $0.confidence >= Self.minimumDisplayConfidence
+        }.map(\.landmark))
+        guard visible.contains(.nose),
+              visible.contains(.neck),
+              visible.contains(.root) else { return false }
+
+        switch orientation {
+        case .front, .back:
+            return visible.isSuperset(of: [
+                .leftShoulder, .rightShoulder,
+                .leftHip, .rightHip,
+                .leftKnee, .rightKnee,
+                .leftAnkle, .rightAnkle,
+            ])
+        case .side:
+            let hasShoulder = visible.contains(.leftShoulder)
+                || visible.contains(.rightShoulder)
+            let hasHip = visible.contains(.leftHip) || visible.contains(.rightHip)
+            let hasKnee = visible.contains(.leftKnee) || visible.contains(.rightKnee)
+            let hasAnkle = visible.contains(.leftAnkle) || visible.contains(.rightAnkle)
+            return hasShoulder && hasHip && hasKnee && hasAnkle
+        }
+    }
+}
+
+enum BodyLivePoseProjectionMode: Equatable, Sendable {
+    case aspectFit
+    case aspectFill
+}
+
+/// Projects upright Vision coordinates into the same visible rectangle used
+/// by the camera preview. Progress Photos preserve the complete camera image
+/// with aspect-fit; ARKit fills the viewport and crops equally around center.
+enum BodyLivePoseProjection {
+    static func renderedRect(
+        imageAspectRatio: Double,
+        viewportSize: CGSize,
+        mode: BodyLivePoseProjectionMode
+    ) -> CGRect? {
+        guard imageAspectRatio.isFinite,
+              imageAspectRatio > 0,
+              viewportSize.width > 0,
+              viewportSize.height > 0 else { return nil }
+
+        let sourceWidth = CGFloat(imageAspectRatio)
+        let fitScale = min(viewportSize.width / sourceWidth, viewportSize.height)
+        let fillScale = max(viewportSize.width / sourceWidth, viewportSize.height)
+        let scale = mode == .aspectFit ? fitScale : fillScale
+        let renderedSize = CGSize(width: sourceWidth * scale, height: scale)
+        return CGRect(
+            x: (viewportSize.width - renderedSize.width) / 2,
+            y: (viewportSize.height - renderedSize.height) / 2,
+            width: renderedSize.width,
+            height: renderedSize.height
+        )
+    }
+
+    static func point(
+        _ point: BodyLivePosePoint,
+        imageAspectRatio: Double,
+        viewportSize: CGSize,
+        mode: BodyLivePoseProjectionMode
+    ) -> CGPoint? {
+        guard point.normalizedX.isFinite,
+              point.normalizedY.isFinite,
+              (0 ... 1).contains(point.normalizedX),
+              (0 ... 1).contains(point.normalizedY),
+              let renderedRect = renderedRect(
+                imageAspectRatio: imageAspectRatio,
+                viewportSize: viewportSize,
+                mode: mode
+              ) else { return nil }
+
+        return CGPoint(
+            x: renderedRect.minX + CGFloat(point.normalizedX) * renderedRect.width,
+            // Vision is lower-left based; SwiftUI is upper-left based.
+            y: renderedRect.minY + CGFloat(1 - point.normalizedY) * renderedRect.height
+        )
+    }
+}
+
 struct BodyLiveFramingAssessment: Equatable, Sendable {
     let state: BodyLiveFramingState
     let personCount: Int
@@ -27,6 +144,31 @@ struct BodyLiveFramingAssessment: Equatable, Sendable {
     let stableSampleCount: Int
     let expectedOrientation: BodyOrientation?
     let checkedAt: Date
+    /// The exact live pose used to produce this framing assessment. Keeping it
+    /// on the assessment prevents a second Vision request just for decoration.
+    let pose: BodyLivePoseSnapshot?
+
+    init(
+        state: BodyLiveFramingState,
+        personCount: Int,
+        confidentJointCount: Int,
+        alignmentScore: Double,
+        sharpnessScore: Double?,
+        stableSampleCount: Int,
+        expectedOrientation: BodyOrientation?,
+        checkedAt: Date,
+        pose: BodyLivePoseSnapshot? = nil
+    ) {
+        self.state = state
+        self.personCount = personCount
+        self.confidentJointCount = confidentJointCount
+        self.alignmentScore = alignmentScore
+        self.sharpnessScore = sharpnessScore
+        self.stableSampleCount = stableSampleCount
+        self.expectedOrientation = expectedOrientation
+        self.checkedAt = checkedAt
+        self.pose = pose
+    }
 
     static let scanning = BodyLiveFramingAssessment(
         state: .scanning,
@@ -341,7 +483,9 @@ final class BodyLivePoseAnalyzer: @unchecked Sendable {
         }
         func recognized(_ name: VNHumanBodyPoseObservation.JointName) -> VNRecognizedPoint? {
             guard let point = try? primary.recognizedPoint(name),
-                  point.confidence >= 0.30 else { return nil }
+                  Double(point.confidence) >= BodyLivePoseSnapshot.minimumDisplayConfidence else {
+                return nil
+            }
             return point
         }
         // Neck is not a safe stand-in for the top of a full-height capture;
@@ -363,10 +507,27 @@ final class BodyLivePoseAnalyzer: @unchecked Sendable {
         let elbowPoints = [recognized(.leftElbow), recognized(.rightElbow)]
             .compactMap { $0 }
 
+        let livePosePoints = Self.displayedJoints.compactMap { landmark, joint in
+            recognized(joint).map {
+                BodyLivePosePoint(
+                    landmark: landmark,
+                    normalizedX: Double($0.location.x),
+                    normalizedY: Double($0.location.y),
+                    confidence: Double($0.confidence)
+                )
+            }
+        }
         let currentPoints = Dictionary(
             uniqueKeysWithValues: Self.trackedJoints.compactMap { landmark, joint in
                 recognized(joint).map { (landmark, $0.location) }
             }
+        )
+        let pose = BodyLivePoseSnapshot(
+            points: livePosePoints,
+            orientedImageAspectRatio: Self.orientedImageAspectRatio(
+                pixelBuffer: pixelBuffer,
+                orientation: orientation
+            )
         )
         let bodyRegion = Self.bodyRegion(for: currentPoints.values)
         let sharpness = Self.sharpness(
@@ -481,7 +642,8 @@ final class BodyLivePoseAnalyzer: @unchecked Sendable {
             sharpnessScore: sharpness,
             stableSampleCount: consecutiveStableSamples,
             expectedOrientation: expectedOrientation,
-            checkedAt: Date()
+            checkedAt: Date(),
+            pose: pose
         )
     }
 
@@ -515,6 +677,37 @@ final class BodyLivePoseAnalyzer: @unchecked Sendable {
         (.leftKnee, .leftKnee), (.rightKnee, .rightKnee),
         (.leftAnkle, .leftAnkle), (.rightAnkle, .rightAnkle)
     ]
+
+    /// Display-only joints may be more expressive than the stable subset used
+    /// by the shutter's movement calculation. Adding wrists to the animation
+    /// must not make the existing capture policy stricter.
+    private static let displayedJoints: [(
+        BodyPoseLandmarkID,
+        VNHumanBodyPoseObservation.JointName
+    )] = [
+        (.nose, .nose), (.neck, .neck), (.root, .root),
+        (.leftShoulder, .leftShoulder), (.rightShoulder, .rightShoulder),
+        (.leftElbow, .leftElbow), (.rightElbow, .rightElbow),
+        (.leftWrist, .leftWrist), (.rightWrist, .rightWrist),
+        (.leftHip, .leftHip), (.rightHip, .rightHip),
+        (.leftKnee, .leftKnee), (.rightKnee, .rightKnee),
+        (.leftAnkle, .leftAnkle), (.rightAnkle, .rightAnkle)
+    ]
+
+    private static func orientedImageAspectRatio(
+        pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation
+    ) -> Double {
+        let width = Double(CVPixelBufferGetWidth(pixelBuffer))
+        let height = Double(CVPixelBufferGetHeight(pixelBuffer))
+        guard width > 0, height > 0 else { return 1 }
+        switch orientation {
+        case .left, .leftMirrored, .right, .rightMirrored:
+            return height / width
+        case .up, .upMirrored, .down, .downMirrored:
+            return width / height
+        }
+    }
 
     private static func bodyRegion<S: Sequence>(for points: S) -> CGRect?
     where S.Element == CGPoint {

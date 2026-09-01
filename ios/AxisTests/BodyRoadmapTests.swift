@@ -432,6 +432,102 @@ final class BodyRoadmapTests: XCTestCase {
         ))
     }
 
+    func testLiveBodyPoseFiltersWeakJointsAndProjectsLikeEachPreview() throws {
+        let weak = BodyLivePosePoint(
+            landmark: .nose,
+            normalizedX: 0.1,
+            normalizedY: 0.1,
+            confidence: BodyLivePoseSnapshot.minimumDisplayConfidence - 0.01
+        )
+        let tracked = BodyLivePosePoint(
+            landmark: .nose,
+            normalizedX: 0.25,
+            normalizedY: 0.75,
+            confidence: BodyLivePoseSnapshot.minimumDisplayConfidence
+        )
+        let pose = BodyLivePoseSnapshot(
+            points: [weak, tracked],
+            orientedImageAspectRatio: 0.5
+        )
+
+        XCTAssertEqual(pose.point(for: .nose), tracked)
+
+        let aspectFit = try XCTUnwrap(BodyLivePoseProjection.point(
+            tracked,
+            imageAspectRatio: pose.orientedImageAspectRatio,
+            viewportSize: CGSize(width: 300, height: 300),
+            mode: .aspectFit
+        ))
+        XCTAssertEqual(aspectFit.x, 112.5, accuracy: 0.001)
+        XCTAssertEqual(aspectFit.y, 75, accuracy: 0.001)
+
+        let aspectFill = try XCTUnwrap(BodyLivePoseProjection.point(
+            tracked,
+            imageAspectRatio: pose.orientedImageAspectRatio,
+            viewportSize: CGSize(width: 300, height: 300),
+            mode: .aspectFill
+        ))
+        XCTAssertEqual(aspectFill.x, 75, accuracy: 0.001)
+        XCTAssertEqual(aspectFill.y, 0, accuracy: 0.001)
+    }
+
+    func testBodyPreviewRenderedRectKeepsGuideInsideLetterboxedImage() throws {
+        let aspectFit = try XCTUnwrap(BodyLivePoseProjection.renderedRect(
+            imageAspectRatio: 0.75,
+            viewportSize: CGSize(width: 300, height: 600),
+            mode: .aspectFit
+        ))
+        XCTAssertEqual(aspectFit, CGRect(x: 0, y: 100, width: 300, height: 400))
+
+        let aspectFill = try XCTUnwrap(BodyLivePoseProjection.renderedRect(
+            imageAspectRatio: 0.75,
+            viewportSize: CGSize(width: 300, height: 600),
+            mode: .aspectFill
+        ))
+        XCTAssertEqual(aspectFill, CGRect(x: -75, y: 0, width: 450, height: 600))
+    }
+
+    func testBodyTargetFadesOnlyForCompleteTopToBottomPose() {
+        func visible(_ landmark: BodyPoseLandmarkID) -> BodyLivePosePoint {
+            BodyLivePosePoint(
+                landmark: landmark,
+                normalizedX: 0.5,
+                normalizedY: 0.5,
+                confidence: 0.9
+            )
+        }
+
+        let upperBody = BodyLivePoseSnapshot(
+            points: [
+                .nose, .neck, .root,
+                .leftShoulder, .rightShoulder,
+                .leftElbow, .rightElbow,
+                .leftWrist, .rightWrist,
+            ].map(visible),
+            orientedImageAspectRatio: 0.75
+        )
+        XCTAssertFalse(upperBody.hasCompleteDisplayPose(for: .front))
+
+        let completeFront = BodyLivePoseSnapshot(
+            points: upperBody.points + [
+                .leftHip, .rightHip,
+                .leftKnee, .rightKnee,
+                .leftAnkle, .rightAnkle,
+            ].map(visible),
+            orientedImageAspectRatio: 0.75
+        )
+        XCTAssertTrue(completeFront.hasCompleteDisplayPose(for: .front))
+
+        let completeSide = BodyLivePoseSnapshot(
+            points: [
+                .nose, .neck, .root,
+                .leftShoulder, .leftHip, .leftKnee, .leftAnkle,
+            ].map(visible),
+            orientedImageAspectRatio: 0.75
+        )
+        XCTAssertTrue(completeSide.hasCompleteDisplayPose(for: .side))
+    }
+
     func testBodyPhotoCallbackMustMatchPendingCaptureAndLifecycle() {
         XCTAssertTrue(BodyPhotoCallbackEligibility.matchesPendingCapture(
             callbackSettingsID: 42,

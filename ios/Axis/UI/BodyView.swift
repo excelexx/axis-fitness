@@ -752,7 +752,7 @@ private struct BodyCaptureView: View {
         GeometryReader { screen in
             VStack(spacing: 0) {
                 GeometryReader { viewport in
-                    cameraSurface(viewportHeight: viewport.size.height)
+                    cameraSurface(viewportSize: viewport.size)
                         .frame(width: viewport.size.width, height: viewport.size.height)
                 }
                 .layoutPriority(1)
@@ -839,11 +839,23 @@ private struct BodyCaptureView: View {
         }
     }
 
-    private func cameraSurface(viewportHeight: CGFloat) -> some View {
-        // Match the live gate's roughly 74–83% nose-to-ankle target. The guide is an
-        // overlay rather than a VStack child so header/control chrome cannot
-        // compress it into a misleading half-height figure.
-        let guideHeight = min(max(viewportHeight * 0.82, 300), 650)
+    private func cameraSurface(viewportSize: CGSize) -> some View {
+        let projectionMode: BodyLivePoseProjectionMode = kind == .photos
+            ? .aspectFit
+            : .aspectFill
+        // Size the target from the rendered camera image—not the surrounding
+        // viewport. Progress Photos use aspect-fit and can be letterboxed on a
+        // tall phone; using viewport height made a correctly framed person
+        // look much shorter than the target they had already satisfied.
+        let imageAspectRatio = liveAssessment.pose?.orientedImageAspectRatio ?? 0.75
+        let renderedImage = BodyLivePoseProjection.renderedRect(
+            imageAspectRatio: imageAspectRatio,
+            viewportSize: viewportSize,
+            mode: projectionMode
+        ) ?? CGRect(origin: .zero, size: viewportSize)
+        // The person outline occupies 96% of this guide, matching the gate's
+        // 78% nose-to-ankle target within the visible sensor image.
+        let guideHeight = renderedImage.height * 0.82
         let unavailable = cameraIsUnavailable && !isReviewing
 
         return ZStack {
@@ -866,6 +878,13 @@ private struct BodyCaptureView: View {
                         .opacity.combined(with: .scale(scale: 0.96)),
                         reduceMotion: reduceMotion
                     ))
+
+                BodyLiveSkeletonOverlay(
+                    pose: liveAssessment.pose,
+                    projectionMode: projectionMode,
+                    confirmed: framingAndSensorReady
+                )
+                .axisAnimation(.linear(duration: 0.16), value: liveAssessment.pose)
             }
 
             VStack(spacing: 0) {
@@ -1275,6 +1294,13 @@ private struct BodyCaptureView: View {
                     width: orientation == .side ? height * 0.22 : height * 0.38,
                     height: height * 0.96
                 )
+                // Once Vision has found the person, the live skeleton becomes
+                // the primary visual while this outline remains a quiet target.
+                .opacity(
+                    liveAssessment.pose?.hasCompleteDisplayPose(for: orientation) == true
+                        ? 0.28
+                        : 1
+                )
                 .accessibilityHidden(true)
 
             if confirmed {
@@ -1444,6 +1470,93 @@ private struct BodyCaptureView: View {
         } else {
             onComplete(completedFrames)
         }
+    }
+}
+
+/// A live visualization of the same Vision pose used by framing, motion, and
+/// automatic-capture eligibility. It intentionally performs no extra model
+/// inference; every segment is omitted unless both endpoint joints clear the
+/// confidence floor.
+private struct BodyLiveSkeletonOverlay: View {
+    let pose: BodyLivePoseSnapshot?
+    let projectionMode: BodyLivePoseProjectionMode
+    let confirmed: Bool
+
+    private static let bones: [(BodyPoseLandmarkID, BodyPoseLandmarkID)] = [
+        (.nose, .neck),
+        (.neck, .leftShoulder), (.neck, .rightShoulder),
+        (.leftShoulder, .rightShoulder),
+        (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist),
+        (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
+        (.neck, .root),
+        (.leftShoulder, .leftHip), (.rightShoulder, .rightHip),
+        (.root, .leftHip), (.root, .rightHip),
+        (.leftHip, .rightHip),
+        (.leftHip, .leftKnee), (.leftKnee, .leftAnkle),
+        (.rightHip, .rightKnee), (.rightKnee, .rightAnkle)
+    ]
+
+    var body: some View {
+        GeometryReader { _ in
+            Canvas { context, size in
+                guard let pose else { return }
+                let projectedPairs: [(BodyPoseLandmarkID, CGPoint)] = pose.points.compactMap {
+                    point -> (BodyPoseLandmarkID, CGPoint)? in
+                        guard point.confidence >= BodyLivePoseSnapshot.minimumDisplayConfidence,
+                              let location = BodyLivePoseProjection.point(
+                                point,
+                                imageAspectRatio: pose.orientedImageAspectRatio,
+                                viewportSize: size,
+                                mode: projectionMode
+                              ) else { return nil }
+                        return (point.landmark, location)
+                    }
+                let projected = Dictionary(uniqueKeysWithValues: projectedPairs)
+                guard projected.count >= 2 else { return }
+
+                let skeletonColor = confirmed
+                    ? Color(hex: 0x32D074)
+                    : Module.body.accent.accent
+                let shadowColor = Color.black.opacity(0.62)
+
+                for (startJoint, endJoint) in Self.bones {
+                    guard let start = projected[startJoint],
+                          let end = projected[endJoint] else { continue }
+                    var bone = Path()
+                    bone.move(to: start)
+                    bone.addLine(to: end)
+                    context.stroke(
+                        bone,
+                        with: .color(shadowColor),
+                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                    )
+                    context.stroke(
+                        bone,
+                        with: .color(skeletonColor),
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                    )
+                }
+
+                for location in projected.values {
+                    let halo = CGRect(
+                        x: location.x - 6,
+                        y: location.y - 6,
+                        width: 12,
+                        height: 12
+                    )
+                    let joint = CGRect(
+                        x: location.x - 4,
+                        y: location.y - 4,
+                        width: 8,
+                        height: 8
+                    )
+                    context.fill(Path(ellipseIn: halo), with: .color(shadowColor))
+                    context.fill(Path(ellipseIn: joint), with: .color(skeletonColor))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

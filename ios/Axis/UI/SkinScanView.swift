@@ -55,6 +55,32 @@ struct SkinScanView: View {
     @State private var failure: String?
     @State private var photoPickerItem: PhotosPickerItem?
 
+    private var liveLandmarks: FaceLandmarkOverlay? {
+        camera.liveFaceCaptureSample?.landmarkOverlay
+    }
+
+    /// The three-angle scan intentionally accepts turned faces, so the
+    /// straight-on Face check-in gate is not appropriate here. Green means the
+    /// current facial landmarks are stable and sharp enough to follow; saved
+    /// images still pass through the authoritative analysis quality checks.
+    private var liveTrackingIsStable: Bool {
+        guard let sample = camera.liveFaceCaptureSample,
+              sample.position?.faceCount == 1,
+              sample.landmarkOverlay != nil else { return false }
+        return sample.quality.isStable && sample.quality.isSharp
+    }
+
+    private var liveTrackingInstruction: String {
+        guard camera.isRunning else { return "Starting camera…" }
+        guard liveLandmarks != nil else { return "Finding facial landmarks…" }
+        guard let quality = camera.liveFaceCaptureSample?.quality else {
+            return "Hold still"
+        }
+        if !quality.isStable { return "Hold still" }
+        if !quality.isSharp { return "Hold still · focusing" }
+        return "Face mapped ✓"
+    }
+
     var body: some View {
         NavigationStack {
             capture
@@ -78,8 +104,8 @@ struct SkinScanView: View {
 
     private var capture: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Tokens.cameraBg.ignoresSafeArea(edges: .top)
+            ZStack(alignment: .bottom) {
+                Tokens.cameraBg
                 if camera.isUnavailable {
                     VStack(spacing: 10) {
                         Text(camera.authorizationDenied ? "Camera access is off" : "Camera unavailable")
@@ -95,9 +121,32 @@ struct SkinScanView: View {
                     }
                 } else {
                     CameraPreviewView(session: camera.session)
-                        .ignoresSafeArea(edges: .top)
+
+                    if let liveLandmarks {
+                        FaceLandmarkScanOverlay(
+                            landmarks: liveLandmarks,
+                            isReady: liveTrackingIsStable,
+                            readyColor: Color(hex: 0x34C759)
+                        )
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    }
+
+                    Text(liveTrackingInstruction)
+                        .font(AxisFont.text(12.5, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.62), in: Capsule())
+                        .padding(.bottom, 16)
+                        .accessibilityLabel("Face tracking")
+                        .accessibilityValue(liveTrackingInstruction)
                 }
             }
+            // Apply the same safe-area expansion to preview and landmarks so
+            // their coordinate systems stay locked behind the navigation bar.
+            .ignoresSafeArea(edges: .top)
             .frame(maxHeight: .infinity)
 
             VStack(alignment: .leading, spacing: 12) {

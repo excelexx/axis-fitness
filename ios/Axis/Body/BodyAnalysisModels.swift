@@ -202,7 +202,7 @@ struct BodyAnalyzedMetric: Codable, Hashable, Identifiable {
     }
 }
 
-enum BodyPoseLandmarkID: String, CaseIterable, Codable, Hashable {
+enum BodyPoseLandmarkID: String, CaseIterable, Codable, Hashable, Sendable {
     case nose
     case neck
     case root
