@@ -835,3 +835,56 @@ instead of hiding behind a green gate. The shim now mirrors the controller's new
 surface, and `FacePositionObservation` is mirrored rather than the real file
 compiled, because `FaceAutoCapture` reaches `Comparability`, which imports
 UIKit.
+
+## 2026-08-31 (last) — 113 repositories and 93 papers, all resolved by API
+
+**What changed.** 206 rows were added to `reports/SOURCE_CATALOG.json`, taking
+it from 415 to 621. The synthesis is
+[`reports/BROWNFIELD_EXPANSION_2026-08-31.md`](reports/BROWNFIELD_EXPANSION_2026-08-31.md);
+this entry records only what a later agent needs to know before trusting it.
+
+**How it was verified.** Every repository was fetched from the GitHub REST API,
+so the SPDX licence, last-push date and archived flag on each row are what the
+API returned rather than what a README claimed. Six slugs turned out to have
+been renamed and the rows record where they now resolve. Every citation was
+resolved through PubMed E-utilities, Crossref or the arXiv API; four first-pass
+lookups came back as the wrong paper — BlazeFace, ZoeDepth, BRISQUE and SSIM
+each matched a same-titled or citing work — and were re-queried until the
+identifier matched the intended paper. `probes/verify-sources-2026-08-31.sh
+--papers` now passes on all 297 rows carrying this date.
+
+**What is NOT in these rows, and must not be inferred from them.**
+
+- **No full text was read.** Every literature row says so in `repeatability`.
+  There is not one extracted accuracy, ICC or agreement figure from this pass.
+  The rows are a reading list with provenance. Treating them as evidence is
+  exactly the error this workspace exists to prevent.
+- **Licences were machine-read.** 27 rows are YELLOW because GitHub could not
+  classify the LICENSE file — that is "unclassified", not "unlicensed".
+- **Weights terms were not re-read.** 12 rows are RED for research-only model
+  licences on `[inference]`, from general knowledge of those projects, not from
+  reading their terms on this pass.
+
+**The one finding that should change what gets built.** `SkinFeatureExtractor`'s
+erythema index is invariant to a global exposure change and **not** to a
+channel-wise one, and channel-wise rescaling is what automatic white balance
+does between two captures on the same phone in the same room. Nothing in the
+app estimates or records the illuminant. `mahmoudnafifi/WB_color_augmenter` is
+the cheapest way to find out how bad this is: it generates realistic
+white-balance errors, so it turns the question into a perturbation test of the
+kind `VerifyAgainstPhotographs` already runs for exposure, and it produces a
+number rather than an opinion. `WB_sRGB` and `CIE_XYZ_NET` are the corrections
+if the number is bad.
+
+**Still NOT MEASURED, and now written down.** Our erythema index is an optical
+measurement through skin. Four pulse-oximetry rows (PMIDs 36370242, 41045137,
+42025790, 42664382) are catalogued because they are the cleanest demonstration
+that such measurements carry a pigmentation-dependent bias. We have never
+checked whether ours does, and we have no corpus that would let us.
+
+**A defect fixed in the corpus tooling.** The source verifier reported a
+transient Crossref HTTP 429 as `did not resolve`, indistinguishable in its
+output from a dead DOI; a full literature run reliably trips Crossref's burst
+limit, so six rows failed and a re-run silently cleared them. It now retries
+only on 429, with backoff, and resolves `pmid:` identifiers, which two rows
+need because older journal articles often carry no DOI.

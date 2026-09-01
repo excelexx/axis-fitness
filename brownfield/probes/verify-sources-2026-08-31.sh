@@ -3,12 +3,12 @@
 #
 # WHY THIS EXISTS
 # STATE.md, "Known weaknesses of this corpus": "Almost nothing here is first-hand.
-# One probe, 24 artefacts." The 91 rows added on 2026-08-31 are first-hand, and
+# One probe, 24 artefacts." The 297 rows added on 2026-08-31 are first-hand, and
 # this script is what makes that checkable rather than a claim. Licences and repo
 # health drift; re-run before betting on any row.
 #
 #   ./verify-sources-2026-08-31.sh            # check every repo row
-#   ./verify-sources-2026-08-31.sh --papers   # also re-resolve the 20 DOIs/arXiv IDs
+#   ./verify-sources-2026-08-31.sh --papers   # also re-resolve the DOI/arXiv/PMID rows
 #
 # Requires: gh (authenticated), python3. Exits non-zero if any row has drifted.
 set -uo pipefail
@@ -25,7 +25,7 @@ gh auth status >/dev/null 2>&1 || { echo "FATAL: gh is not authenticated"; exit 
 echo "== re-verifying rows accessed $STAMP against $CATALOG =="
 
 python3 - "$CATALOG" "$STAMP" "$DO_PAPERS" <<'PY'
-import json, re, subprocess, sys, urllib.request, urllib.parse, time
+import json, re, subprocess, sys, urllib.request, urllib.parse, urllib.error, time
 from concurrent.futures import ThreadPoolExecutor
 
 catalog, stamp, do_papers = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
@@ -71,6 +71,26 @@ with ThreadPoolExecutor(max_workers=8) as ex:
             drift.append(res)
             print(f"   DRIFT  {res[0]}: {res[1]}")
 
+def resolve_with_backoff(opener, attempts=4):
+    """Return the parsed response, or raise. Retries only on HTTP 429.
+
+    A rate limit is not a dead identifier, and reporting it as one is worse
+    than not checking at all: the point of this script is that a DRIFT line
+    means something. Crossref throttles a burst of roughly a hundred lookups,
+    which is the size of the literature set, so without this a full run
+    produced a handful of failures that a re-run silently cleared -- the exact
+    shape of a flaky check nobody ends up believing.
+    """
+    for attempt in range(attempts):
+        try:
+            return opener()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == attempts - 1:
+                raise
+            time.sleep(2 ** attempt * 2)
+    raise RuntimeError("unreachable")
+
+
 if do_papers:
     print("\n   re-resolving literature rows")
     for r in papers:
@@ -83,12 +103,28 @@ if do_papers:
                 ).read().decode()
                 ok = "<entry>" in x and "<title>" in x.split("<entry>")[1]
                 time.sleep(3.5)
+            elif ident.startswith("pmid:"):
+                # A minority of the clinical rows have no DOI at all -- older
+                # journal articles often do not. Without this branch they fell
+                # through to the Crossref call below, which 404s on a PMID and
+                # reported drift on a row that was perfectly fine.
+                pmid = ident.split(":", 1)[1]
+                req = urllib.request.Request(
+                    "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
+                    f"?db=pubmed&retmode=json&id={urllib.parse.quote(pmid)}",
+                    headers={"User-Agent": "axis-brownfield/1.0"})
+                j = resolve_with_backoff(
+                    lambda: json.load(urllib.request.urlopen(req, timeout=45)))
+                ok = pmid in j.get("result", {}) and "error" not in j["result"].get(pmid, {})
+                time.sleep(0.4)
             else:
                 doi = ident.split(":", 1)[1]
                 req = urllib.request.Request(
                     f"https://api.crossref.org/works/{urllib.parse.quote(doi)}",
                     headers={"User-Agent": "axis-brownfield/1.0"})
-                ok = "message" in json.load(urllib.request.urlopen(req, timeout=45))
+                ok = "message" in resolve_with_backoff(
+                    lambda: json.load(urllib.request.urlopen(req, timeout=45)))
+                time.sleep(0.3)
         except Exception as e:
             ok = False
             print(f"   DRIFT  {r['id']}: {ident} did not resolve ({e})")
