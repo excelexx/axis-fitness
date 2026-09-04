@@ -710,7 +710,10 @@ struct FaceCheckView: View {
             referenceDotTarget = nil
             return
         }
-        let dotTarget = FaceDotTarget(landmarks)
+        guard let dotTarget = FaceDotTarget.baseline(from: landmarks) else {
+            referenceDotTarget = nil
+            return
+        }
         let canonicalReferencePosition = dotTarget.referencePosition(
             preserving: detection.position
         )
@@ -1139,10 +1142,10 @@ struct FaceLandmarkScanOverlay: View {
                     guard let point = target.anchors[anchor] else { continue }
                     let centre = target.previewPoint(for: point, in: size)
                     let ring = CGRect(
-                        x: centre.x - 8,
-                        y: centre.y - 8,
-                        width: 16,
-                        height: 16
+                        x: centre.x - 12,
+                        y: centre.y - 12,
+                        width: 24,
+                        height: 24
                     )
                     context.stroke(
                         Path(ellipseIn: ring),

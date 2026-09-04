@@ -108,6 +108,7 @@ enum FaceLandmarkAnchor: String, CaseIterable, Hashable, Sendable {
 /// that no longer existed in the app.
 struct FaceLandmarkOverlay: Equatable, Sendable {
     static let minimumObservationConfidence = 0.55
+    static let minimumVisibleAnchorCount = 3
 
     let anchors: [FaceLandmarkAnchor: CGPoint]
     let boundingBox: CGRect
@@ -134,6 +135,10 @@ struct FaceDotTarget: Equatable, Sendable {
     static func baseline(from overlay: FaceLandmarkOverlay) -> FaceDotTarget? {
         FaceDotTarget(overlay)
     }
+
+    static func sideBaseline(from overlay: FaceLandmarkOverlay) -> FaceDotTarget? {
+        FaceDotTarget(overlay)
+    }
 }
 
 enum FaceDotAdjustment: Equatable, Sendable {
@@ -156,8 +161,8 @@ enum FaceDotAdjustment: Equatable, Sendable {
 
 /// Mirrors Axis/Face/FaceAutoCapture.swift
 struct FaceDotAlignmentAssessment: Equatable, Sendable {
-    static let maximumRMSError = 0.075
-    static let maximumPointError = 0.10
+    static let maximumRMSError = 0.12
+    static let maximumPointError = 0.16
 
     let matches: Bool
     let rmsError: Double
@@ -167,7 +172,8 @@ struct FaceDotAlignmentAssessment: Equatable, Sendable {
     static func assess(
         live: FaceLandmarkOverlay?,
         target: FaceDotTarget?,
-        previewSize: CGSize = CGSize(width: 300, height: 400)
+        previewSize: CGSize = CGSize(width: 300, height: 400),
+        minimumMatchedAnchors: Int = FaceLandmarkAnchor.allCases.count
     ) -> FaceDotAlignmentAssessment? {
         guard live != nil, target != nil,
               previewSize.width > 0, previewSize.height > 0 else { return nil }

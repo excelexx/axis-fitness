@@ -14,11 +14,12 @@ struct FacePositionObservation: Equatable, Sendable {
     let rollDegrees: Double?
 }
 
-/// The four stable landmarks used by the capture guide.
+/// The four semantic landmarks used by the capture guide.
 ///
 /// Semantic keys matter here: Vision can return pupils on one frame and omit
 /// them on the next. A positional array would then compare an eye to a nose and
-/// could approve a visibly misaligned capture.
+/// could approve a visibly misaligned capture. A quarter profile may expose
+/// only one eye, so side-only callers can work with three of these four keys.
 enum FaceLandmarkAnchor: String, CaseIterable, Hashable, Sendable {
     case leftEye
     case rightEye
@@ -38,6 +39,12 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
     /// only the decorative overlay is suppressed.
     static let minimumObservationConfidence = 0.55
 
+    /// A side view can legitimately hide the far eye from Vision. Nose,
+    /// mouth, and either eye still provide a stable three-point guide; frontal
+    /// capture paths explicitly require all four anchors before they approve a
+    /// photograph.
+    static let minimumVisibleAnchorCount = 3
+
     let anchors: [FaceLandmarkAnchor: CGPoint]
     let boundingBox: CGRect
     let sourceAspectRatio: Double
@@ -45,6 +52,10 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
 
     var keyPoints: [CGPoint] {
         FaceLandmarkAnchor.allCases.compactMap { anchors[$0] }
+    }
+
+    var hasAllAnchors: Bool {
+        FaceLandmarkAnchor.allCases.allSatisfy { anchors[$0] != nil }
     }
 
     /// Vision landmark regions are normalized inside the detected face box,
@@ -73,7 +84,10 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
               sourceAspectRatio > 0,
               boundingBox.width > 0,
               boundingBox.height > 0,
-              FaceLandmarkAnchor.allCases.allSatisfy({ anchors[$0] != nil }) else { return nil }
+              anchors.count >= Self.minimumVisibleAnchorCount,
+              anchors[.nose] != nil,
+              anchors[.mouth] != nil,
+              anchors[.leftEye] != nil || anchors[.rightEye] != nil else { return nil }
 
         self.anchors = anchors
         self.boundingBox = boundingBox
@@ -125,7 +139,7 @@ struct FaceLandmarkOverlay: Equatable, Sendable {
     }
 }
 
-/// Fixed hollow rings shown behind the four live face dots.
+/// Fixed hollow rings shown behind the available live face dots.
 ///
 /// A repeat check-in uses landmarks from the saved reference photograph. A
 /// first baseline freezes the person's own facial proportions into an ideal
@@ -182,7 +196,24 @@ struct FaceDotTarget: Equatable, Sendable {
 
     static func baseline(from overlay: FaceLandmarkOverlay) -> FaceDotTarget? {
         guard overlay.boundingBox.width > 0,
-              overlay.boundingBox.height > 0 else { return nil }
+              overlay.boundingBox.height > 0,
+              overlay.hasAllAnchors else { return nil }
+        return FaceDotTarget(overlay)
+    }
+
+    /// Side profiles frequently hide one eye. The three remaining semantic
+    /// anchors are enough for the skin scan's short-lived per-angle target,
+    /// while the frontal Face workflow continues to use `baseline(from:)` and
+    /// therefore remains four-dot strict.
+    static func sideBaseline(from overlay: FaceLandmarkOverlay) -> FaceDotTarget? {
+        guard overlay.boundingBox.width > 0,
+              overlay.boundingBox.height > 0,
+              overlay.anchors.count >= FaceLandmarkOverlay.minimumVisibleAnchorCount,
+              overlay.anchors[.nose] != nil,
+              overlay.anchors[.mouth] != nil,
+              overlay.anchors[.leftEye] != nil || overlay.anchors[.rightEye] != nil else {
+            return nil
+        }
         return FaceDotTarget(overlay)
     }
 
@@ -197,7 +228,8 @@ struct FaceDotTarget: Equatable, Sendable {
         ) == .good,
         sample.quality.isStable,
         sample.quality.isSharp,
-        let landmarks = sample.landmarkOverlay else { return nil }
+        let landmarks = sample.landmarkOverlay,
+        landmarks.hasAllAnchors else { return nil }
         return baseline(from: landmarks)
     }
 
@@ -249,14 +281,17 @@ enum FaceDotAdjustment: Equatable, Sendable {
 }
 
 /// Pure dot-to-ring alignment result. Errors are normalized by inter-eye
-/// distance, which keeps the threshold stable across screen sizes and camera
-/// resolutions.
+/// distance (or its face-width equivalent when a side view hides one eye),
+/// which keeps the threshold stable across screen sizes and camera resolutions.
 struct FaceDotAlignmentAssessment: Equatable, Sendable {
-    // These limits keep every live dot visually inside its 7-point target ring
-    // at the normal 50–70 point inter-eye span of the capture preview. The old
-    // 0.21 per-point allowance could approve a dot more than 12 points away.
-    static let maximumRMSError = 0.075
-    static let maximumPointError = 0.10
+    // Hand-held landmark jitter made the original 0.075 / 0.10 limits feel
+    // like pixel-perfect aiming. These limits are 60% more forgiving: at the
+    // normal 50–70 point inter-eye span, a whole-face drift of roughly 6–8
+    // points passes while a visibly misplaced point around 8–11 points does
+    // not. The rings use the same visual allowance.
+    static let maximumRMSError = 0.12
+    static let maximumPointError = 0.16
+    private static let estimatedInterEyeToFaceWidthRatio = 0.43
 
     let matches: Bool
     let rmsError: Double
@@ -266,27 +301,60 @@ struct FaceDotAlignmentAssessment: Equatable, Sendable {
     static func assess(
         live: FaceLandmarkOverlay?,
         target: FaceDotTarget?,
-        previewSize: CGSize = CGSize(width: 300, height: 400)
+        previewSize: CGSize = CGSize(width: 300, height: 400),
+        minimumMatchedAnchors: Int = FaceLandmarkAnchor.allCases.count
     ) -> FaceDotAlignmentAssessment? {
         guard let live, let target,
-              previewSize.width > 0, previewSize.height > 0,
-              let targetLeft = target.anchors[.leftEye],
-              let targetRight = target.anchors[.rightEye] else { return nil }
+              previewSize.width > 0, previewSize.height > 0 else { return nil }
 
-        let targetLeftDisplay = target.previewPoint(for: targetLeft, in: previewSize)
-        let targetRightDisplay = target.previewPoint(for: targetRight, in: previewSize)
-        let interEye = hypot(
-            Double(targetRightDisplay.x - targetLeftDisplay.x),
-            Double(targetRightDisplay.y - targetLeftDisplay.y)
+        let requiredCount = min(
+            FaceLandmarkAnchor.allCases.count,
+            max(FaceLandmarkOverlay.minimumVisibleAnchorCount, minimumMatchedAnchors)
         )
+        let matchedAnchors = FaceLandmarkAnchor.allCases.filter {
+            live.anchors[$0] != nil && target.anchors[$0] != nil
+        }
+        guard matchedAnchors.count >= requiredCount,
+              matchedAnchors.contains(.nose),
+              matchedAnchors.contains(.mouth),
+              matchedAnchors.contains(.leftEye) || matchedAnchors.contains(.rightEye) else {
+            return nil
+        }
+
+        let interEye: Double
+        if let targetLeft = target.anchors[.leftEye],
+           let targetRight = target.anchors[.rightEye] {
+            let targetLeftDisplay = target.previewPoint(for: targetLeft, in: previewSize)
+            let targetRightDisplay = target.previewPoint(for: targetRight, in: previewSize)
+            interEye = hypot(
+                Double(targetRightDisplay.x - targetLeftDisplay.x),
+                Double(targetRightDisplay.y - targetLeftDisplay.y)
+            )
+        } else {
+            // A quarter profile may have no far-eye landmark. Normalising by a
+            // conservative fraction of the target face-box width preserves the
+            // same scale as an inter-eye measurement without inventing a dot.
+            let boxLeft = target.previewPoint(
+                for: CGPoint(x: target.boundingBox.minX, y: target.boundingBox.midY),
+                in: previewSize
+            )
+            let boxRight = target.previewPoint(
+                for: CGPoint(x: target.boundingBox.maxX, y: target.boundingBox.midY),
+                in: previewSize
+            )
+            interEye = hypot(
+                Double(boxRight.x - boxLeft.x),
+                Double(boxRight.y - boxLeft.y)
+            ) * estimatedInterEyeToFaceWidthRatio
+        }
         guard interEye.isFinite, interEye > 1 else { return nil }
 
         var squaredErrors: [Double] = []
         var liveCentroid = CGPoint.zero
         var targetCentroid = CGPoint.zero
-        for anchor in FaceLandmarkAnchor.allCases {
+        for anchor in matchedAnchors {
             guard let livePoint = live.anchors[anchor],
-                  let targetPoint = target.anchors[anchor] else { return nil }
+                  let targetPoint = target.anchors[anchor] else { continue }
             let liveDisplay = live.previewPoint(for: livePoint, in: previewSize)
             let targetDisplay = target.previewPoint(for: targetPoint, in: previewSize)
             let dx = Double(liveDisplay.x - targetDisplay.x) / interEye
@@ -298,7 +366,7 @@ struct FaceDotAlignmentAssessment: Equatable, Sendable {
             targetCentroid.y += targetDisplay.y
         }
 
-        let count = CGFloat(FaceLandmarkAnchor.allCases.count)
+        let count = CGFloat(matchedAnchors.count)
         liveCentroid.x /= count
         liveCentroid.y /= count
         targetCentroid.x /= count

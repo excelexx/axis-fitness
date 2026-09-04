@@ -18,6 +18,29 @@ import UIKit
 /// analysis refuses frames that break the first of them outright.
 struct SkinScanView: View {
 
+    enum TurnDirection: Equatable {
+        case left
+        case right
+
+        var label: String {
+            switch self {
+            case .left: return "LEFT"
+            case .right: return "RIGHT"
+            }
+        }
+
+        var arrowSystemImage: String {
+            switch self {
+            case .left: return "arrow.left"
+            case .right: return "arrow.right"
+            }
+        }
+
+        var horizontalSign: CGFloat {
+            self == .left ? -1 : 1
+        }
+    }
+
     /// The angles, in the order they are asked for.
     enum Pose: String, CaseIterable, Identifiable {
         case front, left, right
@@ -27,24 +50,32 @@ struct SkinScanView: View {
         var title: String {
             switch self {
             case .front: return "Face the camera"
-            case .left: return "Turn to either side"
-            case .right: return "Turn the other way"
+            case .left: return "Turn your face left"
+            case .right: return "Turn your face right"
             }
         }
 
         var hint: String {
             switch self {
             case .front: return "Straight on, eyes level with the lens."
-            case .left: return "About a quarter turn. Hold that side when the dots appear."
-            case .right: return "Cross center and make the same quarter turn on the opposite side."
+            case .left: return "Follow the arrow toward your left shoulder. Stop at about a quarter turn."
+            case .right: return "Follow the arrow toward your right shoulder. Stop at about a quarter turn."
             }
         }
 
         var label: String {
             switch self {
             case .front: return "front"
-            case .left: return "side one"
-            case .right: return "opposite side"
+            case .left: return "left side"
+            case .right: return "right side"
+            }
+        }
+
+        var turnDirection: TurnDirection? {
+            switch self {
+            case .front: return nil
+            case .left: return .left
+            case .right: return .right
             }
         }
     }
@@ -74,6 +105,10 @@ struct SkinScanView: View {
         let panelHeight: CGFloat
     }
 
+    private static let minimumSideYawDegrees = 12.0
+    private static let maximumSideYawDegrees = 60.0
+    private static let maximumSideYawDifference = 20.0
+
     private var liveLandmarks: FaceLandmarkOverlay? {
         camera.liveFaceCaptureSample?.landmarkOverlay
     }
@@ -85,13 +120,13 @@ struct SkinScanView: View {
     /// stable, then `dotTargets` freezes it and the automatic shutter can use
     /// it as a real alignment reference.
     private var displayedDotTarget: FaceDotTarget? {
-        Self.displayDotTarget(saved: liveDotTarget, live: liveLandmarks)
+        Self.displayDotTarget(saved: liveDotTarget, live: liveLandmarks, pose: pose)
     }
 
     private var isImporting: Bool { importToken != nil }
 
     /// The shutter waits for a stable, sharp frame. Green is kept separate so
-    /// it means only that the four dots and camera distance are aligned.
+    /// it means only that the visible dots and camera distance are aligned.
     private var liveTrackingIsStable: Bool {
         liveTrackingHint == .good
     }
@@ -144,7 +179,7 @@ struct SkinScanView: View {
             guard sample.quality.isSharp else {
                 return FaceCaptureFramingHint.focus.instruction
             }
-            return "Locking the four target rings…"
+            return "Locking the target rings…"
         }
         return liveTrackingHint == .good
             ? "Aligned — hold still for automatic photo"
@@ -243,6 +278,17 @@ struct SkinScanView: View {
                     }
                 } else {
                     CameraPreviewView(session: camera.session)
+
+                    if let turnDirection = pose.turnDirection {
+                        SkinSidePoseGuide(
+                            direction: turnDirection,
+                            poseReady: poseIsReady(camera.liveFaceCaptureSample?.position)
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    }
 
                     if liveLandmarks != nil || liveDotTarget != nil {
                         FaceLandmarkScanOverlay(
@@ -410,8 +456,31 @@ struct SkinScanView: View {
            sample.quality.isStable,
            sample.quality.isSharp,
            let landmarks = sample.landmarkOverlay,
-           let candidate = FaceDotTarget.baseline(from: landmarks) {
+           let candidate = Self.dotTarget(from: landmarks, for: requestedPose) {
             dotTargets[requestedPose] = candidate
+            autoCaptureGate.reset()
+            return
+        }
+
+        // At a quarter turn Vision can alternate which eye it exposes. If a
+        // three-dot target was frozen with the other eye, nose and mouth are
+        // the only common anchors and alignment cannot be judged safely.
+        // Re-lock to the current stable side frame instead of stranding this
+        // angle behind a misleading lighting instruction.
+        if Self.poseIsReady(
+            sample.position,
+            for: requestedPose,
+            firstSideYaw: capturedYaw[.left]
+        ),
+        FaceCaptureFraming.distanceHint(position: sample.position) == .good,
+        sample.quality.isStable,
+        sample.quality.isSharp,
+        let replacement = Self.replacementSideDotTarget(
+            current: target,
+            live: sample.landmarkOverlay,
+            pose: requestedPose
+        ) {
+            dotTargets[requestedPose] = replacement
             autoCaptureGate.reset()
             return
         }
@@ -459,15 +528,12 @@ struct SkinScanView: View {
         }
 
         captureBeingStaged = false
-        record(image, for: requestedPose, yawDegrees: sample.position?.yawDegrees)
-#if canImport(UIKit)
-        if automatic {
-            UIAccessibility.post(
-                notification: .announcement,
-                argument: "\(requestedPose.label.capitalized) photo captured automatically."
-            )
-        }
-#endif
+        record(
+            image,
+            for: requestedPose,
+            yawDegrees: sample.position?.yawDegrees,
+            automatic: automatic
+        )
         return true
     }
 
@@ -486,7 +552,10 @@ struct SkinScanView: View {
         ) else { return .faceForward }
         let dots = FaceDotAlignmentAssessment.assess(
             live: sample.landmarkOverlay,
-            target: target
+            target: target,
+            minimumMatchedAnchors: pose == .front
+                ? FaceLandmarkAnchor.allCases.count
+                : FaceLandmarkOverlay.minimumVisibleAnchorCount
         )
         return FaceOverlayReadiness.alignmentHint(framing: .good, dots: dots)
     }
@@ -510,9 +579,35 @@ struct SkinScanView: View {
 
     static func displayDotTarget(
         saved: FaceDotTarget?,
-        live: FaceLandmarkOverlay?
+        live: FaceLandmarkOverlay?,
+        pose: Pose
     ) -> FaceDotTarget? {
-        saved ?? live.flatMap { FaceDotTarget.baseline(from: $0) }
+        saved ?? live.flatMap { dotTarget(from: $0, for: pose) }
+    }
+
+    static func dotTarget(
+        from landmarks: FaceLandmarkOverlay,
+        for pose: Pose
+    ) -> FaceDotTarget? {
+        pose == .front
+            ? FaceDotTarget.baseline(from: landmarks)
+            : FaceDotTarget.sideBaseline(from: landmarks)
+    }
+
+    static func replacementSideDotTarget(
+        current: FaceDotTarget?,
+        live: FaceLandmarkOverlay?,
+        pose: Pose
+    ) -> FaceDotTarget? {
+        guard pose != .front,
+              let current,
+              let live,
+              FaceDotAlignmentAssessment.assess(
+                live: live,
+                target: current,
+                minimumMatchedAnchors: FaceLandmarkOverlay.minimumVisibleAnchorCount
+              ) == nil else { return nil }
+        return FaceDotTarget.sideBaseline(from: live)
     }
 
     private func poseIsReady(_ position: FacePositionObservation?) -> Bool {
@@ -537,13 +632,22 @@ struct SkinScanView: View {
         case .front:
             return abs(yaw) <= 10
         case .left:
-            return abs(yaw) >= 10 && abs(yaw) <= 32
+            // Vision's current face yaw is coarse (commonly 0, ±45, ±90).
+            // The former 10…32 range could therefore never accept a real side
+            // frame on affected devices. This window accepts a quarter turn,
+            // including the ±45 bucket, while still refusing a full profile.
+            // The analysed camera buffer is unmirrored. In Vision's
+            // counter-clockwise yaw convention, a positive value is the
+            // subject turning toward their own left shoulder.
+            return yaw >= minimumSideYawDegrees && yaw <= maximumSideYawDegrees
         case .right:
-            guard abs(yaw) >= 10, abs(yaw) <= 32,
+            guard yaw <= -minimumSideYawDegrees,
+                  yaw >= -maximumSideYawDegrees,
                   let firstSideYaw,
                   firstSideYaw.isFinite,
-                  abs(firstSideYaw) >= 10 else { return false }
-            return yaw * firstSideYaw < 0
+                  firstSideYaw >= minimumSideYawDegrees,
+                  firstSideYaw <= maximumSideYawDegrees else { return false }
+            return abs(abs(yaw) - abs(firstSideYaw)) <= maximumSideYawDifference
         }
     }
 
@@ -572,17 +676,18 @@ struct SkinScanView: View {
             case .front:
                 return "Choose a straight-on photograph for the front angle."
             case .left:
-                return "Choose a quarter-turn photograph from either side."
+                return "Choose a quarter-turn photograph with your face turned left."
             case .right:
                 guard let firstSideYaw,
                       firstSideYaw.isFinite,
-                      abs(firstSideYaw) >= 10 else {
-                    return "Retake side one before adding the opposite side."
+                      firstSideYaw >= minimumSideYawDegrees,
+                      firstSideYaw <= maximumSideYawDegrees else {
+                    return "Retake the left-side photo before adding the right side."
                 }
-                if abs(yaw) < 10 || abs(yaw) > 32 {
-                    return "Choose a similar quarter turn for the opposite side."
+                if yaw > -minimumSideYawDegrees || yaw < -maximumSideYawDegrees {
+                    return "Choose a similar quarter turn for the right side."
                 }
-                return "Choose the opposite side from side one."
+                return "Match the right-side turn to the angle of your left-side photo."
             }
         }
         return nil
@@ -722,7 +827,8 @@ struct SkinScanView: View {
     private func record(
         _ image: UIImage,
         for recordedPose: Pose,
-        yawDegrees: Double?
+        yawDegrees: Double?,
+        automatic: Bool = false
     ) {
         guard recordedPose == pose, captured[recordedPose] == nil else {
             failure = "That angle changed before the photograph finished loading. Try again."
@@ -737,7 +843,19 @@ struct SkinScanView: View {
 
         if let next = Pose.allCases.first(where: { captured[$0] == nil }) {
             pose = next
+#if canImport(UIKit)
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: "\(recordedPose.label.capitalized) photo captured\(automatic ? " automatically" : ""). Next, \(next.title). \(next.hint)"
+            )
+#endif
         } else {
+#if canImport(UIKit)
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: "\(recordedPose.label.capitalized) photo captured\(automatic ? " automatically" : ""). Measuring your skin."
+            )
+#endif
             submitForBackgroundAnalysis()
         }
     }
@@ -762,5 +880,133 @@ struct SkinScanView: View {
         }
         camera.stop()
         dismiss()
+    }
+}
+
+/// A persistent side-pose target that does not depend on Vision finding every
+/// landmark. The silhouette explains the requested angle while the moving
+/// arrow makes the user-relative direction unambiguous in the mirrored selfie
+/// preview. Live dots and rings render above it.
+private struct SkinSidePoseGuide: View {
+    let direction: SkinScanView.TurnDirection
+    let poseReady: Bool
+
+    @Environment(\.axisAccessibility) private var accessibility
+
+    var body: some View {
+        GeometryReader { geometry in
+            let outlineMaxHeight = min(geometry.size.height * 0.64, 280)
+            let outlineWidth = min(
+                min(geometry.size.width * 0.52, outlineMaxHeight * 0.72),
+                220
+            )
+            let outlineHeight = outlineWidth / 0.72
+
+            ZStack {
+                SideProfileOutline()
+                    .stroke(
+                        Color.white.opacity(0.27),
+                        style: StrokeStyle(
+                            lineWidth: 2.25,
+                            lineCap: .round,
+                            lineJoin: .round,
+                            dash: [8, 7]
+                        )
+                    )
+                    .frame(width: outlineWidth, height: outlineHeight)
+                    .scaleEffect(x: direction == .left ? -1 : 1, y: 1)
+                    .shadow(color: .black.opacity(0.24), radius: 1, y: 1)
+
+                VStack(spacing: 3) {
+                    Text("TURN \(direction.label)")
+                        .font(AxisFont.text(11, .heavy))
+                        .tracking(1.2)
+                    movingArrow
+                }
+                .foregroundStyle(Color.white.opacity(poseReady ? 0.42 : 0.68))
+                .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+                .offset(y: -(outlineHeight / 2 + 26))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(y: 16)
+        }
+    }
+
+    @ViewBuilder
+    private var movingArrow: some View {
+        if accessibility.allowsDecorativeMotion, !poseReady {
+            TimelineView(.animation) { timeline in
+                arrow(
+                    offset: direction.horizontalSign
+                        * CGFloat(sin(
+                            timeline.date.timeIntervalSinceReferenceDate
+                                * 2 * .pi / 1.1
+                        )) * 8
+                )
+            }
+        } else {
+            arrow(offset: 0)
+        }
+    }
+
+    private func arrow(offset: CGFloat) -> some View {
+        Image(systemName: direction.arrowSystemImage)
+            .font(.system(size: 28, weight: .semibold))
+            .offset(x: offset)
+            .frame(width: 52, height: 30)
+    }
+}
+
+/// Open profile facing right. `SkinSidePoseGuide` mirrors it for a left turn,
+/// keeping one code path for both instructions.
+private struct SideProfileOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+        }
+
+        var path = Path()
+        path.move(to: point(0.34, 0.98))
+        path.addCurve(
+            to: point(0.16, 0.39),
+            control1: point(0.23, 0.82),
+            control2: point(0.12, 0.64)
+        )
+        path.addCurve(
+            to: point(0.58, 0.07),
+            control1: point(0.16, 0.16),
+            control2: point(0.36, 0.03)
+        )
+        path.addCurve(
+            to: point(0.77, 0.31),
+            control1: point(0.72, 0.09),
+            control2: point(0.77, 0.20)
+        )
+        path.addCurve(
+            to: point(0.92, 0.47),
+            control1: point(0.78, 0.39),
+            control2: point(0.88, 0.42)
+        )
+        path.addCurve(
+            to: point(0.77, 0.55),
+            control1: point(0.88, 0.51),
+            control2: point(0.78, 0.50)
+        )
+        path.addCurve(
+            to: point(0.82, 0.64),
+            control1: point(0.84, 0.58),
+            control2: point(0.85, 0.61)
+        )
+        path.addCurve(
+            to: point(0.58, 0.90),
+            control1: point(0.82, 0.75),
+            control2: point(0.70, 0.87)
+        )
+        path.addCurve(
+            to: point(0.55, 1.00),
+            control1: point(0.56, 0.94),
+            control2: point(0.55, 0.97)
+        )
+        return path
     }
 }

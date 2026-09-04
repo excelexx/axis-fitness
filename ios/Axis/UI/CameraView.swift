@@ -417,15 +417,20 @@ enum FacePositionDetector {
             ?? centroid(imagePoints(landmarks.nose))
         let mouth = centroid(imagePoints(landmarks.outerLips))
 
-        guard let leftEye, let rightEye, let nose, let mouth else { return nil }
+        // Vision can omit the far eye at a legitimate quarter turn. Keep the
+        // remaining semantic landmarks available so Skin's side guide does not
+        // disappear; frontal capture still requires all four before it can
+        // turn green or fire the automatic shutter.
+        guard let nose, let mouth, leftEye != nil || rightEye != nil else { return nil }
+        var anchors: [FaceLandmarkAnchor: CGPoint] = [
+            .nose: nose,
+            .mouth: mouth,
+        ]
+        if let leftEye { anchors[.leftEye] = leftEye }
+        if let rightEye { anchors[.rightEye] = rightEye }
 
         return FaceLandmarkOverlay(
-            anchors: [
-                .leftEye: leftEye,
-                .rightEye: rightEye,
-                .nose: nose,
-                .mouth: mouth,
-            ],
+            anchors: anchors,
             boundingBox: face.boundingBox,
             sourceAspectRatio: sourceAspectRatio,
             observationConfidence: Double(face.confidence)

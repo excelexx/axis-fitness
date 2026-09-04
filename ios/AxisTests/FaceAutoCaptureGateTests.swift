@@ -72,6 +72,12 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         XCTAssertNotNil(landmarkOverlay(
             confidence: FaceLandmarkOverlay.minimumObservationConfidence
         ))
+
+        let side = landmarkOverlay(missingAnchor: .rightEye)
+        XCTAssertNotNil(side, "A side view may legitimately hide its far eye")
+        XCTAssertFalse(side?.hasAllAnchors ?? true)
+        XCTAssertNil(side.flatMap(FaceDotTarget.baseline(from:)))
+        XCTAssertNotNil(side.flatMap(FaceDotTarget.sideBaseline(from:)))
     }
 
     func testDotAlignmentRequiresAllFourSemanticDotsToMatchTheirRings() throws {
@@ -94,6 +100,81 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         // source-space x offset appears left in the selfie preview. Guidance
         // must describe the user's visible correction, which is to move right.
         XCTAssertEqual(mismatch.adjustment, .moveRight)
+    }
+
+    func testRelaxedDotToleranceAcceptsHandJitterButRejectsVisibleDrift() throws {
+        let reference = try XCTUnwrap(landmarkOverlay())
+        let target = FaceDotTarget(reference)
+
+        let handJitter = try XCTUnwrap(landmarkOverlay(
+            offset: CGPoint(x: 0.02, y: 0)
+        ))
+        XCTAssertTrue(try XCTUnwrap(
+            FaceDotAlignmentAssessment.assess(live: handJitter, target: target)
+        ).matches)
+
+        let visibleDrift = try XCTUnwrap(landmarkOverlay(
+            offset: CGPoint(x: 0.03, y: 0)
+        ))
+        XCTAssertFalse(try XCTUnwrap(
+            FaceDotAlignmentAssessment.assess(live: visibleDrift, target: target)
+        ).matches)
+    }
+
+    func testSideDotAlignmentCanUseOneVisibleEyeWithoutWeakeningFront() throws {
+        let full = try XCTUnwrap(landmarkOverlay())
+        let partial = try XCTUnwrap(landmarkOverlay(missingAnchor: .rightEye))
+        let fullTarget = FaceDotTarget(full)
+        let sideTarget = try XCTUnwrap(FaceDotTarget.sideBaseline(from: partial))
+
+        XCTAssertNil(
+            FaceDotAlignmentAssessment.assess(live: partial, target: fullTarget),
+            "The default frontal assessment must remain four-dot strict"
+        )
+        XCTAssertTrue(try XCTUnwrap(FaceDotAlignmentAssessment.assess(
+            live: partial,
+            target: sideTarget,
+            minimumMatchedAnchors: FaceLandmarkOverlay.minimumVisibleAnchorCount
+        )).matches)
+
+        let jitteredSide = try XCTUnwrap(landmarkOverlay(
+            missingAnchor: .rightEye,
+            offset: CGPoint(x: 0.02, y: 0)
+        ))
+        XCTAssertTrue(try XCTUnwrap(FaceDotAlignmentAssessment.assess(
+            live: jitteredSide,
+            target: sideTarget,
+            minimumMatchedAnchors: FaceLandmarkOverlay.minimumVisibleAnchorCount
+        )).matches)
+
+        let oppositeEyeOnly = try XCTUnwrap(landmarkOverlay(missingAnchor: .leftEye))
+        XCTAssertNil(
+            FaceDotAlignmentAssessment.assess(
+                live: oppositeEyeOnly,
+                target: sideTarget,
+                minimumMatchedAnchors: FaceLandmarkOverlay.minimumVisibleAnchorCount
+            ),
+            "Never turn green from only a nose and mouth when eye tracking changes"
+        )
+        let replacement = try XCTUnwrap(SkinScanView.replacementSideDotTarget(
+            current: sideTarget,
+            live: oppositeEyeOnly,
+            pose: .left
+        ))
+        XCTAssertEqual(
+            replacement,
+            try XCTUnwrap(FaceDotTarget.sideBaseline(from: oppositeEyeOnly))
+        )
+        XCTAssertTrue(try XCTUnwrap(FaceDotAlignmentAssessment.assess(
+            live: oppositeEyeOnly,
+            target: replacement,
+            minimumMatchedAnchors: FaceLandmarkOverlay.minimumVisibleAnchorCount
+        )).matches)
+        XCTAssertNil(SkinScanView.replacementSideDotTarget(
+            current: sideTarget,
+            live: oppositeEyeOnly,
+            pose: .front
+        ))
     }
 
     func testDotGuidanceUsesDisplayDirectionForVerticalPhoneMovement() throws {
@@ -120,7 +201,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         let target = FaceDotTarget(reference)
         var anchors = reference.anchors
         let mouth = try XCTUnwrap(anchors[.mouth])
-        anchors[.mouth] = CGPoint(x: mouth.x + 0.03, y: mouth.y)
+        anchors[.mouth] = CGPoint(x: mouth.x + 0.04, y: mouth.y)
         let outlier = try XCTUnwrap(FaceLandmarkOverlay(
             anchors: anchors,
             boundingBox: reference.boundingBox,
@@ -175,20 +256,24 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         }
 
         XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 0), for: .front, firstSideYaw: nil))
-        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 18), for: .front, firstSideYaw: nil))
-        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 18), for: .left, firstSideYaw: nil))
-        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: -18), for: .left, firstSideYaw: nil))
-        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 18), for: .right, firstSideYaw: 18))
-        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: -18), for: .right, firstSideYaw: 18))
-        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -18), for: .right, firstSideYaw: -18))
-        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 18), for: .right, firstSideYaw: -18))
-        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -18, roll: 10), for: .right, firstSideYaw: 18))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 45), for: .front, firstSideYaw: nil))
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: 45), for: .left, firstSideYaw: nil))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -45), for: .left, firstSideYaw: nil))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 90), for: .left, firstSideYaw: nil))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: 45), for: .right, firstSideYaw: 45))
+        XCTAssertTrue(SkinScanView.poseIsReady(position(yaw: -45), for: .right, firstSideYaw: 45))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -45), for: .right, firstSideYaw: -45))
+        XCTAssertFalse(SkinScanView.poseIsReady(position(yaw: -45, roll: 10), for: .right, firstSideYaw: 45))
+        XCTAssertFalse(
+            SkinScanView.poseIsReady(position(yaw: -60), for: .right, firstSideYaw: 12),
+            "The two sides must use comparable turn angles"
+        )
     }
 
     func testSkinSideGuideShowsRingsBeforeItsCaptureTargetLocks() throws {
         let live = try XCTUnwrap(landmarkOverlay())
         let provisional = try XCTUnwrap(
-            SkinScanView.displayDotTarget(saved: nil, live: live)
+            SkinScanView.displayDotTarget(saved: nil, live: live, pose: .left)
         )
         XCTAssertEqual(provisional, FaceDotTarget(live))
 
@@ -197,11 +282,22 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         )
         let saved = FaceDotTarget(savedOverlay)
         XCTAssertEqual(
-            SkinScanView.displayDotTarget(saved: saved, live: live),
+            SkinScanView.displayDotTarget(saved: saved, live: live, pose: .left),
             saved,
             "Once a side target locks, live landmarks must not move its rings"
         )
-        XCTAssertNil(SkinScanView.displayDotTarget(saved: nil, live: nil))
+        XCTAssertNil(SkinScanView.displayDotTarget(saved: nil, live: nil, pose: .left))
+
+        let partial = try XCTUnwrap(landmarkOverlay(missingAnchor: .rightEye))
+        XCTAssertNil(SkinScanView.displayDotTarget(saved: nil, live: partial, pose: .front))
+        XCTAssertNotNil(SkinScanView.displayDotTarget(saved: nil, live: partial, pose: .left))
+    }
+
+    func testSkinSideInstructionsNameTheRequestedShoulder() {
+        XCTAssertEqual(SkinScanView.Pose.left.title, "Turn your face left")
+        XCTAssertTrue(SkinScanView.Pose.left.hint.contains("left shoulder"))
+        XCTAssertEqual(SkinScanView.Pose.right.title, "Turn your face right")
+        XCTAssertTrue(SkinScanView.Pose.right.hint.contains("right shoulder"))
     }
 
     func testSkinSideAutoCaptureRequiresPoseDotsDistanceFocusAndStillness() throws {
@@ -210,7 +306,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         let sidePosition = FacePositionObservation(
             faceCount: 1,
             boundingBox: CGRect(x: 0.27, y: 0.22, width: 0.46, height: 0.58),
-            yawDegrees: 18,
+            yawDegrees: 45,
             rollDegrees: 0
         )
         let ready = FaceCaptureFrameSample(
@@ -234,6 +330,29 @@ final class FaceAutoCaptureGateTests: XCTestCase {
             .good
         )
 
+        let partialLandmarks = try XCTUnwrap(landmarkOverlay(missingAnchor: .rightEye))
+        let partialTarget = try XCTUnwrap(FaceDotTarget.sideBaseline(from: partialLandmarks))
+        let partialReady = FaceCaptureFrameSample(
+            id: 44,
+            position: sidePosition,
+            skinFraction: 0.7,
+            quality: FaceCaptureFrameQuality(
+                laplacianVariance: 120,
+                movementScore: 0.2
+            ),
+            landmarkOverlay: partialLandmarks
+        )
+        XCTAssertEqual(
+            SkinScanView.captureHint(
+                for: partialReady,
+                target: partialTarget,
+                pose: .left,
+                firstSideYaw: nil
+            ),
+            .good,
+            "A missing far eye must not block a valid side auto-capture"
+        )
+
         var gate = FaceAutoCaptureGate(
             requiredGoodSamples: 2,
             requiredStableDuration: 0.2,
@@ -251,7 +370,7 @@ final class FaceAutoCaptureGateTests: XCTestCase {
                 for: ready,
                 target: target,
                 pose: .right,
-                firstSideYaw: 18
+                firstSideYaw: 45
             ),
             .faceForward,
             "The second side must turn opposite the first"
@@ -356,17 +475,17 @@ final class FaceAutoCaptureGateTests: XCTestCase {
             firstSideYaw: nil
         ))
         XCTAssertNotNil(SkinScanView.importValidationError(
-            position(yaw: 18),
+            position(yaw: 45),
             for: .front,
             firstSideYaw: nil
         ))
         XCTAssertNil(SkinScanView.importValidationError(
-            position(yaw: 18),
+            position(yaw: 45),
             for: .left,
             firstSideYaw: nil
         ))
-        XCTAssertNil(SkinScanView.importValidationError(
-            position(yaw: -18),
+        XCTAssertNotNil(SkinScanView.importValidationError(
+            position(yaw: -45),
             for: .left,
             firstSideYaw: nil
         ))
@@ -388,24 +507,24 @@ final class FaceAutoCaptureGateTests: XCTestCase {
         }
 
         XCTAssertNil(SkinScanView.importValidationError(
-            position(yaw: -18),
+            position(yaw: -45),
             for: .right,
-            firstSideYaw: 18
+            firstSideYaw: 45
         ))
         XCTAssertNotNil(SkinScanView.importValidationError(
-            position(yaw: 18),
+            position(yaw: 45),
             for: .right,
-            firstSideYaw: 18
+            firstSideYaw: 45
         ))
         XCTAssertNotNil(SkinScanView.importValidationError(
-            position(yaw: -18),
+            position(yaw: -45),
             for: .right,
             firstSideYaw: nil
         ))
         XCTAssertNotNil(SkinScanView.importValidationError(
             position(yaw: -4),
             for: .right,
-            firstSideYaw: 18
+            firstSideYaw: 45
         ))
     }
 
