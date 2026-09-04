@@ -96,6 +96,8 @@ SOURCES+=(
   # check fails on a missing member rather than on anything about the skin.
   Axis/UI/AxisAccessibility.swift
   Axis/UI/Components.swift
+  Axis/Face/FaceCaptureGuidance.swift
+  Axis/UI/FaceCaptureGuideView.swift
   Axis/UI/SkinScanView.swift
   Tools/UIShim.swift
   "$WORK/SkinStore.swift"

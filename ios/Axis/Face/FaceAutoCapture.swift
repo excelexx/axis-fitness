@@ -849,6 +849,17 @@ struct FaceAutoCaptureGate: Equatable, Sendable {
         return .capture
     }
 
+    /// Progress reflects both elapsed good observations and the sample count;
+    /// an animation or a stalled camera can never finish the shutter alone.
+    var progress: Double {
+        if isLatched { return 1 }
+        guard let firstGoodSampleAt, let lastGoodSampleAt else { return 0 }
+        let timeFraction = requiredStableDuration > 0
+            ? (lastGoodSampleAt - firstGoodSampleAt) / requiredStableDuration : 1
+        let sampleFraction = Double(consecutiveGoodSamples) / Double(requiredGoodSamples)
+        return min(1, max(0, min(timeFraction, sampleFraction)))
+    }
+
     /// Starts a fresh readiness window, normally after Retry or dismissal.
     mutating func reset() {
         isLatched = false

@@ -288,6 +288,7 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
 /// policy is covered by AxisTests; this shim only keeps the capture surface's
 /// calls honest during the lightweight macOS type-check.
 struct FaceAutoCaptureGate: Equatable, Sendable {
+    var progress: Double { 0 }
     enum Update: Equatable, Sendable {
         case notReady
         case stabilizing(goodSamples: Int, requiredSamples: Int)
