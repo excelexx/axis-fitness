@@ -146,3 +146,77 @@ func looksLikeApiKey(_ value: String) -> Bool {
     let key = value.trimmingCharacters(in: .whitespaces)
     return key.count >= 20 && !key.contains(where: { $0.isWhitespace })
 }
+
+extension FaceStore {
+    /// A normal three-angle scan supplies one consistent front photograph to
+    /// every active goal. Existing reference selection and comparison gates
+    /// still decide whether each pair supports a verdict.
+    @MainActor
+    static func recordScanGoals(
+        image: UIImage,
+        provenance: CaptureProvenance,
+        accountID: String,
+        in vault: AccountStore
+    ) async throws -> String {
+        let targets = try await listTargets(in: vault)
+        guard !targets.isEmpty else { return "Your skin reading is ready" }
+        guard let jpeg = image.jpegData(compressionQuality: 0.85) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let skinFraction = Comparability.liveSkinFraction(of: image)
+        var saved = 0
+        var unavailable = 0
+        var unsaved: [String] = []
+        for target in targets {
+            try Task.checkCancellation()
+            do {
+                let history = try await listCheckIns(targetId: target.id, in: vault)
+                let choice = Template.choose(from: history)
+                var outcome = FaceJudgeOutcome(verdict: nil, judgeId: nil, errorText: nil)
+                var metrics: CaptureMetrics?
+                if let reference = choice?.reference {
+                    if let data = try await vault.getBlob(id: reference.blobId),
+                       let baseline = UIImage(data: data) {
+                        let gate = Comparability.compare(baseline: baseline, current: image)
+                        metrics = .init(framingRatio: gate.framingRatio,
+                                        brightnessDelta: gate.brightnessDelta,
+                                        blocked: !gate.ok, warned: gate.warning != nil)
+                        if gate.ok {
+                            outcome = await FaceJudgeRunner.run(
+                                baselineJPEG: data, currentJPEG: jpeg, target: target,
+                                daysApart: daysBetween(reference.at, Date()), accountID: accountID,
+                                referenceProvenance: reference.provenance,
+                                currentProvenance: provenance
+                            )
+                        } else {
+                            outcome = .failed(gate.reason ?? "These photos are not comparable.")
+                        }
+                    } else {
+                        outcome = .failed("The reference photo could not be read.")
+                    }
+                }
+                try Task.checkCancellation()
+                try await recordCheckIn(.init(
+                    targetId: target.id, jpegData: jpeg, verdict: outcome.verdict,
+                    judgeId: outcome.judgeId, error: outcome.errorText, metrics: metrics,
+                    seq: (history.map(\.seq).max() ?? -1) + 1, provenance: provenance,
+                    referenceId: choice?.reference.id, referenceEpoch: choice?.epoch ?? 0,
+                    skinFraction: skinFraction
+                ), in: vault)
+                saved += 1
+                if outcome.errorText != nil { unavailable += 1 }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                unsaved.append(target.label)
+            }
+        }
+        if !unsaved.isEmpty {
+            return "Skin readings ready · Could not save goal check-ins for: \(unsaved.joined(separator: ", ")). Try another scan."
+        }
+        if unavailable > 0 {
+            return "Skin readings ready · \(saved) goal check-ins saved · \(unavailable) could not be evaluated. Open goals for details."
+        }
+        return "Skin readings ready · \(saved) \(saved == 1 ? "goal" : "goals") updated"
+    }
+}

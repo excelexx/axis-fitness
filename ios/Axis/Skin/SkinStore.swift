@@ -1,12 +1,8 @@
 import Foundation
 import UIKit
 
-/// A coarse, truthful checkpoint from the skin pipeline.
-///
-/// The most expensive step is a single analysis pass, so this is deliberately
-/// not presented as an estimated time remaining. It gives the UI enough state
-/// for a persistent progress bar without inventing frame-by-frame precision
-/// the pipeline cannot actually know.
+/// Pipeline checkpoints describe the current stage. The coordinator owns the
+/// steadily moving time-based estimate shown by the compact activity ring.
 struct SkinAnalysisProgress: Equatable, Sendable {
     let fraction: Double
     let label: String
@@ -41,14 +37,30 @@ enum SkinStore {
         try await vault.loadData().skinProfiles.sorted { $0.measuredAt < $1.measuredAt }
     }
 
-    static func record(_ profile: SkinProfile, in vault: AccountStore) async throws {
-        try await vault.updateData { data in
+    static func record(_ profile: SkinProfile, frontJPEG: Data? = nil,
+                       captureSetup: SkinCaptureSetupUpdate? = nil, in vault: AccountStore) async throws {
+        let photo = frontJPEG.map { _ in SkinScanPhoto(id: newId("scan"), blobID: newId("skinphoto"), measuredAt: profile.measuredAt) }
+        let removed = try await vault.updateDataAndPutBlobs { data -> ([String], [String: Data]) in
+            if let captureSetup {
+                data.skinCaptureSetup = captureSetup.applying(to: data.skinCaptureSetup)
+            }
             data.skinProfiles.append(profile)
             data.skinProfiles.sort { $0.measuredAt < $1.measuredAt }
             if data.skinProfiles.count > historyLimit {
                 data.skinProfiles.removeFirst(data.skinProfiles.count - historyLimit)
             }
+            var blobs: [String: Data] = [:]
+            if let photo, let frontJPEG {
+                data.skinScanPhotos.append(photo)
+                blobs[photo.blobID] = frontJPEG
+            }
+            data.skinScanPhotos.sort { $0.measuredAt < $1.measuredAt }
+            let overflow = max(0, data.skinScanPhotos.count - historyLimit)
+            let removed = data.skinScanPhotos.prefix(overflow).map(\.blobID)
+            data.skinScanPhotos.removeFirst(overflow)
+            return (removed, blobs)
         }
+        for blobID in removed { await vault.deleteBlob(id: blobID) }
     }
 
     // MARK: - Corrections
@@ -127,6 +139,7 @@ enum SkinStore {
     static func analyse(
         images: [(pose: String, image: UIImage)],
         in vault: AccountStore,
+        captureSetup: SkinCaptureSetupUpdate? = nil,
         progress: @Sendable (SkinAnalysisProgress) async -> Void = { _ in }
     ) async throws -> SkinAnalysisResult {
         await progress(.preparing)
@@ -145,12 +158,15 @@ enum SkinStore {
             fraction: 0.22,
             label: "Preparing three angles"
         ))
-        let frames = await Task.detached(priority: .userInitiated) { () -> [SkinAnalysis.Frame] in
+        let preparation = Task.detached(priority: .userInitiated) { () -> [SkinAnalysis.Frame] in
             images.compactMap { entry -> SkinAnalysis.Frame? in
                 guard let raster = SkinRaster(image: entry.image) else { return nil }
                 return SkinAnalysis.Frame(pose: entry.pose, raster: raster)
             }
-        }.value
+        }
+        let frames = await withTaskCancellationHandler {
+            await preparation.value
+        } onCancel: { preparation.cancel() }
         try Task.checkCancellation()
 
         await progress(SkinAnalysisProgress(
@@ -158,9 +174,12 @@ enum SkinStore {
             label: "Measuring your skin"
         ))
 
-        let result = await Task.detached(priority: .userInitiated) { () -> SkinAnalysisResult in
+        let measurement = Task.detached(priority: .userInitiated) { () -> SkinAnalysisResult in
             return SkinAnalysis.analyse(frames: frames, preferences: preferences, model: model)
-        }.value
+        }
+        let result = await withTaskCancellationHandler {
+            await measurement.value
+        } onCancel: { measurement.cancel() }
         try Task.checkCancellation()
 
         await progress(SkinAnalysisProgress(
@@ -173,7 +192,10 @@ enum SkinStore {
             return result
         }
         try Task.checkCancellation()
-        try await record(profile, in: vault)
+        guard let front = images.first(where: { $0.pose == "front" })?.image ?? images.first?.image,
+              let jpeg = front.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
+        try await record(profile, frontJPEG: jpeg,
+                         captureSetup: result.measured && !result.blocked ? captureSetup : nil, in: vault)
         try Task.checkCancellation()
 
         // Harvesting, in the one place that sees a completed reading and the

@@ -19,7 +19,7 @@ struct WelcomeView: View {
                     Text("AXIS")
                         .font(AxisFont.text(12, .bold))
                         .tracking(1.4)
-                        .foregroundStyle(Module.body.accent.deep)
+                        .foregroundStyle(Module.face.accent.deep)
 
                     Text("See the change.\nKeep the proof.")
                         .font(AxisFont.display(42, .heavy))
@@ -28,7 +28,7 @@ struct WelcomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
 
-                    Text("Track your body and face over time with consistent, private check-ins.")
+                    Text("Get to know your skin. Build a simple routine and see what changes over time.")
                         .font(AxisFont.text(16, .medium))
                         .lineSpacing(5)
                         .foregroundStyle(Tokens.textMuted2)
@@ -124,7 +124,7 @@ struct WelcomeView: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
         }
-        .module(.body)
+        .module(.face)
         .sheet(item: $legalDocument) { document in
             WelcomeLegalView(document: document)
         }
@@ -153,7 +153,7 @@ struct WelcomeView: View {
             legalDocument = document
         }
         .font(AxisFont.text(13, .bold))
-        .foregroundStyle(Module.body.accent.deep)
+        .foregroundStyle(Module.face.accent.deep)
         .frame(minWidth: 70, minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -214,7 +214,7 @@ private struct WelcomeLegalView: View {
                 }
             }
         }
-        .module(.body)
+        .module(.face)
     }
 
     private var sections: [WelcomeLegalSection] {
@@ -250,7 +250,7 @@ private struct WelcomeLegalView: View {
                 ),
                 WelcomeLegalSection(
                     title: "Face comparisons",
-                    body: "When a person explicitly requests a Face comparison, Axis sends the selected baseline and current photographs, along with the comparison prompt, directly to the model provider chosen in Axis using the account-scoped API key. Body history and unrelated scans are not included in that request. The selected provider's terms and privacy policy govern its processing."
+                    body: "When a person explicitly requests a Face comparison, Axis sends the selected baseline and current photographs, along with the comparison prompt, directly to the model provider chosen in Axis using the account-scoped API key. Unrelated scans are not included in that request. The selected provider's terms and privacy policy govern its processing."
                 ),
                 WelcomeLegalSection(
                     title: "Sign-out, deletion, and exports",

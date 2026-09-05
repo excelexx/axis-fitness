@@ -22,10 +22,8 @@ import Foundation
 ///   reading "oily" above an axis reading "combination, 99%" is a contradiction
 ///   on its face.
 ///
-///   An axis the model would not commit to shows as "?" rather than as a guess.
-///   A four-letter code with a question mark in it is more useful than a
-///   confident wrong letter, because the routine builder can then avoid
-///   recommending anything that hinges on that axis.
+///   The display always selects the most likely type. Confidence and the
+///   abstention flags remain available to keep uncertain axes out of routines.
 enum SkinAxis: String, CaseIterable, Codable, Sendable {
     case hydration, sensitivity, pigment, ageing
 
@@ -98,9 +96,9 @@ struct SkinTypeResult: Sendable {
     let primary: SkinPrimaryType
     let primaryConfidence: Double
     let primaryAbstained: Bool
-    /// Four letters, e.g. "OSPW". Contains "?" for any axis that abstained.
+    /// Four most-likely letters, e.g. "OSPW"; legacy missing heads may contain "?".
     let code: String
-    /// The named type, when all four axes committed.
+    /// The named best match, including when confidence is low.
     let name: String?
     let description: String
     let axes: [SkinAxisReading]
@@ -113,7 +111,7 @@ struct SkinTypeResult: Sendable {
 
     /// True when the axis committed to its first class (O, S, P or W).
     func isPositive(_ axis: SkinAxis, _ letter: String) -> Bool {
-        self.letter(axis) == letter
+        axes.contains { $0.axis == axis && !$0.abstained && $0.letter == letter }
     }
 
     var settledAxes: [SkinAxis] { axes.filter { !$0.abstained }.map(\.axis) }
@@ -203,7 +201,7 @@ enum SkinTypes {
             primaryConfidence: type.confidence,
             primaryAbstained: type.abstained,
             code: code,
-            name: entry.map { name(for: $0.name, primary: primary) },
+            name: entry.map { name(for: $0.name, primary: primary) } ?? primary.label,
             description: entry.map { describe($0.description, primary: primary) }
                 ?? partialDescription(primary: primary, axes: axes),
             axes: axes,
@@ -216,9 +214,10 @@ enum SkinTypes {
     /// published descriptions are written against; the name says what was
     /// actually measured.
     private static func name(for baumannName: String, primary: SkinPrimaryType) -> String {
-        guard primary == .combination else { return baumannName }
+        guard primary == .combination || primary == .normal else { return baumannName }
+        let prefix = baumannName.hasPrefix("Oily") ? "Oily" : "Dry"
         return baumannName.replacingOccurrences(
-            of: "Oily", with: "Combination", options: [.anchored]
+            of: prefix, with: primary.label, options: [.anchored]
         )
     }
 
@@ -239,9 +238,7 @@ enum SkinTypes {
         // towards, which is the honest reading of a distribution that did not
         // pick an end.
         let letter: String
-        if type.abstained {
-            letter = "?"
-        } else if primary == .oily || primary == .combination {
+        if primary == .oily || primary == .combination {
             letter = "O"
         } else if primary == .dry {
             letter = "D"
@@ -268,11 +265,11 @@ enum SkinTypes {
         return SkinAxisReading(
             axis: .hydration,
             letter: letter,
-            value: type.abstained ? "Not clear from this photograph" : primary.label,
+            value: primary.label,
             confidence: type.confidence,
             abstained: type.abstained,
             rationale: type.abstained
-                ? "Shine and dryness both read mid-range — a frame under makeup or fresh moisturiser will do this."
+                ? "\(primary.label) is the closest match; oil and moisture signals are close, so confidence is lower."
                 : rationale
         )
     }
@@ -295,10 +292,8 @@ enum SkinTypes {
         let isPositive = prediction.index == 0
         return SkinAxisReading(
             axis: axis,
-            letter: prediction.abstained ? "?" : (isPositive ? positive : negative),
-            value: prediction.abstained
-                ? "Not clear from this photograph"
-                : (isPositive ? positiveLabel : negativeLabel),
+            letter: isPositive ? positive : negative,
+            value: isPositive ? positiveLabel : negativeLabel,
             confidence: prediction.confidence,
             abstained: prediction.abstained,
             rationale: rationale

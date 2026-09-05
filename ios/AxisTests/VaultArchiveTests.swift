@@ -66,6 +66,19 @@ final class VaultArchiveTests: XCTestCase {
         XCTAssertEqual(parsed.skinProfiles.count, 5)
     }
 
+    func testVersionFiveDetectsMissingScanPhotosAndRoutineChecks() throws {
+        var original = archive()
+        original.skinScanPhotos = [SkinScanPhoto(id: "scan-1", blobID: "photo-1", measuredAt: epoch)]
+        original.skinRoutineChecks = ["morning.cleanse": epoch]
+        original.checksum = VaultArchive.checksum(of: original)
+        var damaged = original
+        damaged.skinScanPhotos = []
+        XCTAssertThrowsError(try VaultArchive.parse(VaultArchive.encode(damaged)))
+        damaged = original
+        damaged.skinRoutineChecks = [:]
+        XCTAssertThrowsError(try VaultArchive.parse(VaultArchive.encode(damaged)))
+    }
+
     func testTruncationIsDetected() throws {
         var damaged = archive()
         damaged.skinProfiles.removeLast()
@@ -132,12 +145,15 @@ final class VaultArchiveTests: XCTestCase {
     /// is — and `profile` had already become one. This is the check that fails
     /// when the next field lands.
     func testEveryPersistedFieldIsCarriedOrDeclared() throws {
-        // `AccountStoreData.encode` writes every key unconditionally except
-        // `profile`, which it omits when there is none — so the one thing this
-        // fixture must do is set a profile. Without it the field that was
-        // actually missing would pass this check by not being in the encoding.
+        // Optional fields must be populated so omission cannot hide a missing
+        // backup entry from this coverage check.
         var full = AccountStoreData()
         full.setProfile(AxisProfile(displayName: "A", heightCentimeters: 178))
+        full.skinCaptureSetup = SkinCaptureSetup(deviceModel: "test-phone", cameraPosition: "front",
+            angles: Dictionary(uniqueKeysWithValues: [("front", 0.0), ("left", 45.0), ("right", -45.0)].map {
+                ($0.0, SkinCaptureSetup.Angle(centerX: 0.5, centerY: 0.5, faceHeight: 0.6,
+                                            yawDegrees: $0.1, rollDegrees: 0, brightness: 0.5))
+            }))
 
         let keys = try VaultArchive.persistedKeys(of: full)
         // Derived, not a literal. A magic count here would have to be edited by

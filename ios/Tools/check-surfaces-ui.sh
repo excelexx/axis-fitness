@@ -104,7 +104,7 @@ for file in Axis/Skin/*.swift; do
 done
 
 echo "Compiling ${#SOURCES[@]} files (screens + design system + the APIs they read)…"
-swiftc -c -wmo -module-name AxisSurfacesUICheck -o "$WORK/ui.o" \
+swiftc -c -wmo -D AXIS_SURFACES_UI_CHECK -module-name AxisSurfacesUICheck -o "$WORK/ui.o" \
   "${SOURCES[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
 echo "OK — the screens compile."
 echo "Not covered: layout, behaviour, the camera. make verify."

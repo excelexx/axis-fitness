@@ -6,7 +6,7 @@ import Foundation
 ///
 /// `BackupManager` exports targets, check-ins and photographs. It was written
 /// when those were the whole product. Since then the vault has grown
-/// `skinProfiles`, `skinCorrections`, `skinPreferences` and `bodyGoals`, and
+/// `skinProfiles`, `skinCorrections`, `skinPreferences` and `legacyGoals`, and
 /// **none of them is in any backup.** A person who exports today, deletes the
 /// app and restores gets their face history back and silently loses every skin
 /// reading they have ever taken.
@@ -36,12 +36,12 @@ import Foundation
 /// ## Compatibility
 ///
 /// Each version is a superset of the one before it and uses the same JSON shape
-/// for the fields they share, so `parse` accepts 1 through 4. An older file
+/// for the fields they share, so `parse` accepts 1 through 6. An older file
 /// restores exactly as it always did. This file only ever writes the current
 /// version.
 enum VaultArchive {
 
-    static let version = 4
+    static let version = 6
     static let kind = "axis-vault-archive"
 
     /// Fields of `AccountStoreData` that are intentionally never exported.
@@ -59,7 +59,7 @@ enum VaultArchive {
     static let exportedFields = [
         "targets", "checkIns", "bodyGoals", "profile",
         "skinProfiles", "skinCorrections", "skinPreferences",
-        "measurements",
+        "measurements", "skinRoutineChecks", "skinScanPhotos", "skinCaptureSetup",
     ]
 
     // MARK: - Coverage
@@ -125,7 +125,7 @@ enum VaultArchive {
         var photos: [Photo] = []
 
         // v2 additions.
-        var bodyGoals: [BodyGoal] = []
+        var legacyGoals: [PreservedJSONValue] = []
         var skinProfiles: [SkinProfile] = []
         var skinCorrections: [SkinCorrection] = []
         var skinPreferences: SkinPreferences?
@@ -159,6 +159,16 @@ enum VaultArchive {
         /// an export from a partly-corrupt vault says so instead of quietly
         /// being smaller than the history it came from.
         var omissions: [String] = []
+        var skinRoutineChecks: [String: Date]?
+        var skinScanPhotos: [SkinScanPhoto]?
+        var skinCaptureSetup: SkinCaptureSetup?
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, version, exportedAt, targets, checkIns, photos, skinProfiles, skinCorrections
+            case skinPreferences, measurements, profile, checksum, omissions, skinRoutineChecks, skinScanPhotos
+            case skinCaptureSetup
+            case legacyGoals = "bodyGoals"
+        }
     }
 
     enum ArchiveError: Error, LocalizedError, Equatable {
@@ -187,7 +197,9 @@ enum VaultArchive {
         var targets = 0
         var checkIns = 0
         var photos = 0
-        var bodyGoals = 0
+        var legacyGoals = 0
+        var scanPhotos = 0
+        var captureSetups = 0
         var skinProfiles = 0
         var skinCorrections = 0
         var observations = 0
@@ -196,8 +208,8 @@ enum VaultArchive {
         var skipped = 0
 
         var total: Int {
-            targets + checkIns + bodyGoals + skinProfiles + skinCorrections
-                + observations
+            targets + checkIns + legacyGoals + scanPhotos + skinProfiles + skinCorrections
+                + observations + captureSetups
         }
 
         var summary: String {
@@ -206,7 +218,9 @@ enum VaultArchive {
             if targets > 0 { parts.append("\(targets) targets") }
             if checkIns > 0 { parts.append("\(checkIns) check-ins") }
             if photos > 0 { parts.append("\(photos) photos") }
-            if bodyGoals > 0 { parts.append("\(bodyGoals) body goals") }
+            if scanPhotos > 0 { parts.append("\(scanPhotos) scan photos") }
+            if captureSetups > 0 { parts.append("saved capture setup") }
+            if legacyGoals > 0 { parts.append("\(legacyGoals) archived goals") }
             if skinProfiles > 0 { parts.append("\(skinProfiles) skin readings") }
             if skinCorrections > 0 { parts.append("\(skinCorrections) corrections") }
             if observations > 0 { parts.append("\(observations) measurements") }
@@ -231,7 +245,7 @@ enum VaultArchive {
             "t\(archive.targets.count)",
             "c\(archive.checkIns.count)",
             "p\(archive.photos.count)",
-            "g\(archive.bodyGoals.count)",
+            "g\(archive.legacyGoals.count)",
             "s\(archive.skinProfiles.count)",
             "k\(archive.skinCorrections.count)",
         ]
@@ -242,6 +256,13 @@ enum VaultArchive {
         // describes, arriving by a different route.
         if archive.version >= 4 {
             parts.append("m\(archive.measurements?.observations.count ?? 0)")
+        }
+        if archive.version >= 5 {
+            parts.append(contentsOf: (archive.skinScanPhotos ?? []).map { "scan:\($0.id):\($0.blobID)" }.sorted())
+            parts.append(contentsOf: (archive.skinRoutineChecks ?? [:]).map { "check:\($0.key):\($0.value.timeIntervalSince1970)" }.sorted())
+        }
+        if archive.version >= 6 {
+            parts.append("setup:\(archive.skinCaptureSetup?.id.uuidString ?? "none")")
         }
         parts.append(contentsOf: archive.targets.map(\.id).sorted())
         parts.append(contentsOf: archive.checkIns.map(\.id).sorted())
@@ -260,7 +281,10 @@ enum VaultArchive {
         var archive = Archive(exportedAt: now)
         archive.targets = data.targets
         archive.checkIns = data.checkIns
-        archive.bodyGoals = data.bodyGoals
+        archive.legacyGoals = data.legacyGoals
+        archive.skinRoutineChecks = data.skinRoutineChecks
+        archive.skinScanPhotos = data.skinScanPhotos
+        archive.skinCaptureSetup = data.skinCaptureSetup
         archive.skinProfiles = data.skinProfiles
         archive.skinCorrections = data.skinCorrections
         archive.skinPreferences = data.skinPreferences
@@ -292,6 +316,14 @@ enum VaultArchive {
                 blobId: checkIn.blobId,
                 mimeType: "image/jpeg",
                 data: bytes.base64EncodedString()))
+        }
+        for photo in data.skinScanPhotos {
+            guard AccountStore.isValidBlobIdentifier(photo.blobID),
+                  let bytes = (try? await vault.getBlob(id: photo.blobID)) ?? nil else {
+                archive.omissions.append("scan \(photo.id): photo not found")
+                continue
+            }
+            photos.append(Photo(blobId: photo.blobID, mimeType: "image/jpeg", data: bytes.base64EncodedString()))
         }
         archive.photos = photos
         archive.checksum = checksum(of: archive)
@@ -346,7 +378,12 @@ enum VaultArchive {
         var report = RestoreReport()
         let targetIDs = Set(data.targets.map(\.id))
         let checkInIDs = Set(data.checkIns.map(\.id))
-        let goalIDs = Set(data.bodyGoals.map(\.id))
+        let goalIDs = Set(data.legacyGoals.map(\.id))
+        let scanIDs = Set(data.skinScanPhotos.map(\.id))
+        if data.skinCaptureSetup == nil, archive.skinCaptureSetup?.isValid == true {
+            report.captureSetups = 1
+        }
+        report.scanPhotos = (archive.skinScanPhotos ?? []).filter { !scanIDs.contains($0.id) }.count
         let profileStamps = Set(data.skinProfiles.map(\.measuredAt))
         let correctionIDs = Set(data.skinCorrections.map(\.id))
 
@@ -356,8 +393,8 @@ enum VaultArchive {
         for checkIn in archive.checkIns {
             if checkInIDs.contains(checkIn.id) { report.skipped += 1 } else { report.checkIns += 1 }
         }
-        for goal in archive.bodyGoals {
-            if goalIDs.contains(goal.id) { report.skipped += 1 } else { report.bodyGoals += 1 }
+        for goal in archive.legacyGoals {
+            if goalIDs.contains(goal.id) { report.skipped += 1 } else { report.legacyGoals += 1 }
         }
         for profile in archive.skinProfiles {
             if profileStamps.contains(profile.measuredAt) {
@@ -414,14 +451,42 @@ enum VaultArchive {
             return (restored, jpeg)
         }
 
+        let scanPhotos: [(photo: SkinScanPhoto, jpeg: Data?)] = try (archive.skinScanPhotos ?? []).map { source in
+            guard AccountStore.isValidBlobIdentifier(source.blobID) else { throw AccountStoreError.invalidBlobIdentifier }
+            let blobID = "restored_" + AccountStore.accountKey(for: "skin\u{0}" + source.id + "\u{0}" + source.blobID)
+            return (SkinScanPhoto(id: source.id, blobID: blobID, measuredAt: source.measuredAt),
+                    photoByBlob[source.blobID].flatMap { Data(base64Encoded: $0.data) })
+        }
         return try await vault.updateDataAndPutBlobs { data in
             var report = RestoreReport()
             var targetIDs = Set(data.targets.map(\.id))
             var checkInIDs = Set(data.checkIns.map(\.id))
-            var goalIDs = Set(data.bodyGoals.map(\.id))
+            var goalIDs = Set(data.legacyGoals.map(\.id))
             var profileStamps = Set(data.skinProfiles.map(\.measuredAt))
             var correctionIDs = Set(data.skinCorrections.map(\.id))
             var blobs: [String: Data] = [:]
+            var scanIDs = Set(data.skinScanPhotos.map(\.id))
+            for item in scanPhotos {
+                guard scanIDs.insert(item.photo.id).inserted else {
+                    if let existing = data.skinScanPhotos.first(where: { $0.id == item.photo.id }), let jpeg = item.jpeg {
+                        blobs[existing.blobID] = jpeg
+                    }
+                    report.skipped += 1
+                    continue
+                }
+                data.skinScanPhotos.append(item.photo)
+                if let jpeg = item.jpeg { blobs[item.photo.blobID] = jpeg; report.photos += 1 }
+                report.scanPhotos += 1
+            }
+            data.skinScanPhotos.sort { $0.measuredAt < $1.measuredAt }
+            // Never replace a newer local capture setup during an additive restore.
+            if data.skinCaptureSetup == nil, let setup = archive.skinCaptureSetup, setup.isValid {
+                data.skinCaptureSetup = setup
+                report.captureSetups = 1
+            }
+            for (key, date) in archive.skinRoutineChecks ?? [:] {
+                if data.skinRoutineChecks[key].map({ $0 < date }) ?? true { data.skinRoutineChecks[key] = date }
+            }
 
             for target in archive.targets {
                 guard targetIDs.insert(target.id).inserted else {
@@ -453,10 +518,10 @@ enum VaultArchive {
                 report.checkIns += 1
             }
 
-            for goal in archive.bodyGoals {
+            for goal in archive.legacyGoals {
                 guard goalIDs.insert(goal.id).inserted else { report.skipped += 1; continue }
-                data.bodyGoals.append(goal)
-                report.bodyGoals += 1
+                data.legacyGoals.append(goal)
+                report.legacyGoals += 1
             }
 
             // Skin readings have no identifier — `SkinProfile` is keyed by when

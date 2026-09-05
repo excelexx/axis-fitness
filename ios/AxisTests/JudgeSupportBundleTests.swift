@@ -94,7 +94,7 @@ final class JudgeSupportBundleTests: XCTestCase {
 
         XCTAssertTrue(bundle.text.contains("Deliberately excluded"))
         let joined = JudgeSupportBundle.excluded.joined(separator: " ").lowercased()
-        for concern in ["photograph", "api key", "account identifier", "body scans"] {
+        for concern in ["photograph", "api key", "account identifier", "skin scans", "skin goals"] {
             XCTAssertTrue(joined.contains(concern), "the exclusion list never mentions \(concern)")
         }
     }

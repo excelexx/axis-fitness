@@ -54,9 +54,10 @@ struct FaceCheckView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let target {
-                    viewfinder
-                    captureCopy(target: target)
-                    actionButtons(target: target)
+                    Paragraph("Use the Scan tab to update your skin readings and all active goals together.")
+                    if let issue = checkIns.last?.error {
+                        Notice(text: issue)
+                    }
 
                     if errorText != nil || noticeText != nil {
                         VStack(alignment: .leading, spacing: 6) {
@@ -84,7 +85,7 @@ struct FaceCheckView: View {
                         Text(historySummary)
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if checkIns.count > 1 {
+                    if !checkIns.isEmpty {
                         historyStrip
                     }
 
@@ -98,7 +99,7 @@ struct FaceCheckView: View {
                             Text(errorText)
                                 .font(AxisFont.text(13, .medium))
                             Button("Try again") {
-                                Task { await loadAndStartCamera() }
+                                Task { await load() }
                             }
                             .font(AxisFont.text(13.5, .bold))
                             .foregroundStyle(Module.face.accent.deep)
@@ -124,9 +125,10 @@ struct FaceCheckView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(target?.label ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .module(.face)
         .onAppear { isViewActive = true }
-        .task { await loadAndStartCamera() }
+        .task { await load() }
         .onDisappear {
             isViewActive = false
             submitTask?.cancel()
@@ -134,31 +136,14 @@ struct FaceCheckView: View {
             reviewFlow.cancelSubmit()
             camera.stop()
         }
-        // `onReceive` observes every analysed frame. The sample identifier also
-        // lets the automatic shutter retrieve these exact approved pixels.
-        .onReceive(camera.$liveFaceCaptureSample) { sample in
-            handleLiveFramingSample(sample)
+        .onReceive(model.skinAnalysis.$completionRevision.dropFirst()) { _ in
+            Task { await load(); onChanged() }
         }
-        .onChange(of: camera.isRunning) { _, running in
-            guard running, shouldAnnounceCameraReady else { return }
-            shouldAnnounceCameraReady = false
-            UIAccessibility.post(notification: .screenChanged, argument: "Camera ready")
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                resumeCaptureIfAppropriate()
-            } else {
-                camera.stop()
-            }
-        }
-        .onChange(of: showingPhotoPicker) { _, presented in
-            handlePhotoPickerPresentation(presented)
+        .onReceive(model.skinAnalysis.$goalRevision.dropFirst()) { _ in
+            Task { await load(); onChanged() }
         }
         .sheet(isPresented: $showingKeySheet, onDismiss: {
-            Task { @MainActor in
-                await loadKey()
-                resumeCaptureIfAppropriate()
-            }
+            Task { await loadKey() }
         }) {
             NavigationStack { ComparisonSettingsView(showsDismissButton: true) }
         }

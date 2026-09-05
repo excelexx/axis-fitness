@@ -4,7 +4,7 @@ import Foundation
 /// Retains a profile payload written by a newer app without letting that
 /// optional payload make Face or Body history unreadable. It is intentionally
 /// private to the account-file compatibility boundary.
-private enum PreservedJSONValue: Codable {
+enum PreservedJSONValue: Codable, Equatable {
     case object([String: PreservedJSONValue])
     case array([PreservedJSONValue])
     case string(String)
@@ -25,6 +25,11 @@ private enum PreservedJSONValue: Codable {
         }
     }
 
+    var id: String {
+        if case .object(let fields) = self, case .string(let id) = fields["id"] { return id }
+        return "legacy-" + SHA256.hash(data: (try? Json.encoder.encode(self)) ?? Data()).map { String(format: "%02x", $0) }.joined()
+    }
+
     func encode(to encoder: Encoder) throws {
         var value = encoder.singleValueContainer()
         switch self {
@@ -41,7 +46,11 @@ private enum PreservedJSONValue: Codable {
 struct AccountStoreData: Codable {
     var targets: [FaceTarget] = []
     var checkIns: [FaceCheckIn] = []
-    var bodyGoals: [BodyGoal] = []
+    /// Retired data is retained only for lossless legacy backup compatibility.
+    var legacyGoals: [PreservedJSONValue] = []
+    var skinRoutineChecks: [String: Date] = [:]
+    var skinScanPhotos: [SkinScanPhoto] = []
+    var skinCaptureSetup: SkinCaptureSetup?
     var apiKey: String = ""
     /// Optional so account records written before the You profile existed
     /// continue to decode. `AxisProfile` carries its own schema version.
@@ -80,7 +89,9 @@ struct AccountStoreData: Codable {
     var measurements: MeasurementStore.Record = MeasurementStore.Record()
 
     private enum CodingKeys: String, CodingKey {
-        case targets, checkIns, bodyGoals, apiKey, profile
+        case targets, checkIns, apiKey, profile
+        case legacyGoals = "bodyGoals"
+        case skinRoutineChecks, skinScanPhotos, skinCaptureSetup
         case skinProfiles, skinCorrections, skinPreferences
         case measurements
     }
@@ -88,7 +99,10 @@ struct AccountStoreData: Codable {
     init(
         targets: [FaceTarget] = [],
         checkIns: [FaceCheckIn] = [],
-        bodyGoals: [BodyGoal] = [],
+        legacyGoals: [PreservedJSONValue] = [],
+        skinRoutineChecks: [String: Date] = [:],
+        skinScanPhotos: [SkinScanPhoto] = [],
+        skinCaptureSetup: SkinCaptureSetup? = nil,
         apiKey: String = "",
         profile: AxisProfile? = nil,
         skinProfiles: [SkinProfile] = [],
@@ -98,7 +112,10 @@ struct AccountStoreData: Codable {
     ) {
         self.targets = targets
         self.checkIns = checkIns
-        self.bodyGoals = bodyGoals
+        self.legacyGoals = legacyGoals
+        self.skinRoutineChecks = skinRoutineChecks
+        self.skinScanPhotos = skinScanPhotos
+        self.skinCaptureSetup = skinCaptureSetup
         self.apiKey = apiKey
         self.profile = profile
         self.skinProfiles = skinProfiles
@@ -112,7 +129,11 @@ struct AccountStoreData: Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         targets = try values.decodeIfPresent([FaceTarget].self, forKey: .targets) ?? []
         checkIns = try values.decodeIfPresent([FaceCheckIn].self, forKey: .checkIns) ?? []
-        bodyGoals = try values.decodeIfPresent([BodyGoal].self, forKey: .bodyGoals) ?? []
+        legacyGoals = try values.decodeIfPresent([PreservedJSONValue].self, forKey: .legacyGoals) ?? []
+        skinRoutineChecks = try values.decodeIfPresent([String: Date].self, forKey: .skinRoutineChecks) ?? [:]
+        skinScanPhotos = try values.decodeIfPresent([SkinScanPhoto].self, forKey: .skinScanPhotos) ?? []
+        // Optional guidance must never make a user's scan history unreadable.
+        skinCaptureSetup = try? values.decodeIfPresent(SkinCaptureSetup.self, forKey: .skinCaptureSetup)
         apiKey = try values.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
         // Absent in every record written before the skin analysis existed, and
         // `decodeIfPresent` maps that to the empty case rather than failing the
@@ -144,7 +165,10 @@ struct AccountStoreData: Codable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(targets, forKey: .targets)
         try values.encode(checkIns, forKey: .checkIns)
-        try values.encode(bodyGoals, forKey: .bodyGoals)
+        try values.encode(legacyGoals, forKey: .legacyGoals)
+        try values.encode(skinRoutineChecks, forKey: .skinRoutineChecks)
+        try values.encode(skinScanPhotos, forKey: .skinScanPhotos)
+        try values.encodeIfPresent(skinCaptureSetup, forKey: .skinCaptureSetup)
         try values.encode(apiKey, forKey: .apiKey)
         try values.encode(skinProfiles, forKey: .skinProfiles)
         try values.encode(skinCorrections, forKey: .skinCorrections)
@@ -208,7 +232,7 @@ final class AccountStoreAccessGate: @unchecked Sendable {
     }
 }
 
-/// AccountStore and BodyScanStore share one gate for a signed-in session. Once
+/// Protected stores share one gate for a signed-in session. Once
 /// invalidated, that exact gate is never reused: a later sign-in receives a new
 /// instance, so work captured by an older UI tree stays unable to write.
 private enum AccountStoreAccessRegistry {
@@ -318,7 +342,13 @@ actor AccountStore {
     /// Account deletion can still remove the directory after invalidation.
     nonisolated func invalidate() {
         AccountStoreAccessRegistry.invalidate(accessGate, for: accountKey)
-        BodyExportPackageService.removeAllArtifacts(accountKey: accountKey)
+        // Clean up temporary exports created by older app versions on sign-out.
+        if Self.isValidAccountKey(accountKey) {
+            let legacyExports = FileManager.default.temporaryDirectory
+                .appendingPathComponent("AxisBodyExports", isDirectory: true)
+                .appendingPathComponent(accountKey, isDirectory: true)
+            try? FileManager.default.removeItem(at: legacyExports)
+        }
     }
 
     func loadData() throws -> AccountStoreData {

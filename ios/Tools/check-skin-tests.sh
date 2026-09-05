@@ -35,7 +35,7 @@ for file in AxisTests/Skin*.swift AxisTests/QualityFixtures.swift; do
   # App-lifetime task ownership and UIKit image transfer are exercised by the
   # real iOS test target. This macOS arithmetic gate intentionally has neither
   # UIKit nor AccountStore and cannot model that boundary honestly.
-  case "$file" in *"SkinAnalysisCoordinatorTests.swift") continue ;; esac
+  case "$file" in *"SkinAnalysisCoordinatorTests.swift"|*"SkincareNavigationTests.swift"|*"SkincarePresentationTests.swift") continue ;; esac
   out="$WORK/$(basename "$file")"
   # `@testable import Axis` goes: there is no Axis module here, the sources are
   # compiled alongside the tests as one module instead. Tools/XCTestShim.swift

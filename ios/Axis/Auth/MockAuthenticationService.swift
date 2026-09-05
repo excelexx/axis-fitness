@@ -6,7 +6,7 @@ import Foundation
 /// A signed-in account for development, with no Firebase project behind it.
 ///
 /// Without `GoogleService-Info.plist` the app stops at the welcome screen with
-/// both provider buttons disabled, which means Today, Body, Face and You are
+/// both provider buttons disabled, which means Today, Scan, Progress and Routine are
 /// unreachable on any machine that has not been handed real Firebase
 /// credentials. That is a poor trade: the four tabs have nothing to do with
 /// authentication, and waiting on a console invite to look at them is wasted

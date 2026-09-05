@@ -109,25 +109,6 @@ struct FaceCheckIn: Codable, Equatable, Identifiable {
     var skinFraction: Double?
 }
 
-// MARK: - Body
-
-/// Mirrors Axis/Body/BodyModels.swift
-struct BodyGoal: Codable, Hashable, Identifiable {
-    let id: UUID
-    let label: String
-    let category: BodyGoalCategory
-    let cadence: BodyGoalCadence
-    let createdAt: Date
-}
-
-enum BodyGoalCategory: String, Codable {
-    case measurements, bodyComposition, symmetry, posture, custom
-}
-
-enum BodyGoalCadence: String, Codable {
-    case weekly, everyTwoWeeks, monthly
-}
-
 // MARK: - Profile and services
 
 /// From Axis/UI/ProfileView.swift, which is SwiftUI. AccountStore stores it and
@@ -147,11 +128,4 @@ struct AxisProfile: Codable, Equatable {
     var version: Int = AxisProfile.currentVersion
     var displayName: String = ""
     var heightCentimeters: Double?
-}
-
-/// From Axis/Body/BodyExportPackage.swift, which pulls in the body scanning
-/// stack. AccountStore calls exactly one static function on it, on invalidate.
-enum BodyExportPackageService {
-    static func removeAllArtifacts(accountKey: String) {}
-    static func removeAllArtifacts(accountID: String) {}
 }

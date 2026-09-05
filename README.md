@@ -1,12 +1,12 @@
 # Axis
 
-Axis is a native SwiftUI app for tracking visible body and face changes over
-time. It compares each capture to the person's own history, surfaces trends and
-reminders on Today, and withholds claims when captures are not comparable enough.
+Axis is a native SwiftUI skincare app for tracking visible skin changes over
+time. It compares each capture to the person's own history, surfaces goals and
+routine steps, and withholds claims when captures are not comparable enough.
 
-The four primary destinations are **Today**, **Body**, **Face**, and **You**.
-Today is a dashboard for due activity, recent progress, and record health; new
-scans start in Body or Face, where their context is clear.
+The four primary destinations are **Today**, **Scan**, **Progress**, and
+**Routine**. Scan opens guided capture from any tab, while the profile button
+provides access to account settings and backups.
 
 ## Run the iOS app
 
@@ -89,24 +89,22 @@ see [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
 
 ## Product behavior
 
-- **Today** summarizes what needs attention, the latest Body and Face activity,
-  and useful dashboard context. It does not start scans.
-- **Body** owns body-scan setup, guided capture, protected history, analysis,
-  comparison, export, and deletion.
-- **Face** owns targets, face check-ins, and the on-device Skin analysis. An
-  explicit Face comparison can send the reference and current image to the
-  selected model provider.
-- **You** contains profile, preferences, storage, exports, sign-out, linked
-  accounts, and account deletion.
+- **Today** summarizes the latest skin scan, skin overview, active goals, and
+  the next routine step.
+- **Scan** opens guided three-angle capture and returns to the previous tab.
+  Analysis continues in the background with a percentage ring and a saved-scan
+  summary. Successful scans also update active skincare goals.
+- **Progress** contains scan comparisons, trends, goals, and history.
+- **Routine** contains morning and evening steps with daily check-offs.
+- The **profile button** opens preferences, storage, exports, sign-out, linked
+  accounts, and account deletion. Body scanning is no longer part of the app.
 
 The comparison and measurement paths are deliberately conservative. Framing
 checks reject or warn about mismatched captures; one result is never labelled a
 trend; unavailable scale or confidence remains unavailable rather than invented.
-Body may show height-scaled silhouette values only as approximate wellness
-estimates. Exact, tape-equivalent, validated, and change claims remain
-validation-gated; none of these values are clinical claims. See the
-[Body plan](docs/BODY-SCAN-PLAN.md) and
-[validation protocol](docs/BODY-VALIDATION-PROTOCOL.md).
+Skin analysis runs on the device. Goal comparisons can send reference and
+current photos to the selected model provider. Previous account data remains
+compatible with vault backups.
 
 ## Skin analysis
 

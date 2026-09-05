@@ -71,6 +71,7 @@ extension View {
 /// Only the two entry points the scan screen uses.
 final class UIImage {
     init?(data: Data) { nil }
+    func jpegData(compressionQuality: CGFloat) -> Data? { nil }
 }
 
 /// The decode step, which is the whole of `SkinRaster+Image.swift`. Stubbed
@@ -282,6 +283,7 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
     let skinFraction: Double
     let quality: FaceCaptureFrameQuality
     let landmarkOverlay: FaceLandmarkOverlay?
+    let faceBrightness: Double?
 }
 
 /// Stands in for the pure debounce gate used by SkinScanView. The real timing
@@ -364,6 +366,10 @@ final class AccountStore {
     private var data = AccountStoreData()
 
     func loadData() throws -> AccountStoreData { data }
+    func updateDataAndPutBlobs<Result>(_ update: (inout AccountStoreData) throws -> (Result, [String: Data])) throws -> Result {
+        try update(&data).0
+    }
+    func deleteBlob(id: String) {}
 
     @discardableResult
     func updateData<Result>(_ update: (inout AccountStoreData) throws -> Result) throws -> Result {
@@ -378,6 +384,9 @@ final class AccountStore {
 /// that breaks a call -- but a field here that the real type does not have
 /// still would be, and `check-shim-drift.sh` checks that direction.
 struct AccountStoreData: Codable {
+    var skinRoutineChecks: [String: Date] = [:]
+    var skinScanPhotos: [SkinScanPhoto] = []
+    var skinCaptureSetup: SkinCaptureSetup?
     var skinProfiles: [SkinProfile] = []
     var skinCorrections: [SkinCorrection] = []
     var skinPreferences: SkinPreferences = .default
@@ -418,3 +427,19 @@ struct AuthenticatedUser: Equatable, Identifiable {
     let email: String?
     let providerIDs: [String]
 }
+
+// The capture sheet passes its front photo to the unified goal writer. The
+// real storage and judging integration is exercised by UnifiedFaceScanTests.
+// The general surface gate uses VaultShim's Codable camera types instead.
+#if !AXIS_SURFACES_UI_CHECK
+enum CaptureSource { case camera, photoLibrary }
+struct CaptureProvenance {
+    var deviceModel: String { "test-device" }
+    static func current(source: CaptureSource, cameraPosition: String?) -> Self { Self() }
+}
+enum FaceStore {
+    @MainActor
+    static func recordScanGoals(image: UIImage, provenance: CaptureProvenance,
+                               accountID: String, in vault: AccountStore) async throws -> String { "" }
+}
+#endif

@@ -15,14 +15,14 @@ enum FaceCaptureInstruction: Equatable, Sendable {
         switch self {
         case .findFace: return "Place your face in the oval"
         case .oneFace: return "Keep only your face in view"
-        case .moveLeft: return "Move your face a little left"
-        case .moveRight: return "Move your face a little right"
+        case .moveLeft: return "Slide your face left"
+        case .moveRight: return "Slide your face right"
         case .raisePhone: return "Raise your phone a little"
         case .lowerPhone: return "Lower your phone a little"
         case .closer: return "Bring your phone closer"
         case .back: return "Move your phone farther away"
         case .levelHead: return "Keep your eyes level"
-        case .faceForward: return "Look straight at the camera"
+        case .faceForward: return "Turn your nose toward the camera"
         case .turnLeft: return "Turn a little more to your left"
         case .turnRight: return "Turn a little more to your right"
         case .easeLeft, .easeRight: return "Come back slightly"
@@ -36,13 +36,13 @@ enum FaceCaptureInstruction: Equatable, Sendable {
     var detail: String {
         switch self {
         case .findFace, .oneFace: return "Keep your whole face visible inside the oval."
-        case .moveLeft, .moveRight: return "Keep the phone still and follow the lit edge."
+        case .moveLeft, .moveRight: return "Shift your head and shoulders together. Keep your nose pointing the same way and the phone still."
         case .raisePhone, .lowerPhone: return "Move the phone up or down; keep your head still."
         case .closer, .back: return "Keep your head still and adjust the phone's distance."
         case .levelHead: return "Gently straighten your head; don't tip it sideways."
         case .faceForward: return "Keep the phone in front of you, at eye level."
-        case .turnLeft: return "Keep the phone still. Turn toward your left shoulder."
-        case .turnRight: return "Keep the phone still. Turn toward your right shoulder."
+        case .turnLeft: return "Keep your shoulders and phone still. Turn your nose toward your LEFT shoulder; moving only your eyes does not count."
+        case .turnRight: return "Keep your shoulders and phone still. Turn your nose toward your RIGHT shoulder; moving only your eyes does not count."
         case .easeLeft: return "You've turned too far left. Turn slightly toward the camera."
         case .easeRight: return "You've turned too far right. Turn slightly toward the camera."
         case .lighting: return "Face a light source so both cheeks are clearly visible."
@@ -165,11 +165,16 @@ enum FaceCaptureGuidance {
         for sample: FaceCaptureFrameSample?,
         pose: FaceCapturePose,
         firstSideYaw: Double? = nil,
-        frontFaceHeight: Double? = nil
+        frontFaceHeight: Double? = nil,
+        rememberedAngle: SkinCaptureSetup.Angle? = nil
     ) -> FaceCaptureInstruction {
         let correction = positioning(sample?.position, pose: pose,
                                      firstSideYaw: firstSideYaw, frontFaceHeight: frontFaceHeight)
         guard correction == .ready else { return correction }
+        if let correction = FaceRememberedSetup.correction(for: sample?.position, pose: pose,
+                                                           target: rememberedAngle) {
+            return correction
+        }
         // A confident face detection is still required, but the person no
         // longer has to match a frozen arrangement of eyes, nose, and mouth.
         guard let sample, sample.landmarkOverlay != nil else { return .lighting }

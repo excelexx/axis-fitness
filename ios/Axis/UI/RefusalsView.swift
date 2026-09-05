@@ -48,7 +48,7 @@ struct RefusalsView: View {
             ScreenTitle("What Axis won't tell you")
 
             Paragraph(
-                "Some questions about your own face and body cannot be answered "
+                "Some questions about your skin cannot be answered "
                 + "from a photograph. Not by this app and not by any other. "
                 + "These are those questions, and what to do instead.")
 

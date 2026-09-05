@@ -471,19 +471,22 @@ struct FaceCaptureFrameSample: Equatable, Sendable {
     let skinFraction: Double
     let quality: FaceCaptureFrameQuality
     let landmarkOverlay: FaceLandmarkOverlay?
+    let faceBrightness: Double?
 
     init(
         id: Int,
         position: FacePositionObservation?,
         skinFraction: Double,
         quality: FaceCaptureFrameQuality,
-        landmarkOverlay: FaceLandmarkOverlay? = nil
+        landmarkOverlay: FaceLandmarkOverlay? = nil,
+        faceBrightness: Double? = nil
     ) {
         self.id = id
         self.position = position
         self.skinFraction = skinFraction
         self.quality = quality
         self.landmarkOverlay = landmarkOverlay
+        self.faceBrightness = faceBrightness
     }
 }
 

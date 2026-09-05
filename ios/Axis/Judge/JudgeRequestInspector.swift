@@ -131,6 +131,5 @@ enum JudgeRequestInspector {
         // image through an explicit property set, and a test reads the outgoing
         // bytes back to confirm no GPS, timestamp or camera model survived.
         "The camera tags inside the photo — where it was taken, when, and on what",
-        "Body scans — those never leave the device at all",
     ]
 }

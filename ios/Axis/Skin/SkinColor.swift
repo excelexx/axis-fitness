@@ -21,8 +21,7 @@ import Foundation
 ///
 /// All of it is arithmetic on pixels. Without a calibration target the absolute
 /// values are indices rather than reflectance, and everything downstream treats
-/// them that way — the same position `BodyAnalysisEngine` takes about its own
-/// 2D candidates.
+/// them as relative indices.
 enum SkinColor {
 
     // MARK: - Transfer

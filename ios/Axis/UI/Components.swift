@@ -457,19 +457,11 @@ struct GlassSegmented<T: Hashable & Identifiable>: View {
 
 private struct GlassSelectionIndicator: View {
     var body: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear
-                .axisGlass(
-                    .regular.tint(Tokens.contrastSurface).interactive(true),
-                    in: Capsule(),
-                    // The indicator is what marks the selected segment. Without
-                    // an opaque fallback it disappears under Reduce
-                    // Transparency and the control stops showing its own state.
-                    fallback: Tokens.contrastSurface
-                )
-        } else {
-            Capsule().fill(Tokens.contrastSurface)
-        }
+        // The outer track is Liquid Glass. Nesting a second glass effect under
+        // the label can refract/mask its text; keep the moving pill opaque so
+        // its contrast is stable in both appearances and Reduce Transparency.
+        Capsule().fill(Tokens.contrastSurface)
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
     }
 }
 

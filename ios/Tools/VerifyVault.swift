@@ -197,12 +197,16 @@ struct VerifyVault {
         section("Coverage — every persisted field is carried or declared")
 
         do {
-            // `AccountStoreData.encode` writes every key unconditionally except
-            // `profile`, which it omits when there is none — so the one thing
-            // this fixture must do is set a profile. Without it the field that
-            // was actually missing would pass by not being in the encoding.
+            // Populate optional fields too: otherwise a missing archive field
+            // could pass simply because the fixture omitted it from encoding.
             var full = AccountStoreData()
             full.setProfile(AxisProfile())
+            full.skinCaptureSetup = SkinCaptureSetup(
+                deviceModel: "verification-phone", cameraPosition: "front-wide",
+                angles: Dictionary(uniqueKeysWithValues: [("front", 0.0), ("left", 30.0), ("right", -30.0)].map {
+                    ($0.0, SkinCaptureSetup.Angle(centerX: 0.5, centerY: 0.5, faceHeight: 0.6,
+                        yawDegrees: $0.1, rollDegrees: 0, brightness: 0.5))
+                }), createdAt: epoch)
 
             let keys = try VaultArchive.persistedKeys(of: full)
             // Derived, not a literal: a magic number here would have to be

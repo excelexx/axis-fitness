@@ -86,7 +86,7 @@ struct VaultBackupView: View {
             // one thing they would want to know and cannot check.
             Text(
                 "The file is plain, readable JSON: your face targets, check-ins "
-                + "and photos, your body goals, your profile and height, and "
+                + "and photos, your routines, your profile, and "
                 + "every skin reading and correction. It does not contain your "
                 + "API key or any password.")
                 .font(AxisFont.text(12, .medium))

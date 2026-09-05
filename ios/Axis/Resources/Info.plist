@@ -16,6 +16,8 @@
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -27,12 +29,10 @@
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Axis uses the camera for progress photos, body scans, and Face check-ins. Captures stay in your protected account on this device unless you choose to export them.</string>
+	<string>Axis uses the camera for skin scans and skincare progress photos. Captures stay in your protected account on this device unless you choose to export them.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pick an existing photo to use as a baseline or check-in, instead of taking a new one.</string>
 	<key>UIAppFonts</key>

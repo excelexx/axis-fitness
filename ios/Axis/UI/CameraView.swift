@@ -261,7 +261,8 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
                     laplacianVariance: sharpness,
                     movementScore: movement
                 ),
-                landmarkOverlay: detection?.landmarkOverlay
+                landmarkOverlay: detection?.landmarkOverlay,
+                faceBrightness: FaceImageLighting.brightness(in: image, faceBox: position?.boundingBox)
             )
             // Retaining a short rolling window of CVPixelBuffers keeps these
             // immutable camera-pool frames alive if the main thread is briefly
@@ -279,6 +280,29 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
                 self.liveFaceCaptureSample = sample
             }
         }
+    }
+}
+
+/// A small face-region sample for remembered-lighting reminders. Not lux, skin
+/// tone classification, or a capture gate; automatic exposure can mask changes.
+enum FaceImageLighting {
+    static func brightness(in image: UIImage, faceBox: CGRect?) -> Double? {
+        guard let box = faceBox,
+              [box.minX, box.minY, box.width, box.height].allSatisfy(\.isFinite),
+              box.width > 0, box.height > 0,
+              box.minX >= 0, box.minY >= 0, box.maxX <= 1, box.maxY <= 1,
+              let raster = SkinRaster(image: image, maxEdge: 96) else { return nil }
+        // Inset to reduce hair/background contamination; raster has top-left origin.
+        let region = box.insetBy(dx: box.width * 0.2, dy: box.height * 0.2)
+        let x0 = max(0, min(raster.width, Int(region.minX * Double(raster.width))))
+        let x1 = max(0, min(raster.width, Int(region.maxX * Double(raster.width))))
+        let y0 = max(0, min(raster.height, Int((1 - region.maxY) * Double(raster.height))))
+        let y1 = max(0, min(raster.height, Int((1 - region.minY) * Double(raster.height))))
+        guard x1 > x0, y1 > y0 else { return nil }
+        let luma = raster.luma()
+        var sum = 0.0
+        for y in y0..<y1 { for x in x0..<x1 { sum += luma[y * raster.width + x] } }
+        return sum / Double((x1 - x0) * (y1 - y0)) / 255
     }
 }
 

@@ -97,6 +97,7 @@ SOURCES+=(
   Axis/UI/AxisAccessibility.swift
   Axis/UI/Components.swift
   Axis/Face/FaceCaptureGuidance.swift
+  Axis/Face/FaceRememberedSetup.swift
   Axis/UI/FaceCaptureGuideView.swift
   Axis/UI/SkinScanView.swift
   Tools/UIShim.swift

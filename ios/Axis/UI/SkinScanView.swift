@@ -64,6 +64,7 @@ struct SkinScanView: View {
 
     @StateObject private var camera = CameraController()
     @State private var captured: [Pose: UIImage] = [:]
+    @State private var frontSource: CaptureSource = .camera
     @State private var pose: Pose = .front
     @State private var failure: String?
     @State private var photoPickerItem: PhotosPickerItem?
@@ -80,6 +81,40 @@ struct SkinScanView: View {
     @State private var autoCaptureGate = FaceAutoCaptureGate()
     @State private var captureBeingStaged = false
     @State private var isViewActive = false
+    @State private var savedSetup: SkinCaptureSetup?
+    @State private var setupLoaded = false
+    @State private var setupLoadFailed = false
+    @State private var setupMode: SetupMode = .matchSaved
+    @State private var showingSetupOptions = false
+    @State private var capturedSetupAngles: [Pose: SkinCaptureSetup.Angle] = [:]
+
+    private enum SetupMode { case matchSaved, learnNew, standard }
+
+    private var deviceModel: String {
+        CaptureProvenance.current(source: .camera, cameraPosition: camera.positionName).deviceModel
+    }
+
+    private var compatibleSetup: SkinCaptureSetup? {
+        guard let savedSetup,
+              savedSetup.isCompatible(deviceModel: deviceModel, cameraPosition: camera.positionName) else { return nil }
+        return savedSetup
+    }
+
+    private var rememberedAngle: SkinCaptureSetup.Angle? {
+        setupMode == .matchSaved ? compatibleSetup?.angles[pose.rawValue] : nil
+    }
+
+    private var setupMessage: String {
+        if setupLoadFailed { return "Saved setup unavailable. Using the standard guide; nothing will be replaced." }
+        if !setupLoaded { return "Loading your capture setup…" }
+        if let target = rememberedAngle, let setup = compatibleSetup {
+            return FaceRememberedSetup.lightingReminder(current: camera.liveFaceCaptureSample?.faceBrightness,
+                                                        target: target)
+                ?? "Matching your setup from \(setup.createdAt.formatted(date: .abbreviated, time: .omitted)). Keep the phone upright, at eye level."
+        }
+        if setupMode == .standard { return "Standard guide · setup learning is off for this scan." }
+        return "Learning your setup. Keep the phone upright, at eye level. We'll remember a successful three-angle camera scan."
+    }
 
     struct CaptureLayoutMetrics: Equatable {
         let minimumPreviewHeight: CGFloat
@@ -95,13 +130,15 @@ struct SkinScanView: View {
             for: camera.liveFaceCaptureSample,
             pose: pose.capturePose,
             firstSideYaw: capturedYaw[.left],
-            frontFaceHeight: capturedFaceHeights[.front]
+            frontFaceHeight: capturedFaceHeights[.front],
+            rememberedAngle: rememberedAngle
         )
     }
 
     private var liveTrackingIsStable: Bool { liveGuidance == .ready }
 
     private var captureStatus: String? {
+        if !setupLoaded { return "Loading your setup…" }
         if captureBeingStaged { return "Taking photo…" }
         if let importingPose { return "Checking the \(importingPose.label) photo…" }
         if !camera.isRunning { return camera.isUnavailable ? "Camera unavailable" : "Starting camera…" }
@@ -111,7 +148,7 @@ struct SkinScanView: View {
     var body: some View {
         NavigationStack {
             capture
-            .navigationTitle("Face scan")
+            .navigationTitle("Skin scan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -120,9 +157,32 @@ struct SkinScanView: View {
                         dismiss()
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        autoCaptureGate.reset()
+                        showingSetupOptions = true
+                    } label: {
+                        Label("Capture setup", systemImage: "slider.horizontal.3")
+                    }
+                    .disabled(!setupLoaded || captureBeingStaged || isImporting)
+                    .accessibilityHint("Match your saved setup, learn a new one, or use the standard guide")
+                }
             }
         }
+        .confirmationDialog("Capture setup", isPresented: $showingSetupOptions, titleVisibility: .visible) {
+            if compatibleSetup != nil {
+                Button("Match saved setup") { changeSetupMode(.matchSaved) }
+            }
+            if !setupLoadFailed {
+                Button("Learn a new setup") { changeSetupMode(.learnNew) }
+            }
+            Button("Use standard guide this time") { changeSetupMode(.standard) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Changing the guide restarts these three photos. A new setup replaces the old one only after a successful scan. Imported photos never change it.")
+        }
         .module(.face)
+        .task(id: model.currentUser?.id) { await loadCaptureSetup() }
         .sensoryFeedback(.alignment, trigger: readyFeedbackID)
         .onAppear {
             isViewActive = true
@@ -145,6 +205,7 @@ struct SkinScanView: View {
             // accumulated before that modal transition.
             autoCaptureGate.reset()
         }
+        .onChange(of: showingSetupOptions) { _, _ in autoCaptureGate.reset() }
         .onChange(of: scenePhase) { _, phase in
             autoCaptureGate.reset()
             if phase == .active, isViewActive {
@@ -168,10 +229,16 @@ struct SkinScanView: View {
                 cameraStage
                     .frame(minHeight: metrics.minimumPreviewHeight, maxHeight: .infinity)
 
-                ScrollView {
-                    captureControls
+                VStack(spacing: 0) {
+                    ScrollView {
+                        captureControls
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    captureAction
+                        .padding(.horizontal, Tokens.screenPad)
+                        .padding(.top, 8)
+                        .padding(.bottom, 12)
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 .frame(height: metrics.panelHeight)
                 .background(Tokens.bg)
             }
@@ -202,7 +269,7 @@ struct SkinScanView: View {
                     .padding(24)
                 } else {
                     CameraPreviewView(session: camera.session)
-                    FaceCaptureGuideOverlay(instruction: liveGuidance, progress: autoCaptureGate.progress)
+                    FaceCaptureGuideOverlay(instruction: feedback.instruction, progress: autoCaptureGate.progress, pose: pose.capturePose)
                 }
             }
             .frame(width: height * 0.75, height: height)
@@ -224,23 +291,8 @@ struct SkinScanView: View {
     private var captureControls: some View {
         VStack(alignment: .leading, spacing: 12) {
                 FaceCaptureCoachPanel(instruction: feedback.instruction,
-                                      pose: pose.capturePose, status: captureStatus)
-
-                PrimaryButton(
-                    title: "Take now",
-                    busy: captureBeingStaged
-                ) {
-                    take()
-                }
-                .disabled(
-                    camera.isUnavailable
-                        || !camera.isRunning
-                        || !liveTrackingIsStable
-                        || isImporting
-                        || captureBeingStaged
-                )
-                .frame(maxWidth: 210)
-                .frame(maxWidth: .infinity, alignment: .center)
+                                      pose: pose.capturePose, status: captureStatus,
+                                      setupMessage: setupMessage)
 
                 Button {
                     autoCaptureGate.reset()
@@ -265,7 +317,7 @@ struct SkinScanView: View {
                     matching: .images
                 )
 
-                Text("Use bare skin and even light. Keep the phone still while turning.")
+                Text("Use bare skin and even light. One scan updates your skin readings and every active goal.")
                     .font(AxisFont.text(12, .medium))
                     .foregroundStyle(Tokens.textMuted2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -298,6 +350,16 @@ struct SkinScanView: View {
             .background(Tokens.bg)
     }
 
+    // Keep the shutter reachable even when a setup reminder wraps, or the
+    // instruction panel needs to scroll at accessibility text sizes.
+    private var captureAction: some View {
+        PrimaryButton(title: "Take now", busy: captureBeingStaged) { take() }
+            .disabled(camera.isUnavailable || !setupLoaded || showingSetupOptions
+                      || !camera.isRunning || !liveTrackingIsStable || isImporting || captureBeingStaged)
+            .frame(maxWidth: 210)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+
     private func take() {
         let capturedPose = pose
         guard let sample = camera.liveFaceCaptureSample else {
@@ -314,10 +376,12 @@ struct SkinScanView: View {
 
     private func handleLiveCaptureSample(_ sample: FaceCaptureFrameSample?) {
         guard isViewActive,
+              setupLoaded,
               scenePhase == .active,
               camera.isRunning,
               !isImporting,
               !showingPhotoPicker,
+              !showingSetupOptions,
               !captureBeingStaged,
               let sample else {
             autoCaptureGate.reset()
@@ -332,7 +396,7 @@ struct SkinScanView: View {
         }
         let instruction = FaceCaptureGuidance.instruction(
             for: sample, pose: requestedPose.capturePose, firstSideYaw: capturedYaw[.left],
-            frontFaceHeight: capturedFaceHeights[.front]
+            frontFaceHeight: capturedFaceHeights[.front], rememberedAngle: rememberedAngle
         )
         feedback.update(instruction)
         if instruction == .ready, !hasGivenReadyFeedback {
@@ -364,16 +428,20 @@ struct SkinScanView: View {
         automatic: Bool
     ) -> Bool {
         guard isViewActive,
+              setupLoaded,
               scenePhase == .active,
               requestedPose == pose,
               !isImporting,
+              !showingPhotoPicker,
+              !showingSetupOptions,
               !captureBeingStaged,
               camera.isRunning,
               Self.captureHint(
                 for: sample,
                 pose: requestedPose,
                 firstSideYaw: capturedYaw[.left],
-                frontFaceHeight: capturedFaceHeights[.front]
+                frontFaceHeight: capturedFaceHeights[.front],
+                rememberedAngle: rememberedAngle
               ) == .good else { return false }
 
         captureBeingStaged = true
@@ -384,6 +452,7 @@ struct SkinScanView: View {
         }
 
         captureBeingStaged = false
+        capturedSetupAngles[requestedPose] = FaceRememberedSetup.angle(from: sample)
         record(
             image,
             for: requestedPose,
@@ -398,11 +467,12 @@ struct SkinScanView: View {
         for sample: FaceCaptureFrameSample,
         pose: Pose,
         firstSideYaw: Double?,
-        frontFaceHeight: Double? = nil
+        frontFaceHeight: Double? = nil,
+        rememberedAngle: SkinCaptureSetup.Angle? = nil
     ) -> FaceCaptureFramingHint {
         FaceCaptureGuidance.instruction(
             for: sample, pose: pose.capturePose, firstSideYaw: firstSideYaw,
-            frontFaceHeight: frontFaceHeight
+            frontFaceHeight: frontFaceHeight, rememberedAngle: rememberedAngle
         ).framingHint
     }
 
@@ -552,6 +622,8 @@ struct SkinScanView: View {
             return
         }
 
+        if requestedPose == .front { frontSource = .photoLibrary }
+        capturedSetupAngles.removeValue(forKey: requestedPose)
         // A library photo may have a different crop or aspect ratio; its
         // normalized height cannot calibrate the live camera's distance.
         record(image, for: requestedPose, yawDegrees: position?.yawDegrees)
@@ -584,7 +656,9 @@ struct SkinScanView: View {
             captured.removeValue(forKey: affectedPose)
             capturedYaw.removeValue(forKey: affectedPose)
             capturedFaceHeights.removeValue(forKey: affectedPose)
+            capturedSetupAngles.removeValue(forKey: affectedPose)
         }
+        if retakePose == .front { frontSource = .camera }
         failure = nil
         autoCaptureGate.reset()
         pose = retakePose
@@ -606,6 +680,7 @@ struct SkinScanView: View {
         }
         failure = nil
         autoCaptureGate.reset()
+        if recordedPose == .front, automatic { frontSource = .camera }
         captured[recordedPose] = image
         if let faceHeight, faceHeight.isFinite, faceHeight > 0 {
             capturedFaceHeights[recordedPose] = faceHeight
@@ -650,11 +725,64 @@ struct SkinScanView: View {
             return (pose.label, image)
         }
 
-        guard model.skinAnalysis.start(images: images, in: vault) else {
+        guard let front = captured[.front], let accountID = model.currentUser?.id else { return }
+        let provenance = CaptureProvenance.current(
+            source: frontSource,
+            cameraPosition: frontSource == .camera ? camera.positionName : nil
+        )
+        guard model.skinAnalysis.start(images: images, in: vault, captureSetup: pendingSetupUpdate, evaluateGoals: {
+            try await FaceStore.recordScanGoals(image: front, provenance: provenance,
+                                               accountID: accountID, in: vault)
+        }) else {
             failure = "A skin scan is already being measured."
             return
         }
         camera.stop()
         dismiss()
+    }
+
+    private var pendingSetupUpdate: SkinCaptureSetupUpdate? {
+        let angles = Dictionary(uniqueKeysWithValues: capturedSetupAngles.map { ($0.key.rawValue, $0.value) })
+        return SkinCaptureSetupUpdate.proposal(existing: savedSetup, deviceModel: deviceModel,
+            cameraPosition: camera.positionName, cameraAngles: angles, relearn: setupMode == .learnNew,
+            enabled: setupLoaded && !setupLoadFailed && setupMode != .standard)
+    }
+
+    @MainActor
+    private func loadCaptureSetup() async {
+        setupLoaded = false
+        setupLoadFailed = false
+        savedSetup = nil
+        autoCaptureGate.reset()
+        guard let vault = model.store else {
+            setupLoadFailed = true
+            setupLoaded = true
+            return
+        }
+        do {
+            let setup = try await vault.loadData().skinCaptureSetup
+            guard !Task.isCancelled else { return }
+            savedSetup = setup
+        } catch {
+            guard !Task.isCancelled else { return }
+            setupLoadFailed = true
+        }
+        setupLoaded = true
+    }
+
+    private func changeSetupMode(_ mode: SetupMode) {
+        guard mode != setupMode else { return }
+        setupMode = mode
+        captured.removeAll()
+        capturedYaw.removeAll()
+        capturedFaceHeights.removeAll()
+        capturedSetupAngles.removeAll()
+        frontSource = .camera
+        pose = .front
+        failure = nil
+        feedback = FaceGuidanceFeedback()
+        hasGivenReadyFeedback = false
+        lastAnnouncedInstruction = nil
+        autoCaptureGate.reset()
     }
 }

@@ -162,7 +162,7 @@ enum JudgeSupportBundle {
         "API keys, in full or in part",
         "Your account identifier, name, or email",
         "Verdict contents — evidence and confounds are the model quoting your photo",
-        "Face targets, check-in history, and Body scans",
+        "Skin goals, check-in history, and skin scans",
     ]
 
     /// Patterns that must never appear in a bundle. Used by the tests, and
@@ -180,7 +180,7 @@ enum JudgeSupportBundle {
 /// Minimal share-sheet bridge for the support file.
 ///
 /// Named with the `Judge` prefix because the Body module has its own
-/// (`BodyExportShareSheet`) and two types called `ShareSheet` in one target is
+/// (the system share sheet) and two types called `ShareSheet` in one target is
 /// a compile error.
 struct JudgeShareSheet: UIViewControllerRepresentable {
     let items: [Any]

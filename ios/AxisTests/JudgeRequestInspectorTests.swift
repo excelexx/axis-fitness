@@ -170,7 +170,7 @@ final class JudgeRequestInspectorTests: XCTestCase {
     /// available and left out.
     func testTheExclusionListNamesTheThingsAPersonWouldWorryAbout() {
         let joined = JudgeRequestInspector.excluded.joined(separator: " ").lowercased()
-        for concern in ["name", "email", "account", "location", "body scans", "history"] {
+        for concern in ["name", "email", "account", "location", "photograph", "history", "camera tags"] {
             XCTAssertTrue(joined.contains(concern), "the list never mentions \(concern)")
         }
     }

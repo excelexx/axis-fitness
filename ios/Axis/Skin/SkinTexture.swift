@@ -414,9 +414,10 @@ enum SkinTexture {
         mask: [UInt8],
         width: Int,
         height: Int,
-        unit: Double
+        unit: Double,
+        smoothedMinimum: [Double]? = nil
     ) -> SpecularMeasure {
-        let smoothed = gaussianBlur(minimumChannel, width: width, height: height, sigma: max(1, unit / 30))
+        let smoothed = smoothedMinimum ?? gaussianBlur(minimumChannel, width: width, height: height, sigma: max(1, unit / 30))
 
         var minima: [Double] = []
         var lumas: [Double] = []
@@ -592,10 +593,11 @@ enum SkinTexture {
         mask: [UInt8],
         width: Int,
         height: Int,
-        unit: Double
+        unit: Double,
+        poreResponse: [Double]? = nil
     ) -> PoreMeasure {
         let sigma = max(0.7, unit / 55)
-        let response = bandPass(grey, width: width, height: height, sigma: sigma, ratio: 2.2)
+        let response = poreResponse ?? bandPass(grey, width: width, height: height, sigma: sigma, ratio: 2.2)
 
         var darkness: [Double] = []
         var magnitudes: [Double] = []
@@ -671,9 +673,10 @@ enum SkinTexture {
         mask: [UInt8],
         width: Int,
         height: Int,
-        unit: Double
+        unit: Double,
+        flakingDetail: [Double]? = nil
     ) -> Double {
-        let detail = bandPass(grey, width: width, height: height, sigma: max(0.8, unit / 70), ratio: 2.0)
+        let detail = flakingDetail ?? bandPass(grey, width: width, height: height, sigma: max(0.8, unit / 70), ratio: 2.0)
 
         var positives: [Double] = []
         for index in 0..<mask.count where mask[index] == 1 {
@@ -706,9 +709,10 @@ enum SkinTexture {
         mask: [UInt8],
         width: Int,
         height: Int,
-        unit: Double
+        unit: Double,
+        roughnessDetail: [Double]? = nil
     ) -> Double {
-        let detail = bandPass(grey, width: width, height: height, sigma: max(0.8, unit / 100), ratio: 2.0)
+        let detail = roughnessDetail ?? bandPass(grey, width: width, height: height, sigma: max(0.8, unit / 100), ratio: 2.0)
         var values: [Double] = []
         for index in 0..<mask.count where mask[index] == 1 { values.append(detail[index]) }
         guard !values.isEmpty else { return 0 }

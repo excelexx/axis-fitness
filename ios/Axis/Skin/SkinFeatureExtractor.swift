@@ -61,6 +61,18 @@ enum SkinFeatureExtractor {
             sigmas: [max(0.8, unit / 60), max(1.2, unit / 32), max(1.8, unit / 18)]
         )
 
+        // These filters depend on the frame and scale, never on the region.
+        // Reusing them avoids repeating seven full-frame convolutions for
+        // every cheek, eye, forehead and zone on each of the three captures.
+        let smoothedMinimum = SkinTexture.gaussianBlur(
+            minimum, width: width, height: height, sigma: max(1, unit / 30))
+        let poreResponse = SkinTexture.bandPass(
+            greyFilled, width: width, height: height, sigma: max(0.7, unit / 55), ratio: 2.2)
+        let flakingDetail = SkinTexture.bandPass(
+            greyFilled, width: width, height: height, sigma: max(0.8, unit / 70), ratio: 2)
+        let roughnessDetail = SkinTexture.bandPass(
+            greyFilled, width: width, height: height, sigma: max(0.8, unit / 100), ratio: 2)
+
         var measures: [SkinRegion: RegionMeasures] = [:]
         for region in SkinRegion.allCases {
             guard regions.isUsable(region) else {
@@ -72,17 +84,17 @@ enum SkinFeatureExtractor {
                 colour: SkinColor.stats(of: raster, mask: mask),
                 specular: SkinTexture.measureSpecular(
                     minimumChannel: minimum, luma: grey, mask: mask,
-                    width: width, height: height, unit: unit
+                    width: width, height: height, unit: unit, smoothedMinimum: smoothedMinimum
                 ),
                 pores: SkinTexture.measurePores(
-                    greyFilled, mask: mask, width: width, height: height, unit: unit
+                    greyFilled, mask: mask, width: width, height: height, unit: unit, poreResponse: poreResponse
                 ),
                 flaking: SkinTexture.measureFlaking(
                     grey: greyFilled, saturation: saturation, mask: mask,
-                    width: width, height: height, unit: unit
+                    width: width, height: height, unit: unit, flakingDetail: flakingDetail
                 ),
                 roughness: SkinTexture.roughness(
-                    greyFilled, mask: mask, width: width, height: height, unit: unit
+                    greyFilled, mask: mask, width: width, height: height, unit: unit, roughnessDetail: roughnessDetail
                 ),
                 usable: true
             )
@@ -94,11 +106,11 @@ enum SkinFeatureExtractor {
         let uMask = regions.union(SkinRegion.uZone)
         let tSpecular = SkinTexture.measureSpecular(
             minimumChannel: minimum, luma: grey, mask: tMask,
-            width: width, height: height, unit: unit
+            width: width, height: height, unit: unit, smoothedMinimum: smoothedMinimum
         )
         let uSpecular = SkinTexture.measureSpecular(
             minimumChannel: minimum, luma: grey, mask: uMask,
-            width: width, height: height, unit: unit
+            width: width, height: height, unit: unit, smoothedMinimum: smoothedMinimum
         )
         let globalColour = SkinColor.stats(of: raster, mask: regions.all)
 

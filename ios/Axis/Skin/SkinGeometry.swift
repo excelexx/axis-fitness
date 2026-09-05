@@ -174,8 +174,7 @@ enum SkinLandmarks {
     /// Locate the face and build its masks.
     ///
     /// Synchronous and pure once the pixels are in hand, so it is testable
-    /// against a drawn fixture without a camera — the same property
-    /// `BodyAnalysisEngine.analyzeSynchronously` keeps. `SkinRaster` normalises
+    /// against a drawn fixture without a camera. `SkinRaster` normalises
     /// orientation when it decodes, so Vision is always handed an upright
     /// buffer and its points land in the same space as the masks built from
     /// them.

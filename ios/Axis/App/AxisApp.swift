@@ -26,16 +26,14 @@ struct RootView: View {
                     Tokens.bg.ignoresSafeArea()
                     ProgressView("Restoring your session…")
                         .font(AxisFont.text(14, .medium))
-                        .tint(Module.body.accent.accent)
+                        .tint(Module.face.accent.accent)
                 }
             case .signedOut:
                 WelcomeView()
             case .signedIn(let user):
                 MainTabView(user: user)
-                    // A failed or cancelled deletion replaces AccountStore so
-                    // the old, synchronously invalidated gate stays dead. Body
-                    // owns a StateObject backed by that gate, so give the whole
-                    // signed-in tree a new identity whenever the store changes.
+                    // Recreate all account-owned screen state when the protected
+                    // store changes, including after a cancelled deletion.
                     .id(model.accountSessionID)
             }
         }
@@ -44,197 +42,120 @@ struct RootView: View {
 }
 
 enum AxisTab: String, CaseIterable, Identifiable {
-    case today, body, face, you
+    case today, scan, progress, routine
     var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .today: return "Today"
-        case .body: return "Body"
-        case .face: return "Face"
-        case .you: return "You"
-        }
-    }
-
+    var label: String { rawValue.capitalized }
     var glyph: String {
         switch self {
-        case .today: return "square.grid.2x2"
-        case .body: return "figure.stand"
-        case .face: return "face.smiling"
-        case .you: return "person.crop.circle"
-        }
-    }
-
-    /// Module destinations carry their own accent. You stays neutral because
-    /// it describes the person rather than either Body or Face.
-    var tint: Color {
-        switch self {
-        case .face: Module.face.accent.accent
-        case .you: Tokens.ink
-        case .today, .body: Module.body.accent.accent
+        case .today: "square.grid.2x2"
+        case .scan: "camera.fill"
+        case .progress: "chart.xyaxis.line"
+        case .routine: "checklist"
         }
     }
 }
 
-/// Four destinations. Actions such as starting a scan live inside their
-/// owning module rather than competing with navigation in the tab bar.
 struct MainTabView: View {
     let user: AuthenticatedUser
     @EnvironmentObject private var model: AppModel
-    @StateObject private var bodyLibrary: BodyLibrary
-    @State private var tab: AxisTab = .today
-    @State private var bodyUsesDarkSurface = false
-    @State private var bodyFirstScanCoachVisible = false
-    @State private var todayRefreshRequest = 0
-    @State private var bodyDashboardRequest = 0
-    @State private var faceDashboardRequest = 0
-    @State private var bodyGoalCreationRequested = false
-    @State private var faceGoalCreationRequested = false
-    @State private var faceSkinNavigationRequested = false
-
-    init(user: AuthenticatedUser) {
-        self.user = user
-        _bodyLibrary = StateObject(wrappedValue: BodyLibrary(accountID: user.id))
-    }
-
-    private var tabBarSurface: TabBarSurface {
-        tab == .body && bodyUsesDarkSurface ? .dark : .light
-    }
+    @StateObject private var library = SkinDashboardStore()
+    @State private var navigation = SkinDashboardNavigation()
+    @State private var showingScan = false
+    @State private var showingBusy = false
+    @State private var showingHarvestAsk = false
+    @State private var harvestError: String?
+    @State private var focusedStep: String?
 
     var body: some View {
-        TabView(selection: $tab) {
-            Tab(AxisTab.today.label, systemImage: AxisTab.today.glyph, value: AxisTab.today) {
-                TodayDashboardView(
-                    bodyLibrary: bodyLibrary,
-                    refreshRequest: todayRefreshRequest,
-                    navigate: navigate
-                )
-                .tabBarSurface(.light)
+        TabView(selection: $navigation.tab) {
+            Tab("Today", systemImage: AxisTab.today.glyph, value: AxisTab.today) {
+                dashboard(.today)
             }
-
-            Tab(AxisTab.body.label, systemImage: AxisTab.body.glyph, value: AxisTab.body) {
-                BodyRootView(
-                    accountID: user.id,
-                    library: bodyLibrary,
-                    dashboardRequest: bodyDashboardRequest,
-                    goalCreationRequested: $bodyGoalCreationRequested,
-                    usesDarkSurface: $bodyUsesDarkSurface,
-                    firstScanCoachVisible: $bodyFirstScanCoachVisible
-                )
-                .tabBarSurface(bodyUsesDarkSurface ? .dark : .light)
+            Tab("Scan", systemImage: AxisTab.scan.glyph, value: AxisTab.scan) {
+                Color.clear
             }
-
-            Tab(AxisTab.face.label, systemImage: AxisTab.face.glyph, value: AxisTab.face) {
-                TrackerListView(
-                    scope: .all,
-                    goalCreationRequested: $faceGoalCreationRequested,
-                    skinAnalysisRequested: $faceSkinNavigationRequested
-                )
-                    .id(faceDashboardRequest)
-                    .tabBarSurface(.light)
+            Tab("Progress", systemImage: AxisTab.progress.glyph, value: AxisTab.progress) {
+                dashboard(.progress)
             }
-
-            Tab(AxisTab.you.label, systemImage: AxisTab.you.glyph, value: AxisTab.you) {
-                ProfileView()
-                .tabBarSurface(.light)
+            Tab("Routine", systemImage: AxisTab.routine.glyph, value: AxisTab.routine) {
+                dashboard(.routine)
             }
         }
-        .tint(tab.tint)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .background {
-            ZStack {
-                Tokens.bg
-                if tab == .body && bodyFirstScanCoachVisible {
-                    Color.black.opacity(0.62)
-                }
-            }
-            .ignoresSafeArea()
+        .onChange(of: navigation.tab) { previous, selected in
+            guard selected == .scan else { return }
+            // Commit the native selection before resetting it. Ignoring Scan
+            // in a Binding setter leaves UIKit on its empty placeholder tab.
+            navigation.tab = previous
+            openScan()
         }
-        // The system's translucent tab bar samples whatever is behind it. A
-        // dark Body route could therefore leave the bar dark after moving to
-        // a light tab. Give it the selected screen's surface explicitly so
-        // both the fill and the system icon treatment update with the screen.
-        .toolbarBackground(tabBarSurface.color, for: .tabBar)
-        .toolbarBackground(
-            tab == .body && bodyFirstScanCoachVisible ? .hidden : .visible,
-            for: .tabBar
-        )
-        .toolbarColorScheme(tabBarColorScheme, for: .tabBar)
-        .onChange(of: tab) { _, newTab in
-            if newTab == .today {
-                todayRefreshRequest &+= 1
-            }
+        .environmentObject(library)
+        .tint(Module.face.accent.accent)
+        .background(Tokens.bg.ignoresSafeArea())
+        .toolbarBackground(Tokens.bg, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .safeAreaInset(edge: .top, alignment: .trailing, spacing: 0) {
+            SkinAnalysisActivityRing(coordinator: model.skinAnalysis)
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            SkinAnalysisActivityBar(
-                coordinator: model.skinAnalysis,
-                onOpenSkin: openSkinAnalysis
-            )
+        .overlay {
+            SkinAnalysisCompletionOverlay(coordinator: model.skinAnalysis, onOpenSkin: {
+                if model.skinAnalysis.lastResult?.measured == true { navigation.tab = .progress }
+                else { openScan() }
+            })
+        }
+        .fullScreenCover(isPresented: $showingScan) { SkinScanView() }
+        .alert("Your scan is still processing", isPresented: $showingBusy) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("You can keep using the app. Your results will appear when the scan is saved.") }
+        .confirmationDialog(NoiseHarvest.askTitle, isPresented: $showingHarvestAsk, titleVisibility: .visible) {
+            Button("Take a second photo", action: openScan)
+            Button(NoiseHarvest.askDecline) { declineHarvest(forever: false) }
+            Button(NoiseHarvest.askDeclineForever) { declineHarvest(forever: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(NoiseHarvest.askBody) }
+        .alert("Couldn’t save that choice", isPresented: Binding(
+            get: { harvestError != nil }, set: { if !$0 { harvestError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(harvestError ?? "Please try again.") }
+        .task { await library.reload(in: model.store) }
+        .onReceive(model.skinAnalysis.$completionRevision.dropFirst()) { _ in
+            Task { await library.reload(in: model.store) }
+        }
+        .onReceive(model.skinAnalysis.$goalRevision.dropFirst()) { _ in
+            Task { await library.reload(in: model.store) }
+        }
+        .onReceive(model.skinAnalysis.$showsCompletion.dropFirst()) { shown in
+            guard !shown else { return }
+            Task { @MainActor in
+                await Task.yield()
+                guard !showingScan, !model.skinAnalysis.phase.isRunning,
+                      model.skinAnalysis.lastResult?.harvestAsk == true else { return }
+                model.skinAnalysis.clearHarvestAsk()
+                showingHarvestAsk = true
+            }
         }
     }
 
-    private func navigate(_ destination: TodayDestination) {
-        switch destination {
-        case .bodyDashboard:
-            bodyDashboardRequest &+= 1
-            tab = .body
-        case .faceDashboard:
-            faceDashboardRequest &+= 1
-            tab = .face
-        case .bodyGoalSetup:
-            bodyDashboardRequest &+= 1
-            bodyGoalCreationRequested = true
-            tab = .body
-        case .faceGoalSetup:
-            faceDashboardRequest &+= 1
-            faceGoalCreationRequested = true
-            tab = .face
-        }
+    private func dashboard(_ section: AxisTab) -> some View {
+        SkinDashboardView(section: section, onRoutine: { step in
+            focusedStep = step
+            navigation.tab = .routine
+        }, focusedStep: focusedStep, onGoal: { id in
+            navigation.openGoal(id)
+        }, onScan: openScan, goalPath: section == .progress ? $navigation.progressPath : nil)
     }
 
-    private func openSkinAnalysis() {
-        faceDashboardRequest &+= 1
-        faceSkinNavigationRequested = true
-        tab = .face
+    private func openScan() {
+        guard !model.skinAnalysis.phase.isRunning else { showingBusy = true; return }
+        showingScan = true
     }
 
-    private var tabBarColorScheme: ColorScheme {
-        if tab == .body && bodyFirstScanCoachVisible { return .dark }
-        return tabBarSurface.colorScheme
-    }
-}
-
-private enum TabBarSurface {
-    case light
-    case dark
-
-    var color: Color {
-        switch self {
-        case .light: Tokens.bg
-        case .dark: Tokens.cameraBg
-        }
-    }
-
-    var colorScheme: ColorScheme {
-        switch self {
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-}
-
-private extension View {
-    /// Tab-bar styling is an active-destination preference in SwiftUI. Keep it
-    /// on each tab rather than the TabView container so a dark Body route
-    /// cannot leave its appearance cached when a light destination is chosen.
-    @ViewBuilder
-    func tabBarSurface(_ surface: TabBarSurface) -> some View {
-        if #available(iOS 26.0, *) {
-            toolbarColorScheme(surface.colorScheme, for: .tabBar)
-        } else {
-            toolbarBackground(surface.color, for: .tabBar)
-                .toolbarBackground(.visible, for: .tabBar)
-                .toolbarColorScheme(surface.colorScheme, for: .tabBar)
+    private func declineHarvest(forever: Bool) {
+        guard let vault = model.store else { return }
+        Task {
+            do {
+                if forever { try await NoiseStore.optOut(in: vault) }
+                else { try await NoiseStore.declineAsk(in: vault) }
+            } catch { harvestError = error.localizedDescription }
         }
     }
 }

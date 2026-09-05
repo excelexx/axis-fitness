@@ -3,13 +3,6 @@ import UniformTypeIdentifiers
 
 // MARK: - You domain
 
-/// Stable domain identifiers. The UI-only `Module` type intentionally stays
-/// out of persisted profile data.
-enum AxisModuleID: String, Codable {
-    case body
-    case face
-}
-
 enum AxisFocusID: String, Codable, CaseIterable, Identifiable {
     case skinClarity
     case toneAndTexture
@@ -17,6 +10,9 @@ enum AxisFocusID: String, Codable, CaseIterable, Identifiable {
     case strengthAndDefinition
     case posture
     case consistency
+
+    // Retired raw values still decode in old profile backups.
+    static let allCases: [AxisFocusID] = [.skinClarity, .toneAndTexture, .consistency]
 
     var id: String { rawValue }
 
@@ -53,13 +49,7 @@ enum AxisFocusID: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var module: AxisModuleID? {
-        switch self {
-        case .skinClarity, .toneAndTexture, .facialDefinition: return .face
-        case .strengthAndDefinition, .posture: return .body
-        case .consistency: return nil
-        }
-    }
+
 }
 
 enum AxisUnitSystem: String, Codable, CaseIterable, Identifiable {
@@ -71,28 +61,8 @@ enum AxisUnitSystem: String, Codable, CaseIterable, Identifiable {
     var detail: String { self == .metric ? "Kilograms and centimetres" : "Pounds, feet, and inches" }
 }
 
-private enum AxisHeightDisplay {
-    static func summary(centimeters: Double?, units: AxisUnitSystem) -> String {
-        guard let centimeters else { return "Height not set" }
-        switch units {
-        case .metric:
-            return "\(centimeters.formatted(.number.precision(.fractionLength(0...1)))) cm"
-        case .imperial:
-            let totalInches = max(0, Int((centimeters / 2.54).rounded()))
-            return "\(totalInches / 12) ft \(totalInches % 12) in"
-        }
-    }
-
-    static func imperialParts(centimeters: Double?) -> (feet: String, inches: String) {
-        guard let centimeters else { return ("", "") }
-        let totalInches = max(0, Int((centimeters / 2.54).rounded()))
-        return (String(totalInches / 12), String(totalInches % 12))
-    }
-}
-
 struct AxisRoutine: Codable, Equatable {
-    /// Body does not yet expose a durable scan model, so this is an explicit
-    /// preference boundary rather than a dependency on Body-owned code.
+    /// Legacy preference payload retained for backup compatibility only.
     var bodyCadenceDays: Int = 14
 
     private enum CodingKeys: String, CodingKey { case bodyCadenceDays }
@@ -115,8 +85,7 @@ struct AxisProfile: Codable, Equatable {
     var primaryFocus: AxisFocusID?
     var secondaryFocuses: [AxisFocusID] = []
     var unitSystem: AxisUnitSystem = .metric
-    /// Canonical account-level height. Display units are a You preference;
-    /// Body snapshots this value when a new capture begins.
+    /// Legacy measurement preferences are retained for lossless backups.
     var heightCentimeters: Double?
     var routine = AxisRoutine()
 
@@ -184,13 +153,15 @@ struct AxisProfile: Codable, Equatable {
             copy.heightCentimeters = nil
         }
 
+        if let focus = copy.primaryFocus, !AxisFocusID.allCases.contains(focus) { copy.primaryFocus = nil }
+        copy.secondaryFocuses = copy.secondaryFocuses.filter { AxisFocusID.allCases.contains($0) }
         if copy.primaryFocus == nil, let promoted = copy.secondaryFocuses.first {
             copy.primaryFocus = promoted
             copy.secondaryFocuses.removeFirst()
         }
 
         var seen = Set<AxisFocusID>()
-        copy.secondaryFocuses = secondaryFocuses.filter { focus in
+        copy.secondaryFocuses = copy.secondaryFocuses.filter { focus in
             guard focus != copy.primaryFocus, !seen.contains(focus) else { return false }
             seen.insert(focus)
             return true
@@ -211,8 +182,7 @@ enum AxisProfileStore {
         }
     }
 
-    /// Routine edits affect the real per-tracker Face cadence and the stored
-    /// Body preference in one account-store transaction.
+    /// Update skin goal check-in schedules in one transaction.
     static func saveRoutine(
         _ profile: AxisProfile,
         faceCadences: [String: Int],
@@ -234,15 +204,11 @@ enum YouDestination: Hashable {
     case editProfile
     case editFocus
     case manageRoutine
-    case units
     case comparison
     case storedData
     case backup
     case measurementTrust
     case refusals
-    case ask
-    case roadmap
-    case depthScan
     case settings
     case security
     case linkedAccounts
@@ -251,6 +217,7 @@ enum YouDestination: Hashable {
 // MARK: - You root
 
 struct ProfileView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -308,12 +275,15 @@ struct ProfileView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Overline("Axis", tint: Tokens.ink)
-                Text("You")
+                Text("Profile")
                     .font(YouFont.display(34, relativeTo: .largeTitle))
                     .tracking(-0.7)
                     .foregroundStyle(Tokens.ink)
             }
             Spacer()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel("Close profile")
             Button { path.append(.settings) } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 17, weight: .semibold))
@@ -440,21 +410,15 @@ struct ProfileView: View {
 
     private var routineSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Your routine")
+            SectionLabel("Scan reminders")
             YouGroup {
                 YouRowButton(
                     symbol: "face.smiling",
-                    title: "Face check-ins",
+                    title: "Scan reminders",
                     subtitle: faceRoutineDetail,
                     action: { path.append(.manageRoutine) }
                 )
-                YouDivider()
-                YouRowButton(
-                    symbol: "figure.stand",
-                    title: "Body scans",
-                    subtitle: "Preferred: \(intervalLabel(profile.routine.bodyCadenceDays))",
-                    action: { path.append(.manageRoutine) }
-                )
+
             }
         }
     }
@@ -463,13 +427,6 @@ struct ProfileView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Personalization")
             YouGroup {
-                YouRowButton(
-                    symbol: "ruler",
-                    title: "Units and measurements",
-                    value: "\(profile.unitSystem.title) · \(AxisHeightDisplay.summary(centimeters: profile.heightCentimeters, units: profile.unitSystem))",
-                    action: { path.append(.units) }
-                )
-                YouDivider()
                 YouRowButton(
                     symbol: "wand.and.stars",
                     title: "Model comparisons",
@@ -511,27 +468,7 @@ struct ProfileView: View {
                     subtitle: "Questions no photograph can answer",
                     action: { path.append(.refusals) }
                 )
-                YouDivider()
-                YouRowButton(
-                    symbol: "text.bubble",
-                    title: "Ask about your body",
-                    subtitle: "Type a question and see what Axis would measure",
-                    action: { path.append(.ask) }
-                )
-                YouDivider()
-                YouRowButton(
-                    symbol: "map",
-                    title: "What Axis can measure",
-                    subtitle: "Answerable now, and what will never be",
-                    action: { path.append(.roadmap) }
-                )
-                YouDivider()
-                YouRowButton(
-                    symbol: "faceid",
-                    title: "Depth scan",
-                    subtitle: "Measure your face in millimetres, using the depth camera",
-                    action: { path.append(.depthScan) }
-                )
+
             }
         }
     }
@@ -549,8 +486,6 @@ struct ProfileView: View {
                 targets: faceTargets,
                 onSave: saveRoutine
             )
-        case .units:
-            UnitsSettingsView(profile: profile, onSave: saveProfile)
         case .comparison:
             ComparisonSettingsView()
         case .storedData:
@@ -559,20 +494,6 @@ struct ProfileView: View {
             MeasurementTrustContainer()
         case .refusals:
             RefusalsView()
-        case .ask:
-            // No `onRun`: without a capture there is nothing to run a plan
-            // against, and this screen is useful without one -- it compiles the
-            // question and shows the plan or the refusal, which is the half
-            // that says whether the question is answerable at all.
-            AskView()
-        case .roadmap:
-            RoadmapView()
-        case .depthScan:
-            // Reached from You for now. Its permanent home is the Face tab, and
-            // it is not put there yet because that surface is being actively
-            // restructured; a row here is reachable, honest, and does not
-            // collide. See the Depth module's own note on the pivot.
-            FaceDepthScanView()
         case .backup:
             // Was BackupSettingsView, which exported face history only. See
             // VaultBackupContainer for why there is now one door rather than
@@ -927,14 +848,14 @@ struct ManageRoutineView: View {
             Text("Set your rhythm")
                 .font(YouFont.display(28, relativeTo: .title))
                 .foregroundStyle(Tokens.ink)
-            Text("Routine is the schedule you intend to follow. Today will tell you when something actually needs attention.")
+            Text("Routine is the schedule you intend to follow. Choose how often you want to check each skin goal.")
                 .font(YouFont.body())
                 .foregroundStyle(Tokens.textMuted2)
 
-            SectionLabel("Face check-ins")
+            SectionLabel("Skin goals")
             if targets.isEmpty {
                 Card {
-                    Text("You’ll choose a cadence when you create your first Face tracker.")
+                    Text("You’ll choose a cadence when you create your first skin goal.")
                         .font(YouFont.body())
                         .foregroundStyle(Tokens.textMuted2)
                 }
@@ -968,35 +889,7 @@ struct ManageRoutineView: View {
                 }
             }
 
-            SectionLabel("Body scans")
-            YouGroup {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Preferred scan cadence")
-                        .font(YouFont.rowTitle())
-                        .foregroundStyle(Tokens.ink)
-                    if dynamicTypeSize.isAccessibilitySize {
-                        Picker("Body scan cadence", selection: $draft.routine.bodyCadenceDays) {
-                            Text("Weekly").tag(7)
-                            Text("Every 2 weeks").tag(14)
-                            Text("Monthly").tag(30)
-                        }
-                        .pickerStyle(.menu)
-                    } else {
-                        Picker("Body scan cadence", selection: $draft.routine.bodyCadenceDays) {
-                            Text("Weekly").tag(7)
-                            Text("2 weeks").tag(14)
-                            Text("Monthly").tag(30)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    Text("This saves your preferred rhythm; it doesn’t schedule Body reminders yet.")
-                        .font(YouFont.caption())
-                        .foregroundStyle(Tokens.textMuted2)
-                }
-                .padding(16)
-            }
-
-            DarkButton(title: saving ? "Saving…" : "Save routine") {
+            DarkButton(title: saving ? "Saving…" : "Save reminders") {
                 Task { await save() }
             }
             .disabled(saving)
@@ -1005,7 +898,7 @@ struct ManageRoutineView: View {
                 Text(errorText).font(YouFont.caption()).foregroundStyle(.red)
             }
         }
-        .youNavigationTitle("Your routine")
+        .youNavigationTitle("Scan reminders")
     }
 
     private func choiceBinding(for target: FaceTarget) -> Binding<CadenceChoice> {
@@ -1027,239 +920,6 @@ struct ManageRoutineView: View {
         saving = false
     }
 }
-
-struct UnitsSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft: AxisProfile
-    @State private var centimetersText: String
-    @State private var feetText: String
-    @State private var inchesText: String
-    @State private var saving = false
-    @State private var errorText: String?
-    @FocusState private var focusedHeightField: HeightField?
-    let onSave: (AxisProfile) async -> Bool
-
-    init(profile: AxisProfile, onSave: @escaping (AxisProfile) async -> Bool) {
-        let normalized = profile.normalized()
-        let imperial = AxisHeightDisplay.imperialParts(centimeters: normalized.heightCentimeters)
-        _draft = State(initialValue: normalized)
-        _centimetersText = State(initialValue: normalized.heightCentimeters?.formatted(
-            .number.precision(.fractionLength(0...1))
-        ) ?? "")
-        _feetText = State(initialValue: imperial.feet)
-        _inchesText = State(initialValue: imperial.inches)
-        self.onSave = onSave
-    }
-
-    var body: some View {
-        Screen {
-            Text("Measurements that feel familiar")
-                .font(YouFont.display(28, relativeTo: .title))
-                .foregroundStyle(Tokens.ink)
-            Text("Save your preferred units and optional height once. New Body captures will use the height stored here.")
-                .font(YouFont.body())
-                .foregroundStyle(Tokens.textMuted2)
-
-            YouGroup {
-                ForEach(Array(AxisUnitSystem.allCases.enumerated()), id: \.element.id) { index, units in
-                    Button {
-                        selectUnitSystem(units)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(units.title).font(YouFont.rowTitle()).foregroundStyle(Tokens.ink)
-                                Text(units.detail).font(YouFont.caption()).foregroundStyle(Tokens.textMuted2)
-                            }
-                            Spacer()
-                            Image(systemName: draft.unitSystem == units ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(draft.unitSystem == units ? Tokens.ink : Tokens.textFaint)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(units.title)
-                    .accessibilityValue("\(units.detail). \(draft.unitSystem == units ? "Selected" : "Not selected")")
-                    .accessibilityAddTraits(draft.unitSystem == units ? .isSelected : [])
-                    if index < AxisUnitSystem.allCases.count - 1 { YouDivider() }
-                }
-            }
-
-            SectionLabel("Height")
-            FieldCard(
-                label: "Your height · optional",
-                footnote: "Stored in this account’s protected profile. Each new Body capture keeps its own snapshot."
-            ) {
-                heightEditor
-            }
-
-            if hasHeightInput {
-                TextButton(title: "Clear height") {
-                    clearHeight()
-                }
-            }
-
-            DarkButton(title: saving ? "Saving…" : "Save measurements") {
-                Task { await save() }
-            }
-            .disabled(saving)
-
-            if let errorText {
-                Text(errorText).font(YouFont.caption()).foregroundStyle(.red)
-            }
-        }
-        .youNavigationTitle("Measurements")
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focusedHeightField = nil }
-                    .font(YouFont.rowTitle())
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var heightEditor: some View {
-        if draft.unitSystem == .metric {
-            HStack(spacing: 10) {
-                TextField("175", text: $centimetersText)
-                    .keyboardType(.decimalPad)
-                    .focused($focusedHeightField, equals: .centimeters)
-                    .accessibilityLabel("Height in centimeters")
-                Text("cm")
-                    .font(YouFont.body())
-                    .foregroundStyle(Tokens.textMuted2)
-                    .accessibilityHidden(true)
-            }
-        } else {
-            HStack(spacing: 14) {
-                HStack(spacing: 7) {
-                    TextField("5", text: $feetText)
-                        .keyboardType(.numberPad)
-                        .focused($focusedHeightField, equals: .feet)
-                        .accessibilityLabel("Height in feet")
-                    Text("ft")
-                        .font(YouFont.body())
-                        .foregroundStyle(Tokens.textMuted2)
-                        .accessibilityHidden(true)
-                }
-                HStack(spacing: 7) {
-                    TextField("9", text: $inchesText)
-                        .keyboardType(.decimalPad)
-                        .focused($focusedHeightField, equals: .inches)
-                        .accessibilityLabel("Remaining height in inches")
-                    Text("in")
-                        .font(YouFont.body())
-                        .foregroundStyle(Tokens.textMuted2)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private var hasHeightInput: Bool {
-        !centimetersText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !feetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !inchesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private enum HeightField: Hashable {
-        case centimeters, feet, inches
-    }
-
-    private enum ParsedHeight {
-        case value(Double?)
-        case invalid
-    }
-
-    private func parsedHeight(for units: AxisUnitSystem) -> ParsedHeight {
-        switch units {
-        case .metric:
-            let value = centimetersText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !value.isEmpty else { return .value(nil) }
-            let normalized = value.replacingOccurrences(of: ",", with: ".")
-            guard let centimeters = Double(normalized),
-                  centimeters.isFinite,
-                  (80 ... 250).contains(centimeters) else { return .invalid }
-            return .value(centimeters)
-        case .imperial:
-            let feet = feetText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let inches = inchesText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !feet.isEmpty || !inches.isEmpty else { return .value(nil) }
-            let feetValue = feet.isEmpty ? 0 : Int(feet)
-            let inchesValue = inches.isEmpty
-                ? 0
-                : Double(inches.replacingOccurrences(of: ",", with: "."))
-            guard let feetValue,
-                  let inchesValue,
-                  feetValue >= 0,
-                  inchesValue.isFinite,
-                  (0 ..< 12).contains(inchesValue) else { return .invalid }
-            let centimeters = (Double(feetValue) * 12 + inchesValue) * 2.54
-            guard (80 ... 250).contains(centimeters) else { return .invalid }
-            return .value(centimeters)
-        }
-    }
-
-    private func selectUnitSystem(_ units: AxisUnitSystem) {
-        guard units != draft.unitSystem else { return }
-        switch parsedHeight(for: draft.unitSystem) {
-        case let .value(height):
-            draft.heightCentimeters = height
-            draft.unitSystem = units
-            synchronizeHeightFields()
-            errorText = nil
-        case .invalid:
-            errorText = "Fix or clear your height before changing units."
-        }
-    }
-
-    private func synchronizeHeightFields() {
-        centimetersText = draft.heightCentimeters?.formatted(
-            .number.precision(.fractionLength(0...1))
-        ) ?? ""
-        let imperial = AxisHeightDisplay.imperialParts(centimeters: draft.heightCentimeters)
-        feetText = imperial.feet
-        inchesText = imperial.inches
-    }
-
-    private func clearHeight() {
-        draft.heightCentimeters = nil
-        centimetersText = ""
-        feetText = ""
-        inchesText = ""
-        errorText = nil
-        focusedHeightField = nil
-    }
-
-    @MainActor
-    private func save() async {
-        switch parsedHeight(for: draft.unitSystem) {
-        case let .value(height):
-            draft.heightCentimeters = height
-        case .invalid:
-            errorText = draft.unitSystem == .metric
-                ? "Enter a height from 80 to 250 centimeters, or leave it blank."
-                : "Enter a height from about 2 ft 8 in to 8 ft 2 in, or leave it blank."
-            return
-        }
-
-        saving = true
-        if await onSave(draft) {
-            dismiss()
-        } else {
-            errorText = "Your measurements could not be saved. Try again."
-        }
-        saving = false
-    }
-}
-
-// MARK: - Settings and data
 
 struct YouSettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -1310,18 +970,7 @@ struct YouSettingsView: View {
                 YouRowButton(symbol: "hand.raised", title: "What Axis won't tell you") {
                     path.append(.refusals)
                 }
-                YouDivider()
-                YouRowButton(symbol: "text.bubble", title: "Ask about your body") {
-                    path.append(.ask)
-                }
-                YouDivider()
-                YouRowButton(symbol: "map", title: "What Axis can measure") {
-                    path.append(.roadmap)
-                }
-                YouDivider()
-                YouRowButton(symbol: "faceid", title: "Depth scan") {
-                    path.append(.depthScan)
-                }
+
             }
 
             SectionLabel("Account management")
@@ -1434,7 +1083,7 @@ struct AccountSettingsView: View {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
                     if confirmDeletion {
-                        Text("This permanently deletes your Axis account and all of its local data. The current export preserves Face history only; Body scans, profile preferences, and the model key cannot be restored.")
+                        Text("This permanently deletes your Axis account and all of its local data. Export a backup of your skin history and preferences first if you want to keep them. Model keys are never included in backups.")
                             .font(YouFont.caption())
                             .foregroundStyle(.red)
                         TextButton(

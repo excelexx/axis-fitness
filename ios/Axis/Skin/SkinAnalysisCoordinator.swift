@@ -1,13 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// App-lifetime state for a skin analysis that outlives its capture screen.
-///
-/// `SkinScanView` hands its three images here and dismisses. The coordinator,
-/// rather than that transient view, owns the task, which lets someone continue
-/// using Axis while the CPU-heavy measurement runs. Account changes explicitly
-/// cancel the task before invalidating its vault, so a result from one account
-/// can never surface in another.
+/// Owns scans across capture dismissal, navigation, and repeat scans.
 @MainActor
 final class SkinAnalysisCoordinator: ObservableObject {
     enum Phase: Equatable {
@@ -21,228 +15,374 @@ final class SkinAnalysisCoordinator: ObservableObject {
             if case .running = self { return true }
             return false
         }
-
         var isVisible: Bool { self != .idle }
     }
 
     typealias ProgressHandler = @Sendable (SkinAnalysisProgress) async -> Void
     typealias Analyzer = @Sendable (
-        [(pose: String, image: UIImage)],
-        AccountStore,
-        ProgressHandler
+        [(pose: String, image: UIImage)], AccountStore, ProgressHandler
     ) async throws -> SkinAnalysisResult
 
     @Published private(set) var phase: Phase = .idle
-    /// Changes once for each completed, refused, or failed background job.
-    /// Screens observe this value instead of polling protected storage.
+    /// One revision per scan, as soon as its reading has been saved.
     @Published private(set) var completionRevision = 0
+    @Published private(set) var goalRevision = 0
+    @Published private(set) var displayedFraction = 0.0
+    @Published private(set) var showsCompletion = false
+    @Published private(set) var goalMessage: String?
     private(set) var lastResult: SkinAnalysisResult?
+    private(set) var summary: SkinScanSummary?
 
-    private let analyzer: Analyzer
+    private let analyzer: Analyzer?
+    private let maximumDuration: TimeInterval
     private var task: Task<Void, Never>?
+    private var progressTask: Task<Void, Never>?
     private var jobID: UUID?
+    private var completedID: UUID?
+    private var goalTasks: [UUID: Task<Void, Never>] = [:]
+    private var lastGoalTask: Task<Void, Never>?
 
-    init(analyzer: @escaping Analyzer = { images, vault, progress in
-        try await SkinStore.analyse(
-            images: images,
-            in: vault,
-            progress: progress
-        )
-    }) {
+    init(
+        maximumDuration: TimeInterval = 120,
+        analyzer: Analyzer? = nil
+    ) {
+        self.maximumDuration = max(0.1, maximumDuration)
         self.analyzer = analyzer
     }
 
-    /// Starts one job. A second tap cannot create a second writer while the
-    /// first scan is still measuring.
+    /// Only the measurement is single-flight. Goal comparisons are queued in
+    /// capture order so they cannot hold up the saved reading or a repeat scan.
     @discardableResult
     func start(
         images: [(pose: String, image: UIImage)],
-        in vault: AccountStore
+        in vault: AccountStore,
+        captureSetup: SkinCaptureSetupUpdate? = nil,
+        evaluateGoals: (@MainActor () async throws -> String)? = nil
     ) -> Bool {
         guard task == nil, !images.isEmpty else { return false }
-
         let id = UUID()
         jobID = id
+        completedID = nil
         lastResult = nil
+        summary = nil
+        goalMessage = nil
+        showsCompletion = false
+        displayedFraction = 0
         phase = .running(.preparing)
         let analyzer = self.analyzer
 
-        // This unstructured task is intentional: its lifetime belongs to this
-        // app-scoped coordinator, not to the sheet that submitted the images.
         task = Task { [weak self] in
             do {
-                let result = try await analyzer(images, vault) { [weak self] progress in
+                // Read before the analyzer appends this scan, including when
+                // two captures happen on the same day.
+                let previous = try await SkinStore.latest(in: vault)
+                try Task.checkCancellation()
+                let progress: ProgressHandler = { [weak self] progress in
                     await self?.accept(progress, for: id)
                 }
+                let result: SkinAnalysisResult
+                if let analyzer {
+                    result = try await analyzer(images, vault, progress)
+                } else {
+                    // The real pipeline saves setup and reading atomically;
+                    // injected analyzers retain ownership of their test storage.
+                    result = try await SkinStore.analyse(images: images, in: vault,
+                                                        captureSetup: captureSetup, progress: progress)
+                }
                 try Task.checkCancellation()
-                self?.finish(result, for: id)
+                guard let self, self.jobID == id else { return }
+                self.finish(result, previous: previous, for: id)
+                if result.measured, let evaluateGoals {
+                    self.enqueueGoals(evaluateGoals, for: id)
+                }
             } catch is CancellationError {
                 self?.finishCancellation(for: id)
             } catch {
                 self?.finish(error: error, for: id)
             }
         }
+        startProgress(for: id)
         return true
     }
 
-    /// Cancels for account teardown. Ordinary navigation never calls this.
     func cancel() {
         jobID = nil
+        completedID = nil
         task?.cancel()
         task = nil
+        progressTask?.cancel()
+        progressTask = nil
+        for goalTask in goalTasks.values { goalTask.cancel() }
+        goalTasks.removeAll()
+        lastGoalTask = nil
         lastResult = nil
+        summary = nil
+        goalMessage = nil
+        showsCompletion = false
+        displayedFraction = 0
         phase = .idle
     }
 
-    /// Hides a terminal status. A running job cannot be hidden, so progress is
-    /// always visible until the work actually stops.
     func dismissStatus() {
         guard !phase.isRunning else { return }
         phase = .idle
+        showsCompletion = false
     }
 
-    /// Marks the optional repeatability-harvest prompt as handled without
-    /// discarding the completed reading itself.
-    func clearHarvestAsk() {
-        lastResult?.harvestAsk = false
+    func showCompletion() {
+        guard phase.isVisible, !phase.isRunning else { return }
+        showsCompletion = true
+    }
+
+    func clearHarvestAsk() { lastResult?.harvestAsk = false }
+
+    private func startProgress(for id: UUID) {
+        let started = ProcessInfo.processInfo.systemUptime
+        progressTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, let self, self.jobID == id else { return }
+                let elapsed = ProcessInfo.processInfo.systemUptime - started
+                // A time-based estimate advances at one fixed rate regardless
+                // of coarse pipeline callbacks. 100% is reserved for a save.
+                self.displayedFraction = min(0.99, elapsed / self.maximumDuration * 0.99)
+                if elapsed >= self.maximumDuration {
+                    self.task?.cancel()
+                    self.finish(error: ScanTimeout(), for: id)
+                    return
+                }
+            }
+        }
     }
 
     private func accept(_ progress: SkinAnalysisProgress, for id: UUID) {
         guard jobID == id, task != nil else { return }
-        phase = .running(SkinAnalysisProgress(
-            fraction: min(max(progress.fraction, 0), 1),
-            label: progress.label
-        ))
+        // Checkpoints describe the work; they never jump or rewind the ring.
+        phase = .running(progress)
     }
 
-    private func finish(_ result: SkinAnalysisResult, for id: UUID) {
-        guard jobID == id, task != nil else { return }
+    private func releaseJob() {
         task = nil
         jobID = nil
+        progressTask?.cancel()
+        progressTask = nil
+    }
+
+    private func finish(_ result: SkinAnalysisResult, previous: SkinProfile?, for id: UUID) {
+        guard jobID == id, task != nil else { return }
+        releaseJob()
+        completedID = id
         lastResult = result
+        displayedFraction = 1
         if result.measured {
+            summary = result.profile.map { SkinScanSummary(current: $0, previous: previous) }
             phase = .completed(message: "Your skin reading is ready")
         } else {
             phase = .needsRetake(message: "Skin scan needs another try")
         }
+        showsCompletion = true
         completionRevision &+= 1
+    }
+
+    private func enqueueGoals(_ evaluate: @escaping @MainActor () async throws -> String, for id: UUID) {
+        goalMessage = "Checking your active goals…"
+        let predecessor = lastGoalTask
+        let queued = Task { [weak self] in
+            await predecessor?.value
+            guard !Task.isCancelled else { return }
+            var message: String
+            do {
+                message = try await evaluate()
+                try Task.checkCancellation()
+            } catch is CancellationError {
+                return
+            } catch {
+                message = "Scan saved. Goal checks could not finish: \(error.localizedDescription)"
+            }
+            guard !Task.isCancelled, let self else { return }
+            if self.completedID == id { self.goalMessage = message }
+            self.goalTasks.removeValue(forKey: id)
+            if self.goalTasks.isEmpty { self.lastGoalTask = nil }
+            self.goalRevision &+= 1
+        }
+        goalTasks[id] = queued
+        lastGoalTask = queued
     }
 
     private func finish(error: Error, for id: UUID) {
         guard jobID == id, task != nil else { return }
-        task = nil
-        jobID = nil
+        releaseJob()
         lastResult = nil
+        summary = nil
         phase = .failed(message: error.localizedDescription)
+        showsCompletion = true
         completionRevision &+= 1
     }
 
     private func finishCancellation(for id: UUID) {
         guard jobID == id else { return }
-        task = nil
-        jobID = nil
+        releaseJob()
         lastResult = nil
         phase = .idle
     }
+
+    private struct ScanTimeout: LocalizedError {
+        var errorDescription: String? {
+            "This scan took too long to finish. Please try again in clear, even light."
+        }
+    }
 }
 
-/// Compact status that stays above whichever tab the person uses while a skin
-/// scan is measured. The bar occupies the safe area rather than drawing under
-/// the status bar or Dynamic Island.
-struct SkinAnalysisActivityBar: View {
+/// The safe-area inset reserves space so the ring cannot cover page titles.
+struct SkinAnalysisActivityRing: View {
+    @ObservedObject var coordinator: SkinAnalysisCoordinator
+
+    var body: some View {
+        if coordinator.phase.isVisible {
+            Button { coordinator.showCompletion() } label: {
+                ZStack {
+                    Circle().stroke(Tokens.hairline, lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: coordinator.displayedFraction)
+                        .stroke(Module.face.accent.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    if coordinator.phase.isRunning {
+                        Text("\(Int(coordinator.displayedFraction * 100))%")
+                            .font(AxisFont.text(10, .bold))
+                            .monospacedDigit()
+                    } else {
+                        Image(systemName: coordinator.lastResult?.measured == true ? "checkmark" : "exclamationmark")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                }
+                .foregroundStyle(Module.face.accent.deep)
+                .padding(4)
+                .frame(width: 44, height: 44)
+                .background(Tokens.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, Tokens.screenPad)
+            .padding(.vertical, 4)
+            .accessibilityLabel(coordinator.phase.isRunning ? "Measuring your skin, estimated progress" : "Open scan results")
+            .accessibilityValue(coordinator.phase.isRunning ? "\(Int(coordinator.displayedFraction * 100)) percent" : "")
+            .accessibilityIdentifier("skin.scan-progress")
+        }
+    }
+}
+
+/// App-owned presentation survives the scan camera being dismissed and works
+/// on every tab. It appears only after the reading has been saved or refused.
+struct SkinAnalysisCompletionOverlay: View {
     @ObservedObject var coordinator: SkinAnalysisCoordinator
     let onOpenSkin: () -> Void
 
     var body: some View {
-        if coordinator.phase.isVisible {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 9) {
-                    statusIcon
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                    Text(statusMessage)
-                        .font(AxisFont.text(12.5, .semibold))
-                        .foregroundStyle(Tokens.ink)
-                        .lineLimit(2)
-                    Spacer(minLength: 8)
-                    if !coordinator.phase.isRunning {
-                        Button("Open Skin", action: onOpenSkin)
-                            .font(AxisFont.text(11.5, .bold))
-                            .foregroundStyle(Module.face.accent.deep)
-                            .frame(minHeight: 32)
+        if coordinator.showsCompletion {
+            ZStack {
+                Color.black.opacity(0.3).ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack {
+                            Image(systemName: coordinator.lastResult?.measured == true ? "checkmark.circle.fill" : "arrow.clockwise.circle.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(Module.face.accent.deep)
+                            Spacer()
+                            Button { coordinator.dismissStatus() } label: {
+                                Image(systemName: "xmark").frame(width: 44, height: 44)
+                            }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Opens the skin reading and retry controls")
+                            .accessibilityLabel("Close scan results")
+                        }
+                        Text(coordinator.lastResult?.measured == true ? "Your scan is saved" : "Let’s try that scan again")
+                            .font(AxisFont.display(26, .heavy))
+                            .accessibilityAddTraits(.isHeader)
+                        if let summary = coordinator.summary {
+                            summaryContent(summary)
+                        } else {
+                            Text(failureMessage)
+                                .font(AxisFont.text(14, .medium))
+                        }
+                        if let message = coordinator.goalMessage {
+                            Text(message)
+                                .font(AxisFont.text(12, .medium))
+                                .foregroundStyle(Tokens.textMuted2)
+                        }
                         Button {
                             coordinator.dismissStatus()
+                            onOpenSkin()
                         } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .bold))
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
+                            Text(coordinator.lastResult?.measured == true ? "View progress" : "Scan again")
+                                .font(AxisFont.text(14, .bold))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(Module.face.accent.tint, in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(Tokens.textMuted2)
-                        .accessibilityLabel("Dismiss skin scan status")
+                        Button("Done") { coordinator.dismissStatus() }
+                            .font(AxisFont.text(14, .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .buttonStyle(.plain)
                     }
+                    .padding(24)
                 }
-
-                if case .running(let progress) = coordinator.phase {
-                    ProgressView(value: progress.fraction, total: 1)
-                        .progressViewStyle(.linear)
-                        .tint(Module.face.accent.accent)
-                        .accessibilityLabel("Skin scan progress")
-                        .accessibilityValue("\(Int((progress.fraction * 100).rounded())) percent")
-                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: 420, maxHeight: 590)
+                .background(Tokens.surface, in: RoundedRectangle(cornerRadius: 28))
+                .padding(20)
+                .foregroundStyle(Tokens.ink)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityIdentifier("skin.scan-results")
             }
-            .padding(.leading, 13)
-            .padding(.trailing, 7)
-            .padding(.vertical, 7)
-            .axisGlass(
-                .regular,
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                fallback: Tokens.surface
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Tokens.hairline.opacity(0.7))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(statusMessage)
         }
     }
 
     @ViewBuilder
-    private var statusIcon: some View {
-        switch coordinator.phase {
-        case .idle:
-            EmptyView()
-        case .running:
-            Image(systemName: "sparkles")
-                .foregroundStyle(Module.face.accent.deep)
-        case .completed:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Module.face.accent.deep)
-        case .needsRetake:
-            Image(systemName: "arrow.clockwise.circle.fill")
-                .foregroundStyle(Module.face.accent.deep)
-        case .failed:
-            Image(systemName: "exclamationmark.circle.fill")
+    private func summaryContent(_ summary: SkinScanSummary) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("YOUR SKIN TYPE").font(AxisFont.text(10, .bold))
+                Text(summary.skinType).font(AxisFont.text(20, .bold))
+            }
+            Spacer()
+            if let previous = summary.previousSkinType, previous != summary.skinType {
+                Text("Previously \(previous.lowercased())")
+                    .font(AxisFont.text(12, .medium))
+            }
+        }
+        Text(summary.isBaseline ? "Your starting point" : "Biggest changes")
+            .font(AxisFont.text(16, .bold))
+        if summary.isBaseline {
+            Text("This is your first saved reading. Your next scan will show what changed.")
+                .font(AxisFont.text(14, .medium))
+        } else if summary.changes.isEmpty {
+            Text(summary.comparableCount == 0
+                 ? "There aren’t matching readings to compare with the previous scan yet."
+                 : "Your measured scores are unchanged from the previous scan.")
+                .font(AxisFont.text(14, .medium))
+        } else {
+            ForEach(summary.changes) { change in
+                HStack(spacing: 12) {
+                    Image(systemName: change.delta < 0 ? "arrow.down.right" : "arrow.up.right")
+                        .foregroundStyle(Module.face.accent.deep)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(change.sign.label).font(AxisFont.text(14, .bold))
+                        Text("\(change.previous) → \(change.current) / 100")
+                            .font(AxisFont.text(12, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+                    Spacer()
+                    Text("\(change.delta > 0 ? "+" : "")\(change.delta) pts")
+                        .font(AxisFont.text(16, .bold))
+                }
+            }
+            Text("Compared with your previous scan. Lower scores mean less of each visible sign; lighting can affect readings.")
+                .font(AxisFont.text(11, .medium))
                 .foregroundStyle(Tokens.textMuted2)
         }
     }
 
-    private var statusMessage: String {
-        switch coordinator.phase {
-        case .idle:
-            return ""
-        case .running(let progress):
-            return progress.label
-        case .completed(let message),
-             .needsRetake(let message),
-             .failed(let message):
-            return message
-        }
+    private var failureMessage: String {
+        if let result = coordinator.lastResult { return result.summary }
+        if case .failed(let message) = coordinator.phase { return message }
+        return "Your skin reading is ready."
     }
 }

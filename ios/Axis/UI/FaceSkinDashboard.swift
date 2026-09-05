@@ -1,4 +1,5 @@
 import Charts
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -7,295 +8,6 @@ struct FacePhotoCollection: Identifiable {
     let checkIns: [FaceCheckIn]
 
     var id: String { target.id }
-}
-
-/// The skin readout lives directly on Face instead of behind a second
-/// dashboard. Goals and photographs remain Face-owned; the stat history and
-/// routine remain Skin-owned. This view is only their presentation boundary.
-struct FaceSkinDashboard: View {
-    @Binding var panel: FaceDashboardPanel
-    let reading: SkinAnalysisResult?
-    let latestScanResult: SkinAnalysisResult?
-    let profile: SkinProfile?
-    let history: [SkinProfile]
-    let loaded: Bool
-    let loadError: String?
-    let photoCollections: [FacePhotoCollection]
-    let vault: AccountStore?
-    let skinScanEnabled: Bool
-    let onSkinScan: () -> Void
-    let onSkinDataChanged: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if loaded,
-               loadError == nil,
-               let reading,
-               reading.measured {
-                NavigationLink {
-                    SkinTypeDetailView(
-                        reading: reading,
-                        profile: profile,
-                        onChanged: onSkinDataChanged
-                    )
-                } label: {
-                    if let type = reading.skinType {
-                        SkinTypeSummaryCard(type: type)
-                    } else {
-                        SkinTypeUnavailableSummaryCard()
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the full skin type explanation")
-                .accessibilityIdentifier("face.skin-type")
-            }
-
-            GlassSegmented(
-                options: FaceDashboardPanel.allCases,
-                label: \.label,
-                selection: $panel,
-                accessibilityLabel: "Face dashboard section"
-            )
-            .accessibilityIdentifier("face.dashboard-tabs")
-
-            switch panel {
-            case .photos:
-                SkinPhotoComparisonPanel(
-                    collections: photoCollections,
-                    vault: vault
-                )
-            case .stats, .plan:
-                if !loaded {
-                    FaceDashboardInlineLoading()
-                } else if let loadError {
-                    FaceDashboardInlineError(
-                        message: loadError,
-                        onRetry: onSkinDataChanged
-                    )
-                } else if panel == .stats {
-                    statsPanel
-                } else {
-                    planPanel
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var statsPanel: some View {
-        if let latestScanResult, !latestScanResult.measured {
-            Card(style: .tint) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("This scan needs another try")
-                        .font(AxisFont.text(14, .bold))
-                    Text(latestScanResult.summary)
-                        .font(AxisFont.text(12.5, .medium))
-                        .foregroundStyle(Tokens.textMuted2)
-                    ForEach(latestScanResult.reliability.filter(\.blocking).prefix(2)) { finding in
-                        Text(finding.message)
-                            .font(AxisFont.text(12, .medium))
-                            .foregroundStyle(Tokens.textMuted2)
-                    }
-                    Button("Try the scan again", action: onSkinScan)
-                        .font(AxisFont.text(12.5, .bold))
-                        .foregroundStyle(Module.face.accent.deep)
-                        .frame(minHeight: 40)
-                        .buttonStyle(.plain)
-                        .disabled(!skinScanEnabled)
-                }
-            }
-        }
-
-        if let reading, reading.measured {
-            let scores = orderedScores(in: reading)
-            if scores.isEmpty {
-                SkinDashboardEmptyCard(
-                    icon: "circle.dotted",
-                    title: "No reportable stats",
-                    detail: "This scan could not measure a skin stat confidently. Try again in clear, even light."
-                )
-            } else {
-                SectionLabel("Your readings")
-                LazyVGrid(columns: statColumns, spacing: 10) {
-                    ForEach(scores) { score in
-                        NavigationLink {
-                            SkinStatDetailView(score: score, history: history)
-                        } label: {
-                            SkinStatRingCard(score: score)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(
-                            "\(score.label), \(score.severity) out of 100, how sure \(Int((score.confidence * 100).rounded())) percent"
-                        )
-                        .accessibilityHint("Opens description and history graph")
-                        .accessibilityIdentifier("face.stat.\(score.sign.rawValue)")
-                    }
-                }
-
-                Text("Scores compare your own scans over time; they are not comparisons with other people.")
-                    .font(AxisFont.text(11.5, .medium))
-                    .foregroundStyle(Tokens.textFaint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !reading.referrals.isEmpty {
-                SectionLabel("Worth an opinion")
-                ForEach(reading.referrals) { referral in
-                    Card(style: .tint) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(referral.headline)
-                                .font(AxisFont.text(13.5, .bold))
-                            Text(referral.body)
-                                .font(AxisFont.text(12.5, .medium))
-                                .foregroundStyle(Tokens.textMuted2)
-                        }
-                    }
-                }
-            }
-
-            RoutineDetailsDisclosure(title: "About these readings") {
-                ForEach(SkinSafety.standingNotes, id: \.self) { note in
-                    Text(note)
-                        .font(AxisFont.text(12, .medium))
-                        .foregroundStyle(Tokens.textMuted2)
-                }
-            }
-        } else {
-            SkinDashboardEmptyCard(
-                icon: "circle.dotted",
-                title: "No skin stats yet",
-                detail: "Take a three-angle skin scan to see your type, readings, and plan.",
-                actionTitle: "New skin scan",
-                actionEnabled: skinScanEnabled,
-                action: onSkinScan
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var planPanel: some View {
-        if let routine = reading?.routine {
-            if routine.barrierFirst {
-                Notice(
-                    text: "Repair comes first for this reading, so stronger actives are on hold until your next scan."
-                )
-            }
-
-            RoutinePeriodSection(title: "Morning", steps: routine.morning)
-            RoutinePeriodSection(title: "Evening", steps: routine.evening)
-
-            if routine.weekVaries {
-                RoutineDetailsDisclosure(title: "Weekly schedule") {
-                    ForEach(routine.week) { night in
-                        HStack(alignment: .top, spacing: 10) {
-                            Text(night.night)
-                                .font(AxisFont.text(12, .bold))
-                                .foregroundStyle(Module.face.accent.deep)
-                                .frame(width: 32, alignment: .leading)
-                            Text(night.note)
-                                .font(AxisFont.text(12.5, .medium))
-                                .foregroundStyle(Tokens.textMuted2)
-                        }
-                    }
-                }
-            }
-
-            if !routine.ramp.isEmpty {
-                RoutineDetailsDisclosure(title: "Introducing products") {
-                    ForEach(routine.ramp) { week in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Week \(week.week)")
-                                .font(AxisFont.text(12, .bold))
-                                .foregroundStyle(Module.face.accent.deep)
-                            Text(week.instruction)
-                                .font(AxisFont.text(12.5, .semibold))
-                            Text(week.watchFor)
-                                .font(AxisFont.text(12, .medium))
-                                .foregroundStyle(Tokens.textMuted2)
-                        }
-                    }
-                }
-            }
-
-            if !routine.shopping.isEmpty {
-                RoutineDetailsDisclosure(title: "Product notes") {
-                    ForEach(routine.shopping) { item in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(item.ingredient.name)
-                                    .font(AxisFont.text(13, .bold))
-                                Spacer(minLength: 8)
-                                Text(item.phase.label.uppercased())
-                                    .font(AxisFont.text(10, .bold))
-                                    .tracking(0.5)
-                                    .foregroundStyle(Module.face.accent.deep)
-                            }
-                            Text(item.look)
-                                .font(AxisFont.text(12.5, .semibold))
-                            Text(item.why)
-                                .font(AxisFont.text(12, .medium))
-                                .foregroundStyle(Tokens.textMuted2)
-                            Text("On the label: \(item.ingredient.info.inci.joined(separator: ", "))")
-                                .font(AxisFont.text(12, .medium))
-                                .foregroundStyle(Tokens.textFaint)
-                            Text("\(item.ingredient.info.evidence.label) — \(item.ingredient.info.evidence.note)")
-                                .font(AxisFont.text(12, .medium))
-                                .foregroundStyle(Tokens.textFaint)
-                            if let note = item.ingredient.info.note {
-                                Text(note)
-                                    .font(AxisFont.text(12, .medium))
-                                    .foregroundStyle(Tokens.textMuted2)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if !routine.cautions.isEmpty || !routine.omitted.isEmpty {
-                RoutineDetailsDisclosure(title: "Before you start") {
-                    ForEach(routine.cautions, id: \.self) { caution in
-                        Text(caution)
-                            .font(AxisFont.text(12.5, .medium))
-                            .foregroundStyle(Tokens.textMuted2)
-                    }
-                    ForEach(routine.omitted.prefix(6)) { omission in
-                        Text("\(omission.ingredient.name) was left out — \(omission.reason)")
-                            .font(AxisFont.text(12.5, .medium))
-                            .foregroundStyle(Tokens.textMuted2)
-                    }
-                }
-            }
-
-            Text(SkinSafety.routineNote)
-                .font(AxisFont.text(11.5, .medium))
-                .foregroundStyle(Tokens.textFaint)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            SkinDashboardEmptyCard(
-                icon: "list.number",
-                title: "Your plan starts with a scan",
-                detail: "Axis will build a short morning and evening routine from a usable skin reading.",
-                actionTitle: "New skin scan",
-                actionEnabled: skinScanEnabled,
-                action: onSkinScan
-            )
-        }
-    }
-
-    private var statColumns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: 10),
-            count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
-        )
-    }
-
-    private func orderedScores(in reading: SkinAnalysisResult) -> [SkinSignScore] {
-        let scores = Dictionary(uniqueKeysWithValues: reading.reportableSigns.map { ($0.sign, $0) })
-        return SkinSign.allCases.compactMap { scores[$0] }
-    }
 }
 
 private struct FaceDashboardInlineLoading: View {
@@ -327,7 +39,7 @@ private struct FaceDashboardInlineError: View {
     }
 }
 
-private struct SkinDashboardEmptyCard: View {
+struct SkinDashboardEmptyCard: View {
     let icon: String
     let title: String
     let detail: String
@@ -392,139 +104,74 @@ private struct SkinDashboardEmptyCard: View {
     }
 }
 
-private struct SkinTypeSummaryCard: View {
-    let type: SkinTypeResult
+private struct SkinStatSeverityBar: View {
+    let value: Int
+
+    static func color(for value: Int) -> Color {
+        switch SkinBand.of(severity: value) {
+        case .clear: return Color(light: 0x41845B, dark: 0x76BD90)
+        case .mild: return Color(light: 0xB58A16, dark: 0xE3C55A)
+        case .moderate: return Color(light: 0xCC712E, dark: 0xF5A15A)
+        case .marked: return Color(light: 0xC64743, dark: 0xEF8580)
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 14) {
-            Text(type.code)
-                .font(AxisFont.display(28, .heavy))
-                .tracking(1.2)
-                .foregroundStyle(Module.face.accent.deep)
-                .frame(minWidth: 82, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("YOUR SKIN TYPE")
-                    .font(AxisFont.text(10.5, .bold))
-                    .tracking(0.65)
-                    .foregroundStyle(Tokens.textMuted)
-                Text(type.name ?? "Partial reading")
-                    .font(AxisFont.text(15, .bold))
-                    .foregroundStyle(Tokens.ink)
-                    .lineLimit(2)
-                Text("How sure · \(Int((type.primaryConfidence * 100).rounded()))%")
-                    .font(AxisFont.text(11.5, .medium))
-                    .foregroundStyle(Tokens.textMuted2)
-            }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Module.face.accent.deep)
-                .accessibilityHidden(true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Module.face.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Skin type \(type.code), \(type.name ?? "partial reading")")
-        .accessibilityValue("How sure \(Int((type.primaryConfidence * 100).rounded())) percent")
+        ProgressView(value: SkinDashboardHistory.ringFraction(value))
+            .tint(Self.color(for: value))
+            .frame(height: 6)
+            .accessibilityHidden(true)
     }
 }
 
-private struct SkinTypeUnavailableSummaryCard: View {
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "face.smiling")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Module.face.accent.deep)
-                .frame(width: 58, height: 58)
-                .background(.white.opacity(0.72), in: Circle())
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("YOUR SKIN TYPE")
-                    .font(AxisFont.text(10.5, .bold))
-                    .tracking(0.65)
-                    .foregroundStyle(Tokens.textMuted)
-                Text("Needs another clear scan")
-                    .font(AxisFont.text(15, .bold))
-                    .foregroundStyle(Tokens.ink)
-                Text("Your measured stats are still shown below")
-                    .font(AxisFont.text(11.5, .medium))
-                    .foregroundStyle(Tokens.textMuted2)
-            }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Module.face.accent.deep)
-                .accessibilityHidden(true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Module.face.accent.tint, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Skin type needs another clear scan")
-    }
-}
-
-private struct SkinStatRingCard: View {
+struct SkinStatCompactRow: View {
     let score: SkinSignScore
+    let change: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        content
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(SquareStatCard(enabled: !dynamicTypeSize.isAccessibilitySize))
-            .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                labels
+                Spacer(minLength: 8)
+                value.frame(width: 100)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                labels
+                value
+            }
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(score.label), \(score.severity) out of 100, \(SkinBand.of(severity: score.severity).label), \(change)\(score.confidence < 0.6 ? ", lower confidence" : "")")
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .stroke(Tokens.surfaceRaised, lineWidth: 8)
-                    Circle()
-                        .trim(from: 0, to: SkinDashboardHistory.ringFraction(score.severity))
-                        .stroke(
-                            Module.face.accent.accent,
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                }
-                .frame(width: 58, height: 58)
-                .accessibilityHidden(true)
-
-                Text("\(score.severity)")
-                    .font(AxisFont.display(24, .heavy))
-                    .foregroundStyle(Tokens.ink)
-            }
-
-            Spacer(minLength: 0)
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(score.label)
                 .font(AxisFont.text(13.5, .bold))
                 .foregroundStyle(Tokens.ink)
-                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("How sure · \(Int((score.confidence * 100).rounded()))%")
-                .font(AxisFont.text(10.5, .medium))
+            Text([SkinBand.of(severity: score.severity).label.capitalized, change].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(AxisFont.text(11, .medium))
                 .foregroundStyle(Tokens.textMuted2)
+            if score.confidence < 0.6 {
+                Text("Lower confidence")
+                    .font(AxisFont.text(10.5, .medium))
+                    .foregroundStyle(Tokens.textMuted2)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-}
 
-private struct SquareStatCard: ViewModifier {
-    let enabled: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            content.aspectRatio(1, contentMode: .fit)
-        } else {
-            content.frame(minHeight: 130)
+    private var value: some View {
+        HStack(spacing: 8) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                SkinStatSeverityBar(value: score.severity)
+            }
+            Text("\(score.severity)")
+                .font(AxisFont.text(16, .bold))
+                .monospacedDigit()
+                .foregroundStyle(Tokens.ink)
         }
     }
 }
@@ -532,6 +179,12 @@ private struct SquareStatCard: ViewModifier {
 private struct RoutinePeriodSection: View {
     let title: String
     let steps: [SkinRoutineStep]
+    let routine: SkinRoutine
+    let scores: [SkinSignScore]
+    let history: [SkinProfile]
+    let focusedStep: String?
+    let onViewPlan: (String) -> Void
+    let onStepVisible: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -540,69 +193,125 @@ private struct RoutinePeriodSection: View {
                 SkinRoutineStepDisclosure(
                     period: title.lowercased(),
                     index: index + 1,
-                    step: step
+                    step: step,
+                    routine: routine, scores: scores, history: history,
+                    focusedStep: focusedStep, onViewPlan: onViewPlan,
+                    onStepVisible: onStepVisible
                 )
             }
         }
     }
 }
 
-private struct SkinRoutineStepDisclosure: View {
+struct SkinRoutineStepDisclosure: View {
     let period: String
     let index: Int
     let step: SkinRoutineStep
+    let routine: SkinRoutine
+    let scores: [SkinSignScore]
+    let history: [SkinProfile]
+    let focusedStep: String?
+    let onViewPlan: (String) -> Void
+    let onStepVisible: (String) -> Void
+    var completed = false
+    var onToggle: (() -> Void)? = nil
     @State private var expanded = false
+    private var stepID: String { "\(period).\(step.id)" }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(step.phase.label.uppercased())
-                    .font(AxisFont.text(10.5, .bold))
-                    .tracking(0.5)
-                    .foregroundStyle(Module.face.accent.deep)
-                Text(step.frequency.label)
-                    .font(AxisFont.text(11.5, .bold))
-                    .foregroundStyle(Module.face.accent.deep)
-                Text(step.reason)
-                    .font(AxisFont.text(12.5, .medium))
-                    .foregroundStyle(Tokens.textMuted2)
-                Text(step.ingredient.info.use)
-                    .font(AxisFont.text(12, .medium))
-                    .foregroundStyle(Tokens.textFaint)
-                Text("On the label: \(step.ingredient.info.inci.joined(separator: ", "))")
-                    .font(AxisFont.text(12, .medium))
-                    .foregroundStyle(Tokens.textFaint)
-                Text("\(step.ingredient.info.evidence.label) — \(step.ingredient.info.evidence.note)")
-                    .font(AxisFont.text(12, .medium))
-                    .foregroundStyle(Tokens.textFaint)
-                if let note = step.ingredient.info.note {
-                    Text(note)
-                        .font(AxisFont.text(12, .medium))
+        VStack(alignment: .leading, spacing: 10) {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(step.phase.label.uppercased())
+                        .font(AxisFont.text(10.5, .bold))
+                        .tracking(0.5)
+                        .foregroundStyle(Module.face.accent.deep)
+                    Text(step.frequency.label)
+                        .font(AxisFont.text(11.5, .bold))
+                        .foregroundStyle(Module.face.accent.deep)
+                    Text(step.reason)
+                        .font(AxisFont.text(12.5, .medium))
                         .foregroundStyle(Tokens.textMuted2)
+                    Text(step.ingredient.info.use)
+                        .font(AxisFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textFaint)
+                    Text("On the label: \(step.ingredient.info.inci.joined(separator: ", "))")
+                        .font(AxisFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textFaint)
+                    Text("\(step.ingredient.info.evidence.label) — \(step.ingredient.info.evidence.note)")
+                        .font(AxisFont.text(12, .medium))
+                        .foregroundStyle(Tokens.textFaint)
+                    if let note = step.ingredient.info.note {
+                        Text(note)
+                            .font(AxisFont.text(12, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+                }
+                .padding(.top, 8)
+            } label: {
+                HStack(spacing: 11) {
+                    if let onToggle {
+                        Button(action: onToggle) {
+                            Image(systemName: completed ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 25))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Mark \(step.ingredient.name) \(completed ? "incomplete" : "complete")")
+                    } else {
+                        Text("\(index)")
+                            .font(AxisFont.text(12, .bold))
+                            .frame(width: 28, height: 28)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(step.ingredient.name)
+                            .font(AxisFont.text(14, .bold))
+                            .foregroundStyle(Tokens.ink)
+                        if onToggle != nil, step.frequency != .daily {
+                            Text(step.frequency.label)
+                                .font(AxisFont.text(11, .medium))
+                                .foregroundStyle(Tokens.textMuted2)
+                        }
+                    }
+                    Spacer(minLength: 6)
                 }
             }
-            .padding(.top, 8)
-        } label: {
-            HStack(spacing: 11) {
-                Text("\(index)")
-                    .font(AxisFont.text(12, .bold))
-                    .foregroundStyle(Module.face.accent.deep)
-                    .frame(width: 28, height: 28)
-                    .background(Module.face.accent.tint, in: Circle())
-                Text(step.ingredient.name)
-                    .font(AxisFont.text(14, .bold))
-                    .foregroundStyle(Tokens.ink)
-                Spacer(minLength: 6)
+            .tint(Module.face.accent.deep)
+            let linkedScores = SkinPlanConnections.scores(for: step, in: scores)
+            if expanded, !linkedScores.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 7) {
+                    ForEach(linkedScores) { score in
+                        NavigationLink {
+                            SkinStatDetailView(score: score, history: history, routine: routine, onViewPlan: onViewPlan)
+                        } label: {
+                            Text(score.label)
+                                .font(AxisFont.text(11, .semibold))
+                                .foregroundStyle(Module.face.accent.deep)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(minHeight: 44)
+                                .background(Module.face.accent.tint, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens this reading and the steps that address it")
+                    }
+                }
             }
         }
-        .tint(Module.face.accent.deep)
         .padding(14)
         .background(Tokens.surface, in: RoundedRectangle(cornerRadius: Tokens.rCardSm, style: .continuous))
+        .id(stepID)
+        .task(id: focusedStep) {
+            guard focusedStep == stepID else { return }
+            expanded = true
+            await Task.yield()
+            onStepVisible(stepID)
+        }
         .accessibilityIdentifier("face.plan.\(period).step.\(step.id).\(index)")
     }
 }
 
-private struct RoutineDetailsDisclosure<Content: View>: View {
+struct RoutineDetailsDisclosure<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     @State private var expanded = false
@@ -626,6 +335,9 @@ private struct RoutineDetailsDisclosure<Content: View>: View {
 struct SkinStatDetailView: View {
     let score: SkinSignScore
     let history: [SkinProfile]
+    var routine: SkinRoutine? = nil
+    var onViewPlan: ((String) -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
     @State private var range: SkinTrendRange = .weeks
 
     private var points: [SkinTrendPoint] {
@@ -642,10 +354,13 @@ struct SkinStatDetailView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(score.severity) / 100")
                         .font(AxisFont.display(24, .heavy))
-                    Text(score.band.label.capitalized)
+                    Text(SkinBand.of(severity: score.severity).label.capitalized)
                         .font(AxisFont.text(12.5, .bold))
                         .foregroundStyle(Module.face.accent.deep)
                     Text("How sure · \(Int((score.confidence * 100).rounded()))%")
+                        .font(AxisFont.text(11.5, .medium))
+                        .foregroundStyle(Tokens.textMuted2)
+                    Text("Concern score · Lower is better")
                         .font(AxisFont.text(11.5, .medium))
                         .foregroundStyle(Tokens.textMuted2)
                 }
@@ -669,6 +384,8 @@ struct SkinStatDetailView: View {
                 }
             }
 
+            planConnections
+
             SectionLabel("Over time")
             GlassSegmented(
                 options: SkinTrendRange.allCases,
@@ -686,7 +403,70 @@ struct SkinStatDetailView: View {
         }
         .navigationTitle(score.label)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .module(.face)
+    }
+
+    @ViewBuilder
+    private var planConnections: some View {
+        SectionLabel("What targets this")
+        if let routine {
+            let matches = SkinPlanConnections.steps(for: score.sign, in: routine)
+            let omissions = SkinPlanConnections.omissions(for: score.sign, in: routine)
+            if matches.isEmpty {
+                Card {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(omissions.isEmpty ? "Tracking only" : "Not in your current plan")
+                            .font(AxisFont.text(14, .bold))
+                        Text(omissions.isEmpty
+                             ? "Your current plan has no step targeting this reading. Keep scanning to follow it over time."
+                             : "Related options were held back for the reasons below.")
+                            .font(AxisFont.text(12.5, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+                }
+            }
+            ForEach(matches) { match in
+                Card {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(match.step.ingredient.name)
+                            .font(AxisFont.text(14, .bold))
+                        Text("\(match.period) · Step \(match.index) · \(match.step.frequency.label)")
+                            .font(AxisFont.text(11.5, .semibold))
+                            .foregroundStyle(Module.face.accent.deep)
+                        Text("For \(score.label.lowercased())")
+                            .font(AxisFont.text(12.5, .semibold))
+                        Text(match.step.reason)
+                            .font(AxisFont.text(12.5, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                        Text(match.step.ingredient.info.use)
+                            .font(AxisFont.text(12.5, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                        if let onViewPlan {
+                            Button("View in plan") {
+                                dismiss()
+                                onViewPlan(match.id)
+                            }
+                            .font(AxisFont.text(12.5, .bold))
+                            .foregroundStyle(Module.face.accent.deep)
+                            .frame(minHeight: 44)
+                            .accessibilityLabel("View \(match.step.ingredient.name), \(match.period.lowercased()) step \(match.index), in plan")
+                        }
+                    }
+                }
+            }
+            if !omissions.isEmpty {
+                RoutineDetailsDisclosure(title: "Why some options are on hold") {
+                    ForEach(omissions) { omission in
+                        Text("\(omission.ingredient.name) — \(omission.reason)")
+                            .font(AxisFont.text(12.5, .medium))
+                            .foregroundStyle(Tokens.textMuted2)
+                    }
+                }
+            }
+        } else {
+            Paragraph("Your plan needs a usable skin reading before it can link steps to this stat.")
+        }
     }
 
     @ViewBuilder
@@ -750,7 +530,7 @@ private struct SkinDetailRing: View {
             Circle().stroke(Tokens.surfaceRaised, lineWidth: 10)
             Circle()
                 .trim(from: 0, to: SkinDashboardHistory.ringFraction(value))
-                .stroke(Module.face.accent.accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .stroke(SkinStatSeverityBar.color(for: value), style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: 80, height: 80)
@@ -808,7 +588,7 @@ struct SkinTypeDetailView: View {
                     .font(AxisFont.display(48, .heavy))
                     .tracking(2)
                     .foregroundStyle(Module.face.accent.deep)
-                ScreenTitle(type.name ?? "Partial reading")
+                ScreenTitle(type.name ?? type.primary.label)
                 Paragraph(type.description)
 
                 SectionLabel("How sure")
@@ -844,6 +624,7 @@ struct SkinTypeDetailView: View {
         }
         .navigationTitle("Skin type")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .module(.face)
         .task { await reloadPersonalisation() }
     }
@@ -866,7 +647,7 @@ struct SkinTypeDetailView: View {
                             .font(AxisFont.text(14, .bold))
                     }
                     Spacer(minLength: 6)
-                    Text(axis.abstained ? "—" : "\(Int((axis.confidence * 100).rounded()))%")
+                    Text("\(Int((axis.confidence * 100).rounded()))%")
                         .font(AxisFont.text(12.5, .bold))
                         .foregroundStyle(Tokens.textMuted2)
                 }
@@ -986,7 +767,7 @@ struct SkinTypeDetailView: View {
 
 // MARK: - Photo comparison
 
-private struct SkinPhotoComparisonPanel: View {
+struct SkinPhotoComparisonPanel: View {
     let collections: [FacePhotoCollection]
     let vault: AccountStore?
 
@@ -1027,14 +808,14 @@ private struct SkinPhotoComparisonPanel: View {
             if collections.isEmpty {
                 SkinDashboardEmptyCard(
                     icon: "photo.on.rectangle.angled",
-                    title: "No Face photos yet",
-                    detail: "Set a goal and save two check-ins. They will stay in that goal and become available here."
+                    title: "Your photo timeline starts here",
+                    detail: "Your skin scans appear here automatically. Take two scans to compare them."
                 )
             } else {
-                SectionLabel("Goal")
+                SectionLabel("Photo collection")
                 comparisonMenu(
-                    title: selectedCollection?.target.label ?? "Choose a goal",
-                    accessibilityLabel: "Photo comparison goal"
+                    title: selectedCollection?.target.label ?? "Choose a collection",
+                    accessibilityLabel: "Photo collection"
                 ) {
                     ForEach(collections) { collection in
                         Button(collection.target.label) {
@@ -1264,7 +1045,7 @@ private struct FaceComparisonPhotoCard: View {
         do {
             guard let data = try await vault.getBlob(id: checkIn.blobId),
                   !Task.isCancelled,
-                  let thumbnail = faceDashboardThumbnail(from: data) else {
+                  let thumbnail = skinGoalPhotoThumbnail(from: data) else {
                 if !Task.isCancelled { loadFailed = true }
                 return
             }
@@ -1285,4 +1066,24 @@ private struct FaceComparisonPlaceholder: View {
         }
         .accessibilityHidden(true)
     }
+}
+
+private func skinGoalPhotoThumbnail(from data: Data) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+        return nil
+    }
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 720,
+        kCGImageSourceShouldCacheImmediately: true
+    ]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(
+        source,
+        0,
+        options as CFDictionary
+    ) else {
+        return nil
+    }
+    return UIImage(cgImage: image)
 }

@@ -7,14 +7,8 @@ import AppKit
 
 /// The design tokens, ported from `src/styles/tokens.css`.
 ///
-/// Two rules from the handoff carry the whole look and are easy to lose:
-/// **no borders and no shadows anywhere** — separation is by fill colour only —
-/// and **the two module accents are never mixed inside one screen**. Orange is
-/// Body, blue is Face, and a screen outside either module inherits Body.
-///
-/// The accent set is an environment value rather than a global, so one
-/// component tree serves both modules: a component reads `theme.accent` and the
-/// screen decides which module it belongs to.
+/// Separation comes from spacing and subtle fills. All skincare screens share
+/// one blue accent, passed through the environment to reusable components.
 enum Tokens {
     // Surface
 #if canImport(UIKit)
@@ -74,19 +68,10 @@ enum Tokens {
 
 /// Which module a screen belongs to. Drives the accent, nothing else.
 enum Module {
-    case body, face
+    case face
 
     var accent: AccentSet {
         switch self {
-        case .body:
-            return AccentSet(
-                accent: Color(light: 0xFF5A3D, dark: 0xFF7A66),
-                tint: Color(light: 0xFFE7E1, dark: 0x3B211D),
-                deep: Color(light: 0xC4402A, dark: 0xFF9A87),
-                light: Color(light: 0xFF8C74, dark: 0xFFB2A2),
-                track: Color(light: 0xFF5A3D, dark: 0xFF7A66).opacity(0.22),
-                onTint: Color(light: 0xC4402A, dark: 0xFF9A87)
-            )
         case .face:
             return AccentSet(
                 accent: Color(light: 0x2D5BFF, dark: 0x7894FF),
@@ -110,9 +95,8 @@ struct AccentSet {
 }
 
 private struct AccentKey: EnvironmentKey {
-    // Screens outside a module inherit Body rather than rendering with an
-    // undefined colour, matching the CSS `:root` default.
-    static let defaultValue = Module.body.accent
+    // Every skincare screen shares the same accent.
+    static let defaultValue = Module.face.accent
 }
 
 extension EnvironmentValues {

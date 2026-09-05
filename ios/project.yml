@@ -93,8 +93,7 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: >-
-          Axis uses the camera for progress photos, body scans, and Face
-          check-ins. Captures stay in your protected account on this device
+          Axis uses the camera for skin scans and skincare progress photos. Captures stay in your protected account on this device
           unless you choose to export them.
         NSPhotoLibraryUsageDescription: >-
           Pick an existing photo to use as a baseline or check-in, instead of

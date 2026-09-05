@@ -180,16 +180,28 @@ final class SkinReadingTests: XCTestCase {
         XCTAssertTrue(result.description.contains("code reads O"))
     }
 
-    /// A four-letter code with a question mark in it is more useful than a
-    /// confident wrong letter, because the routine builder can then avoid
-    /// recommending anything that hinges on that axis.
-    func testAnAbstainedAxisShowsAQuestionMarkRatherThanAGuess() {
+    /// Display the best match without turning an uncertain axis into a
+    /// confident input to ingredient selection.
+    func testAnUncertainAxisStillHasACompleteNamedType() {
         var unsure = model(type: 0)
         unsure[.pigment] = prediction(0, 2, confidence: 0.5)
         let result = SkinTypes.resolve(prediction: unsure, signs: signs([:]))
-        XCTAssertTrue(result.code.contains("?"))
-        XCTAssertNil(result.name)
+        XCTAssertEqual(result.code, "ORPT")
+        XCTAssertNotNil(result.name)
         XCTAssertEqual(result.settledAxes.count, 3)
+        XCTAssertFalse(result.isPositive(.pigment, "P"))
+        XCTAssertEqual(result.axes.first { $0.axis == .pigment }?.value, "Pigmenting")
+    }
+
+    func testUncertainPrimaryStillSelectsOneTypeAndBalancedKeepsItsName() {
+        var unsure = model(type: 3)
+        unsure[.type] = prediction(3, 4, confidence: 0.28)
+        let result = SkinTypes.resolve(prediction: unsure, signs: signs([:]))
+        XCTAssertEqual(result.primary, .normal)
+        XCTAssertTrue(result.name?.hasPrefix("Balanced") ?? false)
+        XCTAssertFalse(result.code.contains("?"))
+        XCTAssertTrue(result.primaryAbstained)
+        XCTAssertEqual(result.primaryConfidence, 0.28)
     }
 
     func testEveryAxisCarriesALabelAValueAndAReason() {

@@ -3,9 +3,7 @@ import Foundation
 
 /// Frame quality, measured on the pixels rather than asked of the camera.
 ///
-/// `BodyCaptureQuality` does the equivalent job for body captures, but it is
-/// built around person detection and joint counts and has nothing to say about
-/// a face. These three are what actually govern whether a skin measurement
+/// These three govern whether a skin measurement
 /// means anything: how sharp the frame is, how well exposed, and how much of it
 /// is crushed or blown.
 struct SkinFrameQuality: Sendable {
@@ -235,6 +233,9 @@ struct SkinAnalysisResult: Sendable {
     /// still compiles. See `NoiseHarvest`.
     var harvestAsk = false
 
+    /// One timestamp per analysis, shared by storage and the completion card.
+    var measuredAt = Date()
+
     /// Reportability restored from a persisted profile. Live analyses leave
     /// this nil and derive suppression from their quality reports instead.
     var persistedReportableSigns: Set<SkinSign>? = nil
@@ -280,7 +281,7 @@ struct SkinAnalysisResult: Sendable {
             confidence: skinType.primaryConfidence,
             severities: severities,
             features: vector.values.map { ($0 * 10_000).rounded() / 10_000 },
-            measuredAt: Date(),
+            measuredAt: measuredAt,
             reportableSignKeys: reportableSignKeys
         )
     }
@@ -556,6 +557,7 @@ enum SkinAnalysis {
             summary: summary(type: skinType, priorities: priorities, signs: signs, routine: routine),
             confidence: profile.confidence
         )
+        rebuilt.measuredAt = profile.measuredAt
         rebuilt.persistedReportableSigns = profile.persistedReportableSigns
         return rebuilt
     }
@@ -618,7 +620,6 @@ enum SkinAnalysis {
     // MARK: - Prose
 
     private static func headline(type: SkinTypeResult, priorities: [SkinSignScore]) -> String {
-        guard !type.primaryAbstained else { return "Skin type unclear from this scan" }
         let label = type.primary.label
         guard let top = priorities.first else { return "\(label) skin, nothing flagged" }
         return "\(label) skin · \(top.label.lowercased()) leading"

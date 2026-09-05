@@ -136,6 +136,10 @@ final class FaceCaptureGuidanceTests: XCTestCase {
         }
         for (name, width, height, scheme, instruction, typeSize) in [
             ("light-turn", 390.0, 730.0, ColorScheme.light, FaceCaptureInstruction.turnLeft, DynamicTypeSize.large),
+            ("slide-left", 390.0, 730.0, ColorScheme.light, FaceCaptureInstruction.moveLeft, DynamicTypeSize.large),
+            ("phone-closer", 390.0, 730.0, ColorScheme.light, FaceCaptureInstruction.closer, DynamicTypeSize.large),
+            ("phone-up", 390.0, 730.0, ColorScheme.light, FaceCaptureInstruction.raisePhone, DynamicTypeSize.large),
+            ("reduce-motion", 390.0, 730.0, ColorScheme.dark, FaceCaptureInstruction.turnRight, DynamicTypeSize.large),
             ("dark-ready", 390.0, 730.0, ColorScheme.dark, FaceCaptureInstruction.ready, DynamicTypeSize.large),
             ("compact-correction", 320.0, 560.0, ColorScheme.light, FaceCaptureInstruction.easeRight, DynamicTypeSize.large),
             ("large-text", 390.0, 730.0, ColorScheme.dark, FaceCaptureInstruction.turnRight, DynamicTypeSize.accessibility3)
@@ -146,19 +150,27 @@ final class FaceCaptureGuidanceTests: XCTestCase {
             let content = VStack(spacing: 0) {
                 ZStack {
                     Color(white: 0.22)
-                    FaceCaptureGuideOverlay(instruction: instruction, progress: instruction == .ready ? 0.65 : 0)
+                    FaceCaptureGuideOverlay(instruction: instruction, progress: instruction == .ready ? 0.65 : 0, pose: .left)
                 }
                 .frame(width: previewHeight * 0.75, height: previewHeight)
                 .frame(width: width, height: cameraHeight)
                 .background(.black)
-                ScrollView {
-                    VStack(spacing: 12) {
-                        FaceCaptureCoachPanel(instruction: instruction, pose: .left)
-                        PrimaryButton(title: "Take now") {}
-                            .frame(maxWidth: 210)
-                        Text("Import a photograph instead").font(AxisFont.text(13, .bold))
-                            .frame(minHeight: 44)
-                    }.padding(20)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            FaceCaptureCoachPanel(instruction: instruction, pose: .left,
+                                setupMessage: name == "dark-ready"
+                                    ? "Lighting looks different. Try your usual spot and light source; auto-capture is still available."
+                                    : "Matching your setup from Sep 4, 2026. Keep the phone upright, at eye level.")
+                            Text("Import a photograph instead").font(AxisFont.text(13, .bold))
+                                .frame(minHeight: 44)
+                        }.padding(20)
+                    }
+                    PrimaryButton(title: "Take now") {}
+                        .frame(maxWidth: 210)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 12)
                 }
                 .frame(height: metrics.panelHeight)
                 .background(Tokens.bg)
@@ -166,6 +178,7 @@ final class FaceCaptureGuidanceTests: XCTestCase {
             .frame(width: width, height: height)
             .environment(\.colorScheme, scheme)
             .environment(\.dynamicTypeSize, typeSize)
+            .environment(\.axisAccessibility, AxisAccessibility(reduceMotion: name == "reduce-motion", reduceTransparency: false))
             .ignoresSafeArea()
             let host = UIHostingController(rootView: content)
             window.frame = CGRect(x: 0, y: 0, width: width, height: height)
